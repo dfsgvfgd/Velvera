@@ -1,0 +1,82 @@
+export const VIEW_WORLD_W = 1280;
+export const VIEW_WORLD_H = 720;
+
+export type ViewportCameraMode = 'title' | 'lobby' | 'playing' | 'paused' | 'gameover';
+
+export interface ViewportCameraFit {
+  scale: number;
+  visibleWorldW: number;
+  visibleWorldH: number;
+  offsetX: number;
+  offsetY: number;
+  isCompactMobile: boolean;
+}
+
+/**
+ * Computes responsive world-to-CSS scale and visible world bounds.
+ * On compact mobile landscape viewports (h <= 520 or w <= 960), keeps characters
+ * large and crisp (~85-108px CSS height) while maintaining wide platform & boss visibility.
+ */
+export function computeViewportCameraFit(
+  viewW: number,
+  viewH: number,
+  activeWorldW: number,
+  activeWorldH: number
+): ViewportCameraFit {
+  const safeW = Math.max(320, Math.round(viewW));
+  const safeH = Math.max(240, Math.round(viewH));
+  const scaleX = safeW / VIEW_WORLD_W;
+  const scaleY = safeH / VIEW_WORLD_H;
+  const isCompactMobile = safeH <= 520 || safeW <= 960;
+
+  let scale: number;
+  if (isCompactMobile) {
+    scale = Math.max(0.56, Math.min(0.92, Math.min(safeW / 1060, safeH / 490)));
+  } else {
+    scale = Math.min(scaleX, scaleY);
+    if (safeW > VIEW_WORLD_W && safeH > VIEW_WORLD_H) {
+      scale = Math.max(scaleX, scaleY * 0.92);
+    }
+  }
+
+  const visibleWorldW = safeW / scale;
+  const visibleWorldH = safeH / scale;
+  const offsetX = Math.max(0, (safeW - activeWorldW * scale) * 0.5);
+  const offsetY = Math.max(0, (safeH - activeWorldH * scale) * 0.5);
+
+  return {
+    scale,
+    visibleWorldW,
+    visibleWorldH,
+    offsetX,
+    offsetY,
+    isCompactMobile,
+  };
+}
+
+/**
+ * Computes target vertical camera offset so both Lobby and Dungeon main ground floors
+ * remain clearly visible above mobile touch controls rather than clipped or letterboxed.
+ */
+export function computeTargetCameraY(params: {
+  mode: ViewportCameraMode;
+  playerY: number;
+  playerH: number;
+  visibleWorldH: number;
+  worldH: number;
+  lobbyGroundY?: number;
+}): number {
+  const { mode, playerY, playerH, visibleWorldH, worldH, lobbyGroundY = 530 } = params;
+  if (mode === 'title') return 0;
+
+  const maxCamY = Math.max(0, worldH - visibleWorldH);
+  if (maxCamY <= 0) return 0;
+
+  if (mode === 'lobby') {
+    const desiredGroundFocus = lobbyGroundY - visibleWorldH * 0.74;
+    return Math.max(0, Math.min(maxCamY, desiredGroundFocus));
+  }
+
+  const playerCenterY = playerY + playerH * 0.5;
+  return Math.max(0, Math.min(maxCamY, playerCenterY - visibleWorldH * 0.52));
+}
