@@ -491,6 +491,8 @@ export class DungeonEngine {
     this.save = initialSave;
     this.stats = computePlayerStats(initialSave);
     this.callbacks = callbacks;
+    this.pool.showDamageNumbers = initialSave.showDamageNumbers ?? true;
+    this.pool.showCombatText = initialSave.showCombatText ?? true;
 
     for (let i = 0; i < 110; i++) {
       this.weatherParticles.push({
@@ -771,6 +773,8 @@ export class DungeonEngine {
 
   updateSaveData(nextSave: SaveData): void {
     this.save = nextSave;
+    this.pool.showDamageNumbers = nextSave.showDamageNumbers ?? true;
+    this.pool.showCombatText = nextSave.showCombatText ?? true;
     this.recomputeStats(true);
   }
 
@@ -1689,9 +1693,9 @@ export class DungeonEngine {
       }
     } else if (!this.grounded) {
       targetTilt = Math.max(-0.08, Math.min(0.1, (this.pvy / 690) * 0.09));
-    } else if (Math.abs(this.pvx) > 30) {
+    } else if (Math.abs(this.pvx) > 20) {
       // Smooth 8-phase articulated stride bounce synchronized to footfalls
-      targetFloatY = Math.sin((this.walkDist / 14) * (Math.PI / 2)) * 1.4;
+      targetFloatY = Math.sin((this.walkDist / 16) * (Math.PI / 2)) * 1.6;
     }
 
     const damp = Math.min(1, dt * 18);
@@ -2258,7 +2262,8 @@ export class DungeonEngine {
       isCrit ? '#FACC15' : '#F3E8FF',
       isCrit ? 1.35 : 1.05,
       isCrit ? 'crit' : 'normal',
-      isCrit ? 'CRIT!' : ''
+      isCrit ? 'CRIT!' : '',
+      true
     );
     this.emitHud(true);
   }
@@ -2461,9 +2466,9 @@ export class DungeonEngine {
     this.px += this.pvx * dt;
     this.py += this.pvy * dt;
 
-    if (this.grounded && Math.abs(this.pvx) > 25) {
+    if (this.grounded && Math.abs(this.pvx) > 20) {
       this.walkDist += Math.abs(this.pvx) * dt;
-      const stepPhase = Math.floor(this.walkDist / 14) % 8;
+      const stepPhase = Math.floor(this.walkDist / 16) % 8;
       if (stepPhase !== this.lastWalkFootstepPhase) {
         this.lastWalkFootstepPhase = stepPhase;
         if ((stepPhase === 1 || stepPhase === 5) && Math.abs(this.pvx) > 120) {
@@ -4580,7 +4585,7 @@ export class DungeonEngine {
     const cy = this.py + this.ph * 0.5;
     const floorY = this.py + this.ph;
     const baseRoll = calculateSkillDamage(this.stats, subId, skillLevel, Math.random, chainDmgMult);
-    const damage = Math.max(4, Math.round(baseRoll.damage * scaledSub.damageMult));
+    const damage = Math.max(4, baseRoll.damage);
     const isCrit = baseRoll.isCrit;
 
     // Find closest living target within scaled range so sub-skills auto-aim cleanly
@@ -5489,7 +5494,8 @@ export class DungeonEngine {
                 : '#F3E8FF',
       isCrit ? 1.35 : 1.0,
       isCrit ? 'crit' : 'normal',
-      isCrit ? 'CRIT!' : ''
+      isCrit ? 'CRIT!' : '',
+      true
     );
 
     if (hitCriticalCombo) {
@@ -5602,7 +5608,9 @@ export class DungeonEngine {
       shieldUp ? `-${finalDmg} (SHIELD)` : `-${finalDmg}`,
       shieldUp ? '#D8B4FE' : '#F87171',
       1.15,
-      'hurt'
+      'hurt',
+      '',
+      true
     );
 
     if (this.hp <= 0) {
@@ -5861,7 +5869,7 @@ export class DungeonEngine {
             e.burnTickAcc = 0;
             const tickDmg = Math.max(2, Math.round(e.burnDps * 0.5));
             e.hp -= tickDmg;
-            this.pool.spawnText(e.x + e.w * 0.5, e.y - 24, `${tickDmg}`, '#FB923C', 0.85, 'burn');
+            this.pool.spawnText(e.x + e.w * 0.5, e.y - 24, `${tickDmg}`, '#FB923C', 0.85, 'burn', '', true);
             if (e.hp <= 0) {
               this.handleEnemyKilled(e, isLyra);
               continue;
@@ -5889,7 +5897,7 @@ export class DungeonEngine {
             e.poisonTickAcc = 0;
             const tickDmg = Math.max(2, Math.round(e.poisonDps * 0.55));
             e.hp -= tickDmg;
-            this.pool.spawnText(e.x + e.w * 0.5, e.y - 24, `${tickDmg}`, '#4ADE80', 0.85, 'poison');
+            this.pool.spawnText(e.x + e.w * 0.5, e.y - 24, `${tickDmg}`, '#4ADE80', 0.85, 'poison', '', true);
             if (e.hp <= 0) {
               this.handleEnemyKilled(e, isLyra);
               continue;
@@ -7371,8 +7379,8 @@ export class DungeonEngine {
       }
     } else if (!this.grounded) {
       frame = this.pvy > 40 ? 'fall' : 'jump';
-    } else if (Math.abs(this.pvx) > 30) {
-      const step = Math.floor(this.walkDist / 14) % 8;
+    } else if (Math.abs(this.pvx) > 20) {
+      const step = Math.floor(this.walkDist / 16) % 8;
       frame = `run${step}` as VelveraAnimFrame;
     }
 

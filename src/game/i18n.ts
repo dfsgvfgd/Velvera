@@ -101,6 +101,11 @@ export interface UiStrings {
   settingsMuteAll: string;
   settingsUnmuteAll: string;
   settingsTestSfx: string;
+  settingsCombatDisplayTitle: string;
+  settingsDamageNumbersLabel: string;
+  settingsDamageNumbersHint: string;
+  settingsCombatTextLabel: string;
+  settingsCombatTextHint: string;
   settingsMobileLayoutTitle: string;
   settingsMobileLayoutHint: string;
   settingsCustomButtonsBtn: string;
@@ -261,6 +266,11 @@ const ID_STRINGS: UiStrings = {
   settingsMuteAll: 'Bisukan Semua',
   settingsUnmuteAll: 'Suara Aktif',
   settingsTestSfx: 'Tes SFX',
+  settingsCombatDisplayTitle: 'Tampilan Pertarungan',
+  settingsDamageNumbersLabel: 'Angka Damage (Damage Numbers)',
+  settingsDamageNumbersHint: 'Tampilkan angka damage hit, crit, burn, racun & damage diterima di arena.',
+  settingsCombatTextLabel: 'Teks Pertarungan (Combat Text)',
+  settingsCombatTextHint: 'Tampilkan label CRIT!, status elemen, shield, combo chain & info perolehan.',
   settingsMobileLayoutTitle: 'Kostum Tombol Mobile',
   settingsMobileLayoutHint: 'Atur posisi tombol arah, skill, dash & lompat langsung di layar.',
   settingsCustomButtonsBtn: 'Kostum Tombol',
@@ -417,6 +427,11 @@ const EN_STRINGS: UiStrings = {
   settingsMuteAll: 'Mute All',
   settingsUnmuteAll: 'Audio On',
   settingsTestSfx: 'Test SFX',
+  settingsCombatDisplayTitle: 'Combat Display',
+  settingsDamageNumbersLabel: 'Damage Numbers',
+  settingsDamageNumbersHint: 'Show floating hit, crit, DoT & incoming damage numbers during combat.',
+  settingsCombatTextLabel: 'Combat Text',
+  settingsCombatTextHint: 'Show CRIT! callouts, elemental statuses, shields, combo chains & pickup labels.',
   settingsMobileLayoutTitle: 'Mobile Button Layout',
   settingsMobileLayoutHint: 'Drag and arrange touch buttons directly on screen.',
   settingsCustomButtonsBtn: 'Customize Buttons',

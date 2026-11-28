@@ -715,6 +715,18 @@ export default function App() {
     [updateSave]
   );
 
+  const handleChangeCombatDisplay = useCallback(
+    (next: { showDamageNumbers: boolean; showCombatText: boolean }) => {
+      gameAudio.playClick();
+      updateSave((prev) => ({
+        ...prev,
+        showDamageNumbers: next.showDamageNumbers,
+        showCombatText: next.showCombatText,
+      }));
+    },
+    [updateSave]
+  );
+
   const toggleMute = useCallback(() => {
     gameAudio.playClick();
     const current = saveRef.current.audioSettings;
@@ -1093,10 +1105,13 @@ export default function App() {
         settings={save.audioSettings}
         mobileControls={save.mobileControls}
         keybindings={save.keybindings}
+        showDamageNumbers={save.showDamageNumbers ?? true}
+        showCombatText={save.showCombatText ?? true}
         onChangeLanguage={handleChangeLanguage}
         onChange={handleUpdateAudioSettings}
         onChangeMobileControls={handleChangeMobileControls}
         onChangeKeybindings={handleChangeKeybindings}
+        onChangeCombatDisplay={handleChangeCombatDisplay}
         onSaveAndClose={() => {
           gameAudio.playClick();
           setSettingsOpen(false);

@@ -1008,7 +1008,7 @@ export const ACTIVE_SKILLS: Record<ActiveSkillId, ActiveSkillDef> = {
     name: 'Blink',
     roleLabel: 'Blink',
     chainTag: 'blink',
-    description: 'Skill aktif tunggal Ren: berpindah seketika menembus musuh dan menebaskan tiga sabit bara hitam-emas-merah.',
+    description: 'Skill aktif tunggal Ren (CD 1.5 detik): berpindah seketika menembus musuh dan menebaskan tiga sabit bara hitam-emas-merah.',
     cooldown: 1.5,
     mpCost: 0,
     basePower: 1.0,
@@ -1028,7 +1028,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menembakkan bola api ke musuh dalam jangkauan dan memicu Burn.',
     cooldown: 4.8,
     mpCost: 0,
-    basePower: 0.7,
+    basePower: 0.58,
     accentHex: '#F97316',
     range: 460,
   },
@@ -1041,7 +1041,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis memasang perangkap api di bawah musuh terdekat yang meledak memicu Burn.',
     cooldown: 5.5,
     mpCost: 0,
-    basePower: 0.76,
+    basePower: 0.64,
     accentHex: '#EF4444',
     range: 360,
   },
@@ -1054,7 +1054,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis meluncurkan panah es menembus musuh dan membekukan gerak mereka (Freeze).',
     cooldown: 4.4,
     mpCost: 0,
-    basePower: 0.64,
+    basePower: 0.54,
     accentHex: '#38BDF8',
     range: 480,
   },
@@ -1067,7 +1067,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menyebarkan kabut racun di sekitar musuh untuk mengikis HP terus-menerus.',
     cooldown: 6.0,
     mpCost: 0,
-    basePower: 0.56,
+    basePower: 0.48,
     accentHex: '#4ADE80',
     range: 380,
   },
@@ -1080,7 +1080,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menyambar petir berantai hingga ke 4 musuh sekaligus di dalam jangkauan.',
     cooldown: 4.6,
     mpCost: 0,
-    basePower: 0.74,
+    basePower: 0.61,
     accentHex: '#FACC15',
     range: 440,
   },
@@ -1093,7 +1093,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis melemparkan 3 belati bayangan beruntun ke arah musuh terdekat.',
     cooldown: 3.8,
     mpCost: 0,
-    basePower: 0.52,
+    basePower: 0.44,
     accentHex: '#C084FC',
     range: 450,
   },
@@ -1106,7 +1106,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menjatuhkan meteor pijar dari langit tepat di posisi monster dalam jarak serang.',
     cooldown: 6.4,
     mpCost: 0,
-    basePower: 0.8,
+    basePower: 0.69,
     accentHex: '#FB923C',
     range: 430,
   },
@@ -1119,7 +1119,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis melepaskan cincin kristal es di sekitar karakter saat monster mendekat.',
     cooldown: 5.4,
     mpCost: 0,
-    basePower: 0.68,
+    basePower: 0.58,
     accentHex: '#67E8F9',
     range: 290,
   },
@@ -1132,7 +1132,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Memanggil bilah sabit bayangan berputar mengelilingi karakter dan menebas musuh sekitar.',
     cooldown: 4.5,
     mpCost: 0,
-    basePower: 0.62,
+    basePower: 0.52,
     accentHex: '#A855F7',
     range: 250,
   },
@@ -1145,7 +1145,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Meluncurkan rantai bayangan yang menjerat musuh, memperlambat gerak, dan menarik ke jarak tebas.',
     cooldown: 5.2,
     mpCost: 0,
-    basePower: 0.64,
+    basePower: 0.54,
     accentHex: '#818CF8',
     range: 420,
   },
@@ -1158,7 +1158,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menembakkan tombak kristal jurang berkecepatan tinggi yang menembus barisan monster.',
     cooldown: 4.1,
     mpCost: 0,
-    basePower: 0.78,
+    basePower: 0.64,
     accentHex: '#38BDF8',
     range: 520,
   },
@@ -1171,7 +1171,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Memicu ledakan sabit crimson pada musuh terdekat dan menyerap sebagian HP kembali.',
     cooldown: 5.6,
     mpCost: 0,
-    basePower: 0.76,
+    basePower: 0.65,
     accentHex: '#F43F5E',
     range: 340,
   },
@@ -1184,7 +1184,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menurunkan pilar petir ungu vertikal langsung dari langit ke kepala target.',
     cooldown: 4.9,
     mpCost: 0,
-    basePower: 0.8,
+    basePower: 0.67,
     accentHex: '#D946EF',
     range: 450,
   },
@@ -1197,7 +1197,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menumbuhkan deretan duri bayangan runcing dari lantai batu tepat di bawah kaki musuh.',
     cooldown: 4.7,
     mpCost: 0,
-    basePower: 0.72,
+    basePower: 0.59,
     accentHex: '#9333EA',
     range: 380,
   },
@@ -1210,7 +1210,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Mengaktifkan cincin aura silet energi ungu-emas yang mengiris musuh di jarak dekat.',
     cooldown: 4.3,
     mpCost: 0,
-    basePower: 0.65,
+    basePower: 0.56,
     accentHex: '#F59E0B',
     range: 240,
   },
@@ -1223,7 +1223,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melempar sabit bulan sabit berputar yang menebas maju lalu berbalik kembali ke arah karakter.',
     cooldown: 4.4,
     mpCost: 0,
-    basePower: 0.66,
+    basePower: 0.55,
     accentHex: '#E879F9',
     range: 470,
   },
@@ -1236,7 +1236,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Mengirim pilar gelombang kejut energi vertikal tinggi yang menyapu monster darat & udara.',
     cooldown: 5.0,
     mpCost: 0,
-    basePower: 0.75,
+    basePower: 0.63,
     accentHex: '#FB923C',
     range: 460,
   },
@@ -1249,7 +1249,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menghujani arena dengan jarum energi kosmik tajam dari berbagai sudut ke arah musuh.',
     cooldown: 4.2,
     mpCost: 0,
-    basePower: 0.54,
+    basePower: 0.46,
     accentHex: '#C084FC',
     range: 480,
   },
@@ -1262,7 +1262,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menembakkan orb energi void berdenyut yang meledak dalam radius luas saat mengenai musuh.',
     cooldown: 5.0,
     mpCost: 0,
-    basePower: 0.72,
+    basePower: 0.6,
     accentHex: '#A855F7',
     range: 430,
   },
@@ -1275,7 +1275,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Meluncurkan tombak energi merah menembus banyak monster dan menyerap sedikit HP saat menghantam.',
     cooldown: 4.0,
     mpCost: 0,
-    basePower: 0.78,
+    basePower: 0.62,
     accentHex: '#F43F5E',
     range: 500,
   },
@@ -1288,7 +1288,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menjatuhkan pecahan pilar es dari langit di atas musuh untuk memicu ledakan area dan efek Freeze.',
     cooldown: 5.8,
     mpCost: 0,
-    basePower: 0.62,
+    basePower: 0.53,
     accentHex: '#38BDF8',
     range: 440,
   },
@@ -1301,7 +1301,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melepaskan cincin api berputar di sekitar karakter yang membakar musuh jarak dekat.',
     cooldown: 4.8,
     mpCost: 0,
-    basePower: 0.7,
+    basePower: 0.57,
     accentHex: '#F97316',
     range: 275,
   },
@@ -1314,7 +1314,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melepaskan busur petir cepat ke depan yang memantul antar musuh di sekitar target.',
     cooldown: 4.2,
     mpCost: 0,
-    basePower: 0.74,
+    basePower: 0.6,
     accentHex: '#FACC15',
     range: 460,
   },
@@ -1877,13 +1877,21 @@ export function getSubSkillScaledStats(
   const def = SUB_SKILLS[skillId];
   const lv = Math.max(1, Math.min(MAX_SUB_SKILL_LEVEL, Math.round(level)));
   const cdMult = lv === 1 ? 1 : lv === 2 ? 0.88 : 0.76;
-  const dmgMult = lv === 1 ? 1 : lv === 2 ? 1.12 : 1.24;
+  const rawDmgMult = lv === 1 ? 1 : lv === 2 ? 1.17 : 1.36;
+  const maxAllowedMult = def.basePower > 0 ? 1.0 / def.basePower : 1.0;
+  const damageMult = Number(Math.min(maxAllowedMult, rawDmgMult).toFixed(4));
   const rangeAdd = lv === 1 ? 0 : lv === 2 ? 32 : 68;
   return {
     cooldown: Number((def.cooldown * cdMult).toFixed(1)),
     range: def.range + rangeAdd,
-    damageMult: dmgMult,
+    damageMult,
   };
+}
+
+export function getSubSkillDisplayPct(skillId: SubSkillId, level = 1): number {
+  const def = SUB_SKILLS[skillId];
+  const stats = getSubSkillScaledStats(skillId, level);
+  return Math.min(100, Math.round(def.basePower * stats.damageMult * 100));
 }
 
 export function formatSubSkillStatSummary(
@@ -1893,7 +1901,7 @@ export function formatSubSkillStatSummary(
 ): string {
   const def = SUB_SKILLS[skillId];
   const stats = getSubSkillScaledStats(skillId, level);
-  const dmgPct = Math.min(100, Math.round(def.basePower * stats.damageMult * 100));
+  const dmgPct = getSubSkillDisplayPct(skillId, level);
   const elMap: Record<SubSkillDef['element'], [string, string]> = {
     burn: ['Api', 'Burn'],
     freeze: ['Beku', 'Freeze'],
@@ -3524,7 +3532,7 @@ const ACTIVE_SKILL_EN: Record<ActiveSkillId, { roleLabel: string; description: s
   lyria_astral_vortex: { roleLabel: 'Astral Vortex', description: 'Opens a swirling blue-gold galaxy spiral that draws monsters in before detonating.' },
   lyria_dark_tome: { roleLabel: 'Dark Tome', description: 'Summons an open turquoise Spell Book seal pulsing with wide astral shockwaves.' },
   lyria_divine_shield: { roleLabel: 'Divine Shield', description: 'Activates a 4-orb golden-blue Divine Shield for 5s (-40% incoming DMG) with a healing pulse.' },
-  ren_blink: { roleLabel: 'Blink', description: 'Ren’s sole active skill: dashes instantaneously through foes with tri-color black, gold & crimson slashes.' },
+  ren_blink: { roleLabel: 'Blink', description: 'Ren’s sole active skill (1.5s CD): dashes instantaneously through foes with tri-color black, gold & crimson slashes.' },
 };
 
 export function getLocalizedActiveSkill(id: ActiveSkillId, language: LanguageCode = 'id'): ActiveSkillDef {

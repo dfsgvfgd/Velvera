@@ -490,6 +490,8 @@ export interface SaveData {
   highestStage: number; // 1..10
   bestScore: number;
   language: LanguageCode;
+  showDamageNumbers: boolean;
+  showCombatText: boolean;
   audioSettings: AudioSettings;
   mobileControls: MobileControlsSettings;
   keybindings: Keybindings;

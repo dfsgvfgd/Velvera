@@ -3,15 +3,17 @@ import {
   computeItemSubSkillComboBonuses,
   computeRunItemBonuses,
   getSkillDef,
+  getSubSkillScaledStats,
   LUNA_SCYTHE_STYLES,
   LYRA_WEAPON_STYLES,
   LYRIA_WEAPON_STYLES,
   REN_WEAPON_STYLES,
+  SUB_SKILLS,
   WEAPON_ENCHANTS,
   WITCH_WEAPON_STYLES,
 } from './progression';
 import { getCharacterLevel } from './storage';
-import type { AnySkillId, CharacterId, RunInventoryEntry, RunSubSkillEntry, SaveData } from './types';
+import type { AnySkillId, CharacterId, RunInventoryEntry, RunSubSkillEntry, SaveData, SubSkillId } from './types';
 
 /**
  * Re-calibrated damage multiplier so Lv.1 skills remain effective against
@@ -297,13 +299,17 @@ export function calculateSkillDamage(
   extraDamageMult = 1
 ): { damage: number; isCrit: boolean } {
   const def = getSkillDef(skillId);
-  const clampedLv = Math.max(1, Math.min(10, skillLevel));
-  const levelScale = 1 + (clampedLv - 1) * 0.096;
+  const isSub = skillId in SUB_SKILLS;
+  const clampedLv = isSub
+    ? Math.max(1, Math.min(3, Math.round(skillLevel)))
+    : Math.max(1, Math.min(10, skillLevel));
+  const powerRatio = isSub
+    ? Math.min(1.0, def.basePower * getSubSkillScaledStats(skillId as SubSkillId, clampedLv).damageMult)
+    : Math.min(1.0, def.basePower) * (1 + (clampedLv - 1) * 0.096);
   const isCrit = rng() < Math.min(0.95, stats.critChance + 0.024);
   const raw =
     stats.attack *
-    def.basePower *
-    levelScale *
+    powerRatio *
     stats.skillDamageMult *
     extraDamageMult *
     (isCrit ? stats.critMultiplier : 1);

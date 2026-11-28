@@ -57,6 +57,7 @@ import {
   getRunItemScaledBonuses,
   getStageTheme,
   getStageWeather,
+  getSubSkillDisplayPct,
   getSubSkillScaledStats,
   getWeaponSkillVfxPalette,
   ITEM_SUBSKILL_COMBOS,
@@ -1708,8 +1709,10 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
   assert.equal(getSheetPoseKey('slash2'), 'special');
   assert.equal(getSheetPoseKey('cast'), 'special');
 
-  // Exact 1.5s Ren Blink cooldown
+  // Exact 1.5s Ren Blink cooldown across timer & ID/EN text
   assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
+  assert.ok(getLocalizedActiveSkill('ren_blink', 'id').description.includes('1.5'));
+  assert.ok(getLocalizedActiveSkill('ren_blink', 'en').description.includes('1.5'));
 
   // 8-frame articulated walk/run cycle resolves cleanly across all hero sheet mappers
   for (let i = 0; i < 8; i++) {
@@ -1787,6 +1790,84 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
       `Demon passive tree bonuses must NOT apply to ${nonVelvera}`
     );
   }
+});
+
+test('combat display toggles default cleanly, persist, and sub-skill Lv.1..Lv.3 percentages scale realistically <= 100% without forcing Lv.3 to 100%', () => {
+  const fresh = createInitialSaveData();
+  assert.equal(fresh.showDamageNumbers, true);
+  assert.equal(fresh.showCombatText, true);
+
+  // Verify persistence round-trip when toggled off
+  const store = new Map<string, string>();
+  const mockStorage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (k: string) => store.get(k) ?? null,
+    key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  } as Storage;
+  const g = globalThis as { localStorage?: Storage; window?: { localStorage?: Storage } };
+  const prevStorage = g.localStorage;
+  const prevWindow = g.window;
+  g.localStorage = mockStorage;
+  g.window = prevWindow ? { ...prevWindow, localStorage: mockStorage } : { localStorage: mockStorage };
+
+  try {
+    persistSaveData({
+      ...fresh,
+      showDamageNumbers: false,
+      showCombatText: false,
+    });
+    const loadedToggled = loadSaveData();
+    assert.equal(loadedToggled.showDamageNumbers, false);
+    assert.equal(loadedToggled.showCombatText, false);
+
+    // Missing keys in older saves migrate cleanly to true
+    for (const [k, raw] of store.entries()) {
+      const parsed = JSON.parse(raw);
+      delete parsed.showDamageNumbers;
+      delete parsed.showCombatText;
+      store.set(k, JSON.stringify(parsed));
+    }
+    const migrated = loadSaveData();
+    assert.equal(migrated.showDamageNumbers, true);
+    assert.equal(migrated.showCombatText, true);
+  } finally {
+    if (prevStorage) g.localStorage = prevStorage;
+    else delete g.localStorage;
+    if (prevWindow) g.window = prevWindow;
+    else delete g.window;
+  }
+
+  // Rebalanced sub-skills: Lv.1 < Lv.2 < Lv.3 <= 100%, and Lv.3 varies realistically below 100%
+  const lv3Pcts = new Set<number>();
+  const stats = computePlayerStats(fresh);
+  for (const subId of ALL_SUB_SKILL_IDS) {
+    const p1 = getSubSkillDisplayPct(subId, 1);
+    const p2 = getSubSkillDisplayPct(subId, 2);
+    const p3 = getSubSkillDisplayPct(subId, 3);
+    assert.ok(p1 >= 35 && p1 < p2 && p2 < p3, `${subId} percentages must scale strictly upward (${p1}, ${p2}, ${p3})`);
+    assert.ok(p3 <= 100 && p3 < 100, `${subId} Lv.3 (${p3}%) must not be forced to 100%`);
+    lv3Pcts.add(p3);
+
+    // Verify calculateSkillDamage scales linearly with Lv.1 -> Lv.3 ratio (no double-scaling)
+    const d1 = calculateSkillDamage(stats, subId, 1, () => 0.5, 1).damage;
+    const d3 = calculateSkillDamage(stats, subId, 3, () => 0.5, 1).damage;
+    const dmgRatio = d3 / Math.max(1, d1);
+    const pctRatio = p3 / Math.max(1, p1);
+    assert.ok(
+      Math.abs(dmgRatio - pctRatio) < 0.08,
+      `${subId} combat damage ratio (${dmgRatio.toFixed(2)}) must match display ratio (${pctRatio.toFixed(2)}) without double scaling`
+    );
+  }
+  assert.ok(lv3Pcts.size >= 5, 'Lv.3 sub-skill percentages should vary naturally by weight across sub-skills');
 });
 
 

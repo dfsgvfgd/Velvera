@@ -297,7 +297,7 @@ export function getLunaSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 188);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.luna);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
@@ -349,11 +349,12 @@ export function getLunaSprite(
           : -1;
 
   const isIdle1 = frame === 'idle1';
-  const isRun0 = frame === 'run0';
-  const isRun1 = frame === 'run1';
-  const isRun2 = frame === 'run2';
-  const isRun3 = frame === 'run3';
-  const isRunning = isRun0 || isRun1 || isRun2 || isRun3;
+  const runCycleIdx = frame.startsWith('run') ? Number(frame.slice(3)) % 4 : -1;
+  const isRun0 = runCycleIdx === 0;
+  const isRun1 = runCycleIdx === 1;
+  const isRun2 = runCycleIdx === 2;
+  const isRun3 = runCycleIdx === 3;
+  const isRunning = runCycleIdx >= 0;
   const isJump = frame === 'jump';
   const isFall = frame === 'fall';
   const isDash = frame === 'dash';
@@ -950,7 +951,7 @@ export function getVelveraSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 165);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.velvera);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
@@ -1005,11 +1006,12 @@ export function getVelveraSprite(
     ? Math.max(0, Math.min(9, Number(frame.slice(10)) || 0))
     : -1;
   const isIdle1 = frame === 'idle1';
-  const isRun0 = frame === 'run0';
-  const isRun1 = frame === 'run1';
-  const isRun2 = frame === 'run2';
-  const isRun3 = frame === 'run3';
-  const isRunning = isRun0 || isRun1 || isRun2 || isRun3;
+  const runCycleIdx = frame.startsWith('run') ? Number(frame.slice(3)) % 4 : -1;
+  const isRun0 = runCycleIdx === 0;
+  const isRun1 = runCycleIdx === 1;
+  const isRun2 = runCycleIdx === 2;
+  const isRun3 = runCycleIdx === 3;
+  const isRunning = runCycleIdx >= 0;
   const isJump = frame === 'jump';
   const isFall = frame === 'fall';
   const isDash = frame === 'dash';
@@ -1303,64 +1305,238 @@ export function getVelveraSprite(
   return fallbackCanvas;
 }
 
+interface RunSheetAnatomy {
+  hipX: number;
+  pivotY: number;
+  legSplitX: number;
+  legSplitY: number;
+  rearMinX: number;
+  cloakSplitX: number;
+  cloakMaxY?: number;
+  hasCoatTailBelowSplit?: boolean;
+}
+
+const HERO_RUN_ANATOMY = {
+  velvera: { hipX: 148, pivotY: 216, legSplitX: 143, legSplitY: 242, rearMinX: 80, cloakSplitX: 124 },
+  luna: { hipX: 178, pivotY: 216, legSplitX: 176, legSplitY: 242, rearMinX: 118, cloakSplitX: 152 },
+  lyra: { hipX: 186, pivotY: 216, legSplitX: 189, legSplitY: 243, rearMinX: 121, cloakSplitX: 121, cloakMaxY: 226 },
+  witch: { hipX: 174, pivotY: 218, legSplitX: 171, legSplitY: 244, rearMinX: 104, cloakSplitX: 146 },
+  lyria: { hipX: 166, pivotY: 218, legSplitX: 168, legSplitY: 244, rearMinX: 109, cloakSplitX: 136, hasCoatTailBelowSplit: true },
+  ren: { hipX: 172, pivotY: 218, legSplitX: 172, legSplitY: 244, rearMinX: 108, cloakSplitX: 142, hasCoatTailBelowSplit: true },
+} as const satisfies Record<string, RunSheetAnatomy>;
+
+interface RunCycleLegPose {
+  /** 'ext' = full extended leg+boot; 'extFlip' = horizontally mirrored forward-stride leg; 'bent' = tucked passing knee */
+  shape: 'ext' | 'extFlip' | 'bent';
+  /** Rotation in radians around hip pivot (0 = natural source pose angle) */
+  rot: number;
+  xOff: number;
+  yOff: number;
+  scaleY: number;
+}
+
 interface RunCyclePhase {
   dx: number;
   bobY: number;
   lean: number;
-  legSkewX: number;
-  legScaleX: number;
-  legLiftY: number;
+  cloakFlutterY: number;
+  cloakRot: number;
+  /** True when far-side (shaded) leg passes in front of near-side leg? Usually near leg stays in front */
+  farOnTop: boolean;
+  nearLeg: RunCycleLegPose;
+  farLeg: RunCycleLegPose;
 }
 
+// True 8-frame two-leg alternating run cycle:
+// Frames 0..3: Near leg strikes forward -> plants -> pushes back, while Far leg kicks back -> tucks forward -> extends forward.
+// Frames 4..7: Far leg strikes forward -> plants -> pushes back, while Near leg kicks back -> tucks forward -> extends forward.
 const RUN_CYCLE_PHASES: RunCyclePhase[] = [
-  // 0: Stride A Contact — extended lead stride, back leg trailing
-  { dx: 2, bobY: 0, lean: 0.034, legSkewX: 0.09, legScaleX: 1.04, legLiftY: 0 },
-  // 1: Stride A Plant — downward weight compression into floor
-  { dx: 3, bobY: 3, lean: 0.06, legSkewX: 0.06, legScaleX: 1.07, legLiftY: 1 },
-  // 2: Stride A Push-Off — driving upward off toe
-  { dx: 1, bobY: -3, lean: 0.046, legSkewX: 0.01, legScaleX: 0.96, legLiftY: -2 },
-  // 3: Passing Crossover A — legs gather & cross underneath pelvis
-  { dx: -1, bobY: -4, lean: 0.022, legSkewX: -0.03, legScaleX: 0.78, legLiftY: -4 },
-  // 4: Stride B Contact — opposite leg swings forward across axis
-  { dx: 2, bobY: 0, lean: 0.038, legSkewX: -0.1, legScaleX: 1.03, legLiftY: 0 },
-  // 5: Stride B Plant — second grounded compression beat
-  { dx: 3, bobY: 3, lean: 0.064, legSkewX: -0.07, legScaleX: 1.07, legLiftY: 1 },
-  // 6: Stride B Push-Off — rebounding off opposite foot
-  { dx: 0, bobY: -3, lean: 0.044, legSkewX: -0.02, legScaleX: 0.95, legLiftY: -2 },
-  // 7: Passing Crossover B — scissoring smoothly back into Stride A
-  { dx: -1, bobY: -4, lean: 0.02, legSkewX: 0.04, legScaleX: 0.78, legLiftY: -4 },
+  // 0: Contact A — Near leg extended forward-right, Far leg extended backward-left
+  {
+    dx: 2, bobY: 0, lean: 0.04, cloakFlutterY: -1, cloakRot: -0.03, farOnTop: false,
+    nearLeg: { shape: 'extFlip', rot: 0.06, xOff: 10, yOff: -1, scaleY: 1.0 },
+    farLeg:  { shape: 'ext',     rot: 0.06, xOff: -4, yOff: 0,  scaleY: 1.0 },
+  },
+  // 1: Plant A — Near leg vertical weight-bearing under hip, Far leg lifting behind to swing through
+  {
+    dx: 3, bobY: 4, lean: 0.07, cloakFlutterY: 3, cloakRot: 0.035, farOnTop: false,
+    nearLeg: { shape: 'extFlip', rot: 0.56, xOff: 4,  yOff: 2,  scaleY: 0.96 },
+    farLeg:  { shape: 'ext',     rot: 0.22, xOff: -7, yOff: -5, scaleY: 0.92 },
+  },
+  // 2: Push-Off A — Near leg drives backward-left, Far knee drives forward-right
+  {
+    dx: 1, bobY: -1, lean: 0.05, cloakFlutterY: 2, cloakRot: 0.02, farOnTop: false,
+    nearLeg: { shape: 'ext',     rot: -0.22, xOff: -3, yOff: 1,  scaleY: 0.99 },
+    farLeg:  { shape: 'bent',    rot: -0.20, xOff: 7,  yOff: -3, scaleY: 1.04 },
+  },
+  // 3: Flight / Crossover A — Near leg kicks far back, Far leg unfolds forward for landing
+  {
+    dx: -2, bobY: -5, lean: 0.025, cloakFlutterY: -3, cloakRot: -0.04, farOnTop: false,
+    nearLeg: { shape: 'ext',     rot: 0.16,  xOff: -6, yOff: -3, scaleY: 0.97 },
+    farLeg:  { shape: 'extFlip', rot: -0.08, xOff: 8,  yOff: -4, scaleY: 1.01 },
+  },
+  // 4: Contact B (exact opposite stride) — Far leg extended forward-right, Near leg extended backward-left
+  {
+    dx: 2, bobY: 0, lean: 0.04, cloakFlutterY: -2, cloakRot: -0.03, farOnTop: false,
+    nearLeg: { shape: 'ext',     rot: 0.06, xOff: -4, yOff: 0,  scaleY: 1.0 },
+    farLeg:  { shape: 'extFlip', rot: 0.06, xOff: 10, yOff: -1, scaleY: 1.0 },
+  },
+  // 5: Plant B — Far leg vertical weight-bearing under hip, Near leg lifting behind to swing through
+  {
+    dx: 3, bobY: 4, lean: 0.07, cloakFlutterY: 3, cloakRot: 0.04, farOnTop: false,
+    nearLeg: { shape: 'ext',     rot: 0.22, xOff: -7, yOff: -5, scaleY: 0.92 },
+    farLeg:  { shape: 'extFlip', rot: 0.56, xOff: 4,  yOff: 2,  scaleY: 0.96 },
+  },
+  // 6: Push-Off B — Far leg drives backward-left, Near knee drives forward-right
+  {
+    dx: 0, bobY: -1, lean: 0.045, cloakFlutterY: 2, cloakRot: 0.02, farOnTop: false,
+    nearLeg: { shape: 'bent',    rot: -0.20, xOff: 7,  yOff: -3, scaleY: 1.04 },
+    farLeg:  { shape: 'ext',     rot: -0.22, xOff: -3, yOff: 1,  scaleY: 0.99 },
+  },
+  // 7: Flight / Crossover B — Far leg kicks far back, Near leg unfolds forward for Beat A Contact
+  {
+    dx: -2, bobY: -5, lean: 0.02, cloakFlutterY: -3, cloakRot: -0.045, farOnTop: false,
+    nearLeg: { shape: 'extFlip', rot: -0.08, xOff: 8,  yOff: -4, scaleY: 1.01 },
+    farLeg:  { shape: 'ext',     rot: 0.16,  xOff: -6, yOff: -3, scaleY: 0.97 },
+  },
 ];
+
+interface CachedRunLegParts {
+  extNear: HTMLCanvasElement;
+  extFar: HTMLCanvasElement;
+  extFlipNear: HTMLCanvasElement;
+  extFlipFar: HTMLCanvasElement;
+  bentNear: HTMLCanvasElement;
+  bentFar: HTMLCanvasElement;
+}
+
+const runLegPartsCache = new Map<string, CachedRunLegParts>();
+
+function shadeLegCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
+  const [shaded, sctx] = makeOffscreen(src.width, src.height);
+  sctx.drawImage(src, 0, 0);
+  sctx.globalCompositeOperation = 'source-atop';
+  sctx.fillStyle = 'rgba(8, 8, 18, 0.28)';
+  sctx.fillRect(0, 0, src.width, src.height);
+  sctx.globalCompositeOperation = 'source-over';
+  return shaded;
+}
+
+function getRunLegParts(poseImg: HTMLImageElement, anatomy: RunSheetAnatomy): CachedRunLegParts {
+  const key = `${poseImg.src}:${anatomy.hipX}:${anatomy.legSplitX}:${anatomy.rearMinX}:${anatomy.legSplitY}`;
+  const existing = runLegPartsCache.get(key);
+  if (existing) return existing;
+
+  const { hipX, pivotY, legSplitX, legSplitY, rearMinX } = anatomy;
+  const sliceTopY = Math.max(pivotY + 12, legSplitY - 5);
+  const legH = 300 - sliceTopY;
+  const rearW = Math.max(1, legSplitX - rearMinX);
+  const frontW = Math.max(1, 360 - legSplitX);
+
+  const [extNear, extCtx] = makeOffscreen(360, 300);
+  extCtx.drawImage(poseImg, rearMinX, sliceTopY, rearW, legH, rearMinX, sliceTopY, rearW, legH);
+
+  // Horizontally flipped extended leg around hipX so boot toes point forward-right
+  const [extFlipNear, flipCtx] = makeOffscreen(360, 300);
+  flipCtx.save();
+  flipCtx.translate(hipX * 2, 0);
+  flipCtx.scale(-1, 1);
+  flipCtx.drawImage(poseImg, rearMinX, sliceTopY, rearW, legH, rearMinX, sliceTopY, rearW, legH);
+  flipCtx.restore();
+
+  const [bentNear, bentCtx] = makeOffscreen(360, 300);
+  bentCtx.drawImage(poseImg, legSplitX, sliceTopY, frontW, legH, legSplitX, sliceTopY, frontW, legH);
+
+  const parts: CachedRunLegParts = {
+    extNear,
+    extFar: shadeLegCanvas(extNear),
+    extFlipNear,
+    extFlipFar: shadeLegCanvas(extFlipNear),
+    bentNear,
+    bentFar: shadeLegCanvas(bentNear),
+  };
+  runLegPartsCache.set(key, parts);
+  return parts;
+}
 
 function drawArticulatedRunSheet(
   ctx: CanvasRenderingContext2D,
   poseImg: HTMLImageElement,
   frame: VelveraAnimFrame,
-  hipX: number
+  anatomy: RunSheetAnatomy
 ): void {
   const runIdx = frame.startsWith('run')
     ? Math.max(0, Math.min(7, Number(frame.slice(3)) || 0))
     : 0;
   const p = RUN_CYCLE_PHASES[runIdx];
-  const legSplitY = 236;
+  const { hipX, pivotY, legSplitY, cloakSplitX, hasCoatTailBelowSplit } = anatomy;
+  const parts = getRunLegParts(poseImg, anatomy);
 
-  // 1. Lower legs & boots (articulated stride swing, crossover tuck & foot lift)
+  const drawLeg = (pose: RunCycleLegPose, shaded: boolean) => {
+    const legCanvas =
+      pose.shape === 'ext'
+        ? shaded
+          ? parts.extFar
+          : parts.extNear
+        : pose.shape === 'extFlip'
+          ? shaded
+            ? parts.extFlipFar
+            : parts.extFlipNear
+          : shaded
+            ? parts.bentFar
+            : parts.bentNear;
+    ctx.save();
+    ctx.translate(hipX + p.dx + pose.xOff, pivotY + p.bobY + pose.yOff);
+    ctx.rotate(pose.rot);
+    ctx.scale(1, pose.scaleY);
+    ctx.drawImage(legCanvas, -hipX, -pivotY);
+    ctx.restore();
+  };
+
+  // 1. Draw far (shaded) and near (bright) legs alternating forward & backward in depth
+  if (p.farOnTop) {
+    drawLeg(p.nearLeg, false);
+    drawLeg(p.farLeg, true);
+  } else {
+    drawLeg(p.farLeg, true);
+    drawLeg(p.nearLeg, false);
+  }
+
+  // 2. Trailing hair/cape/coat follow-through (left side behind shoulder/hip)
+  const cloakMaxY =
+    anatomy.cloakMaxY ??
+    (hasCoatTailBelowSplit ? Math.max(legSplitY + 8, 250) : legSplitY + 3);
   ctx.save();
-  ctx.transform(
-    p.legScaleX,
+  ctx.translate(hipX + p.dx, pivotY + p.bobY + p.cloakFlutterY);
+  ctx.rotate(p.lean + p.cloakRot);
+  ctx.drawImage(
+    poseImg,
     0,
-    p.legSkewX,
-    1,
-    hipX + p.dx,
-    legSplitY + p.bobY + p.legLiftY
+    0,
+    cloakSplitX,
+    cloakMaxY,
+    -hipX,
+    -pivotY,
+    cloakSplitX,
+    cloakMaxY
   );
-  ctx.drawImage(poseImg, 0, legSplitY - 2, 360, 300 - (legSplitY - 2), -hipX, -2, 360, 300 - (legSplitY - 2));
   ctx.restore();
 
-  // 2. Upper torso, head, hair/cape & weapons (organic forward lean + overlap covers hip join cleanly)
+  // 3. Upper torso, head, leading arm & weapon with synced bobbing & athletic forward lean
   ctx.save();
-  ctx.translate(hipX + p.dx, legSplitY + p.bobY);
+  ctx.translate(hipX + p.dx, pivotY + p.bobY);
   ctx.rotate(p.lean);
-  ctx.drawImage(poseImg, 0, 0, 360, legSplitY + 2, -hipX, -legSplitY, 360, legSplitY + 2);
+  ctx.drawImage(
+    poseImg,
+    cloakSplitX - 2,
+    0,
+    360 - (cloakSplitX - 2),
+    legSplitY + 4,
+    cloakSplitX - 2 - hipX,
+    -pivotY,
+    360 - (cloakSplitX - 2),
+    legSplitY + 4
+  );
   ctx.restore();
 }
 
@@ -1439,7 +1615,7 @@ export function getLyraSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 182);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyra);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
@@ -1500,7 +1676,7 @@ export function getWitchSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 188);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.witch);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
@@ -1550,7 +1726,7 @@ export function getLyriaSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 178);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyria);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
@@ -1596,7 +1772,7 @@ export function getRenSprite(
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
     if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, 182);
+      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.ren);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }

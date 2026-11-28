@@ -54,6 +54,7 @@ export interface PooledFloatingText {
   life: number;
   maxLife: number;
   kind: CombatTextKind;
+  isDamageNumber: boolean;
 }
 
 export interface PooledAfterimage {
@@ -74,6 +75,9 @@ export class VisualPool {
   readonly arcs: PooledSlashArc[] = [];
   readonly texts: PooledFloatingText[] = [];
   readonly afterimages: PooledAfterimage[] = [];
+
+  public showDamageNumbers = true;
+  public showCombatText = true;
 
   private pCursor = 0;
   private aCursor = 0;
@@ -133,6 +137,7 @@ export class VisualPool {
         life: 0,
         maxLife: 0.72,
         kind: 'normal',
+        isDamageNumber: false,
       });
     }
     for (let i = 0; i < afterimageCap; i++) {
@@ -246,8 +251,14 @@ export class VisualPool {
     color: string,
     scale = 1,
     kind: CombatTextKind = 'normal',
-    subText = ''
+    subText = '',
+    isDamageNumber?: boolean
   ): void {
+    const classifiedDamage =
+      isDamageNumber !== undefined
+        ? isDamageNumber
+        : /^[+-]?\d+(?:\s*\(SHIELD\))?$/.test(text.trim());
+
     let spawnX = x + (Math.random() * 14 - 7);
     let spawnY = y;
     let collidePass = 0;
@@ -276,6 +287,7 @@ export class VisualPool {
     t.life = kind === 'chain' ? 1.1 : kind === 'crit' ? 0.85 : 0.68;
     t.maxLife = t.life;
     t.kind = kind;
+    t.isDamageNumber = classifiedDamage;
   }
 
   spawnAfterimage(x: number, y: number, facing: 1 | -1, tint: string): void {
@@ -497,35 +509,46 @@ export class VisualPool {
     ctx.globalAlpha = 1;
 
     // 3. Floating Combat Text (Damage numbers, Critical Hit indicators, Elemental Status & Combo Chain)
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i < this.texts.length; i++) {
-      const t = this.texts[i];
-      if (!t.active) continue;
-      const progress = 1 - t.life / t.maxLife;
-      const pop = progress < 0.16 ? 0.8 + (progress / 0.16) * 0.42 : 1.22 - (progress - 0.16) * 0.26;
-      const alpha = Math.min(1, (t.life / t.maxLife) * 1.45);
-      ctx.globalAlpha = alpha;
+    if (this.showDamageNumbers || this.showCombatText) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < this.texts.length; i++) {
+        const t = this.texts[i];
+        if (!t.active) continue;
 
-      const rx = Math.round(t.x);
-      const ry = Math.round(t.y);
-      const pxSize = Math.round(14 * t.scale * pop);
-      ctx.font = `700 ${pxSize}px "JetBrains Mono", monospace`;
-      ctx.lineWidth = t.kind === 'crit' ? 4 : 3;
-      ctx.strokeStyle = t.strokeColor;
-      ctx.strokeText(t.text, rx, ry);
-      ctx.fillStyle = t.color;
-      ctx.fillText(t.text, rx, ry);
+        const showMainText = t.isDamageNumber ? this.showDamageNumbers : this.showCombatText;
+        const showSubText = Boolean(t.subText) && this.showCombatText;
+        if (!showMainText && !showSubText) continue;
 
-      if (t.subText) {
-        ctx.font = `700 ${Math.max(9, Math.round(10 * t.scale))}px "Plus Jakarta Sans", sans-serif`;
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#09090E';
-        ctx.strokeText(t.subText, rx, ry - Math.round(pxSize * 0.78));
-        ctx.fillStyle = t.kind === 'crit' ? '#FEF08A' : t.color;
-        ctx.fillText(t.subText, rx, ry - Math.round(pxSize * 0.78));
+        const progress = 1 - t.life / t.maxLife;
+        const pop = progress < 0.16 ? 0.8 + (progress / 0.16) * 0.42 : 1.22 - (progress - 0.16) * 0.26;
+        const alpha = Math.min(1, (t.life / t.maxLife) * 1.45);
+        ctx.globalAlpha = alpha;
+
+        const rx = Math.round(t.x);
+        const ry = Math.round(t.y);
+        const pxSize = Math.round(14 * t.scale * pop);
+
+        if (showMainText) {
+          ctx.font = `700 ${pxSize}px "JetBrains Mono", monospace`;
+          ctx.lineWidth = t.kind === 'crit' ? 4 : 3;
+          ctx.strokeStyle = t.strokeColor;
+          ctx.strokeText(t.text, rx, ry);
+          ctx.fillStyle = t.color;
+          ctx.fillText(t.text, rx, ry);
+        }
+
+        if (showSubText) {
+          const subY = showMainText ? ry - Math.round(pxSize * 0.78) : ry;
+          ctx.font = `700 ${Math.max(9, Math.round(10 * t.scale))}px "Plus Jakarta Sans", sans-serif`;
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#09090E';
+          ctx.strokeText(t.subText, rx, subY);
+          ctx.fillStyle = t.kind === 'crit' ? '#FEF08A' : t.color;
+          ctx.fillText(t.subText, rx, subY);
+        }
       }
+      ctx.globalAlpha = 1;
     }
-    ctx.globalAlpha = 1;
   }
 }

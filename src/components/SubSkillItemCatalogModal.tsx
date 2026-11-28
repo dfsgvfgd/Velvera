@@ -15,6 +15,7 @@ import {
   getLocalizedBestiaryEntry,
   getLocalizedItem,
   getLocalizedSubSkill,
+  getSubSkillDisplayPct,
   getSubSkillScaledStats,
 } from '../game/progression';
 import type { LanguageCode, MonsterType, SaveData } from '../game/types';
@@ -169,9 +170,9 @@ export const SubSkillItemCatalogModal: React.FC<SubSkillItemCatalogModalProps> =
                   const lv1 = getSubSkillScaledStats(subId, 1);
                   const lv2 = getSubSkillScaledStats(subId, 2);
                   const lv3 = getSubSkillScaledStats(subId, 3);
-                  const pct1 = Math.round(sub.basePower * lv1.damageMult * 100);
-                  const pct2 = Math.round(sub.basePower * lv2.damageMult * 100);
-                  const pct3 = Math.round(sub.basePower * lv3.damageMult * 100);
+                  const pct1 = getSubSkillDisplayPct(subId, 1);
+                  const pct2 = getSubSkillDisplayPct(subId, 2);
+                  const pct3 = getSubSkillDisplayPct(subId, 3);
 
                   return (
                     <div

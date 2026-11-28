@@ -203,6 +203,9 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   const [showHistory, setShowHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | GachaRarity>('ALL');
   const [selectedSkillSlot, setSelectedSkillSlot] = useState<0 | 1 | 2>(0);
+  const [inspectedHero, setInspectedHero] = useState<CharacterId>(
+    save.selectedCharacter ?? 'velvera'
+  );
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -210,6 +213,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
     if (open) {
       setShowHistory(false);
       setGachaBanner(initialGachaBanner ?? save.selectedCharacter ?? 'velvera');
+      setInspectedHero(save.selectedCharacter ?? 'velvera');
     }
   }, [initialTab, initialGachaBanner, open, save.selectedCharacter]);
 
@@ -1251,117 +1255,235 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
           {/* TAB 3: CHARACTER SELECTION, UPGRADE + SKILL & MASTERY TREE */}
           {tab === 'skills' && (
             <div className="space-y-4 sm:space-y-6 [@media(max-height:520px)]:space-y-3">
-              {/* Playable Character Switcher (Only Velvera starts unlocked; others unlock via Gacha) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-                {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((cId) => {
-                  const charInfo = getLocalizedCharacterMeta(cId, language);
-                  const unlocked = isCharacterUnlocked(save, cId);
-                  const active = unlocked && save.selectedCharacter === cId;
-                  const heroLv = getCharacterLevel(save, cId);
-                  const awk =
-                    cId === 'luna'
-                      ? save.lunaAwakening ?? 0
-                      : cId === 'witch'
-                        ? save.witchAwakening ?? 0
-                        : cId === 'lyria'
-                          ? save.lyriaAwakening ?? 0
-                          : cId === 'ren'
-                            ? save.renAwakening ?? 0
-                            : cId === 'lyra'
-                              ? save.lyraAwakening
-                              : save.velveraAwakening;
-                  return (
-                    <div
-                      key={cId}
-                      data-testid={`hero-card-${cId}`}
-                      className={`p-3 [@media(max-height:520px)]:p-2.5 rounded border text-left flex items-center gap-3 ${
-                        active
-                          ? 'bg-[#1B1830]'
-                          : unlocked
-                            ? 'bg-[#12131D] border-[#26293A] hover:border-[#8A7656]'
-                            : 'bg-[#0E0F17] border-[#222536] opacity-85'
-                      }`}
-                      style={active ? { borderColor: charInfo.accentHex } : undefined}
-                    >
-                      <div className="relative w-12 h-12 sm:w-14 sm:h-14 rounded overflow-hidden bg-[#09090E] border border-[#334155] shrink-0">
-                        <CleanPortrait
-                          src={charInfo.portraitPath}
-                          alt={charInfo.name}
-                          className={`w-full h-full object-contain pixelated ${
-                            !unlocked ? 'grayscale brightness-75' : ''
-                          }`}
-                        />
-                        {!unlocked && (
-                          <div className="absolute inset-0 flex items-center justify-center bg-[#09090E]/55">
-                            <Lock className="w-5 h-5 text-[#FACC15]" />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="flex items-center gap-1 min-w-0">
-                            <span className="font-display text-xs sm:text-[13px] font-bold text-[#F8FAFC] truncate">
-                              {charInfo.name}
-                            </span>
+              {/* Fighting-Game Roster Grid Character Select (Only Velvera starts unlocked; others unlock via Gacha) */}
+              <div className="space-y-2.5 [@media(max-height:520px)]:space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#B09567]">
+                    {language === 'en' ? 'Choose Your Fighter' : 'Pilih Karakter'}
+                  </h3>
+                  <span className="font-mono-num text-[10px] text-[#94A3B8]">
+                    {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).filter(
+                      (id) => isCharacterUnlocked(save, id)
+                    ).length}
+                    /6 {language === 'en' ? 'Unlocked' : 'Terbuka'}
+                  </span>
+                </div>
+
+                <div
+                  data-testid="character-roster-grid"
+                  className="grid grid-cols-3 sm:grid-cols-6 gap-2 [@media(max-height:520px)]:gap-1.5"
+                >
+                  {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((cId) => {
+                    const charInfo = getLocalizedCharacterMeta(cId, language);
+                    const unlocked = isCharacterUnlocked(save, cId);
+                    const active = unlocked && save.selectedCharacter === cId;
+                    const inspected = inspectedHero === cId;
+                    const heroLv = getCharacterLevel(save, cId);
+                    const awk =
+                      cId === 'luna'
+                        ? save.lunaAwakening ?? 0
+                        : cId === 'witch'
+                          ? save.witchAwakening ?? 0
+                          : cId === 'lyria'
+                            ? save.lyriaAwakening ?? 0
+                            : cId === 'ren'
+                              ? save.renAwakening ?? 0
+                              : cId === 'lyra'
+                                ? save.lyraAwakening
+                                : save.velveraAwakening;
+
+                    return (
+                      <div
+                        key={cId}
+                        data-testid={`hero-card-${cId}`}
+                        className={`relative rounded border-2 overflow-hidden transition-transform ${
+                          active
+                            ? 'bg-[#1D1731] shadow-[0_0_16px_rgba(192,132,252,0.28)]'
+                            : inspected
+                              ? 'bg-[#18192A]'
+                              : unlocked
+                                ? 'bg-[#12131D] border-[#2B2F44] hover:border-[#8A7656]'
+                                : 'bg-[#0C0D14] border-[#222536] opacity-90 hover:border-[#6B5A3E]'
+                        }`}
+                        style={
+                          active
+                            ? { borderColor: charInfo.accentHex }
+                            : inspected
+                              ? { borderColor: '#FACC15' }
+                              : undefined
+                        }
+                      >
+                        <button
+                          type="button"
+                          data-testid={unlocked ? `hero-select-${cId}` : `hero-preview-${cId}`}
+                          onClick={() => {
+                            setInspectedHero(cId);
+                            if (unlocked && !active) {
+                              onSelectCharacter(cId);
+                            }
+                          }}
+                          className="w-full flex flex-col text-left cursor-pointer focus:outline-none"
+                        >
+                          <div
+                            className="relative w-full aspect-[4/3] [@media(max-height:520px)]:aspect-[16/10] overflow-hidden flex items-center justify-center"
+                            style={{
+                              background: `radial-gradient(circle at 50% 35%, ${charInfo.accentHex}38 0%, #090A10 78%)`,
+                            }}
+                          >
+                            <CleanPortrait
+                              src={charInfo.portraitPath}
+                              alt={charInfo.name}
+                              className={`w-full h-full object-contain pixelated ${
+                                !unlocked ? 'grayscale brightness-75' : ''
+                              }`}
+                            />
+
+                            {/* Top-left Level badge */}
                             <span
                               data-testid={`hero-level-badge-${cId}`}
-                              className="px-1 py-0.5 rounded bg-[#181A28] border border-[#33384D] font-mono-num text-[9.5px] font-bold text-[#C084FC] shrink-0"
+                              className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[#09090E]/85 border border-[#33384D] font-mono-num text-[9px] font-bold text-[#E9D5FF] leading-none"
                             >
                               Lv.{heroLv}
                             </span>
+
+                            {/* Top-right Active / Awakening or Lock */}
+                            {unlocked ? (
+                              <span
+                                className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#09090E]/85 border font-mono-num text-[9px] font-bold leading-none"
+                                style={{
+                                  color: active ? '#09090E' : charInfo.accentHex,
+                                  backgroundColor: active ? charInfo.accentHex : 'rgba(9,9,14,0.85)',
+                                  borderColor: active ? charInfo.accentHex : '#33384D',
+                                }}
+                              >
+                                {active ? (language === 'en' ? 'ON' : 'AKTIF') : `A${awk}`}
+                              </span>
+                            ) : (
+                              <span
+                                data-testid={`hero-locked-${cId}`}
+                                className="absolute top-1 right-1 p-1 rounded bg-[#09090E]/90 border border-[#8A7656]/70 text-[#FACC15]"
+                              >
+                                <Lock className="w-2.5 h-2.5" />
+                              </span>
+                            )}
                           </div>
-                          {unlocked ? (
+
+                          {/* Classic Fighting-Game Bottom Nameplate */}
+                          <div
+                            className="px-1.5 py-1 text-center border-t"
+                            style={{
+                              backgroundColor: active ? `${charInfo.accentHex}24` : '#090A10',
+                              borderColor: active ? `${charInfo.accentHex}88` : '#232638',
+                            }}
+                          >
+                            <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-wide text-[#F8FAFC] truncate">
+                              {charInfo.name}
+                            </div>
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Compact Selected / Inspected Fighter Strip */}
+                {(() => {
+                  const focusId = inspectedHero;
+                  const focusMeta = getLocalizedCharacterMeta(focusId, language);
+                  const focusUnlocked = isCharacterUnlocked(save, focusId);
+                  const focusActive = focusUnlocked && save.selectedCharacter === focusId;
+                  const focusLv = getCharacterLevel(save, focusId);
+                  const focusAwk =
+                    focusId === 'luna'
+                      ? save.lunaAwakening ?? 0
+                      : focusId === 'witch'
+                        ? save.witchAwakening ?? 0
+                        : focusId === 'lyria'
+                          ? save.lyriaAwakening ?? 0
+                          : focusId === 'ren'
+                            ? save.renAwakening ?? 0
+                            : focusId === 'lyra'
+                              ? save.lyraAwakening
+                              : save.velveraAwakening;
+
+                  return (
+                    <div
+                      data-testid="roster-detail-strip"
+                      className="px-3 py-2 rounded border bg-[#10111A] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      style={{ borderColor: `${focusMeta.accentHex}66` }}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className="w-10 h-10 rounded border overflow-hidden shrink-0 bg-[#09090E]"
+                          style={{ borderColor: focusMeta.accentHex }}
+                        >
+                          <CleanPortrait
+                            src={focusMeta.portraitPath}
+                            alt={focusMeta.name}
+                            className={`w-full h-full object-contain pixelated ${
+                              !focusUnlocked ? 'grayscale brightness-75' : ''
+                            }`}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-display text-sm font-bold text-[#F8FAFC]">
+                              {focusMeta.name}
+                            </span>
+                            <span className="text-[10px] font-semibold text-[#B09567]">
+                              {focusMeta.weaponStyle}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#181A28] border border-[#33384D] font-mono-num text-[9.5px] font-bold text-[#C084FC]">
+                              Lv.{focusLv} · A{focusAwk}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#94A3B8] line-clamp-1">
+                            {focusMeta.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {focusUnlocked ? (
+                          focusActive ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold border"
+                              style={{
+                                color: focusMeta.accentHex,
+                                borderColor: `${focusMeta.accentHex}88`,
+                                backgroundColor: `${focusMeta.accentHex}1A`,
+                              }}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>{language === 'en' ? 'Active Fighter' : 'Karakter Dipakai'}</span>
+                            </span>
+                          ) : (
                             <button
                               type="button"
-                              data-testid={`hero-select-${cId}`}
-                              disabled={active}
-                              onClick={() => onSelectCharacter(cId)}
-                              className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono-num font-bold cursor-pointer disabled:cursor-default shrink-0 ${
-                                active
-                                  ? 'bg-[#1D1B32] border border-current'
-                                  : 'bg-[#1C1F2E] hover:bg-[#2A2E45]'
-                              }`}
-                              style={{ color: charInfo.accentHex }}
+                              onClick={() => onSelectCharacter(focusId)}
+                              className="px-3 py-1.5 rounded text-xs font-bold text-[#09090E] cursor-pointer"
+                              style={{ backgroundColor: focusMeta.accentHex }}
                             >
-                              {active
-                                ? language === 'en'
-                                  ? 'Active'
-                                  : 'Dipakai'
-                                : language === 'en'
-                                  ? 'Select'
-                                  : 'Pilih'} · A{awk}
+                              {language === 'en' ? 'Use Fighter' : 'Gunakan Karakter'}
                             </button>
-                          ) : (
-                            <span
-                              data-testid={`hero-locked-${cId}`}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#1A1C28] border border-[#8A7656]/55 text-[10px] font-bold text-[#FACC15] shrink-0"
+                          )
+                        ) : (
+                          onOpenGachaForHero && (
+                            <button
+                              type="button"
+                              data-testid={`hero-unlock-gacha-${focusId}`}
+                              onClick={() => onOpenGachaForHero(focusId)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold bg-[#7E22CE] hover:bg-[#9333EA] text-white cursor-pointer"
                             >
-                              <Lock className="w-3 h-3" />
-                              {t.heroLockedBadge}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] font-semibold text-[#B09567] truncate">
-                          {charInfo.weaponStyle}
-                        </div>
-                        <p className="text-[11px] text-[#94A3B8] mt-0.5 line-clamp-2">
-                          {charInfo.description}
-                        </p>
-                        {!unlocked && onOpenGachaForHero && (
-                          <button
-                            type="button"
-                            data-testid={`hero-unlock-gacha-${cId}`}
-                            onClick={() => onOpenGachaForHero(cId)}
-                            className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-bold bg-[#7E22CE] hover:bg-[#9333EA] text-white cursor-pointer"
-                          >
-                            <Sparkles className="w-3 h-3" />
-                            <span>{t.heroUnlockGachaBtn}</span>
-                          </button>
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>{t.heroUnlockGachaBtn}</span>
+                            </button>
+                          )
                         )}
                       </div>
                     </div>
                   );
-                })}
+                })()}
               </div>
 
               {/* Per-Character Level Upgrade (Only upgrades currently selected hero) */}
@@ -1614,7 +1736,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
               </div>
 
               {/* Passive Mastery Tree — Exclusive to Velvera */}
-              {save.selectedCharacter === 'velvera' && (
+              {save.selectedCharacter === 'velvera' && inspectedHero === 'velvera' && (
                 <div
                   data-testid="demon-passive-skill-tree"
                   className="border-t border-[#252838] pt-4 sm:pt-5"

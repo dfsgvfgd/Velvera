@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Eye,
   Globe,
   Home,
   Keyboard,
@@ -35,10 +36,13 @@ interface SettingsModalProps {
   settings: AudioSettings;
   mobileControls: MobileControlsSettings;
   keybindings: Keybindings;
+  showDamageNumbers: boolean;
+  showCombatText: boolean;
   onChangeLanguage: (lang: LanguageCode) => void;
   onChange: (next: AudioSettings) => void;
   onChangeMobileControls: (next: MobileControlsSettings) => void;
   onChangeKeybindings: (next: Keybindings) => void;
+  onChangeCombatDisplay: (next: { showDamageNumbers: boolean; showCombatText: boolean }) => void;
   onSaveAndClose: () => void;
   onResumeGame?: () => void;
   onGoToMainMenu?: () => void;
@@ -65,10 +69,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   mobileControls,
   keybindings,
+  showDamageNumbers,
+  showCombatText,
   onChangeLanguage,
   onChange,
   onChangeMobileControls,
   onChangeKeybindings,
+  onChangeCombatDisplay,
   onSaveAndClose,
   onResumeGame,
   onGoToMainMenu,
@@ -287,6 +294,100 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="px-3 py-2 text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#38BDF8] border border-[#2F3347] cursor-pointer"
               >
                 {t.settingsTestSfx}
+              </button>
+            </div>
+          </div>
+
+          {/* Combat Display Visibility Toggles */}
+          <div className="pt-4 border-t border-[#252838] space-y-3" data-testid="combat-display-section">
+            <div className="flex items-center gap-2">
+              <Eye className="w-4 h-4 text-[#C084FC] shrink-0" />
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                {t.settingsCombatDisplayTitle}
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showDamageNumbers}
+                data-testid="toggle-damage-numbers"
+                onClick={() =>
+                  onChangeCombatDisplay({
+                    showDamageNumbers: !showDamageNumbers,
+                    showCombatText,
+                  })
+                }
+                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded border text-left transition-colors cursor-pointer ${
+                  showDamageNumbers
+                    ? 'bg-[#1B162C] border-[#C084FC]/70'
+                    : 'bg-[#131521] border-[#252838] hover:border-[#3A3F58]'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                    {t.settingsDamageNumbersLabel}
+                  </div>
+                  <div className="text-[10px] text-[#94A3B8] leading-snug mt-0.5">
+                    {t.settingsDamageNumbersHint}
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                    showDamageNumbers
+                      ? 'bg-[#9333EA] border-[#E9D5FF]/70'
+                      : 'bg-[#1D2030] border-[#383C52]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                      showDamageNumbers ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showCombatText}
+                data-testid="toggle-combat-text"
+                onClick={() =>
+                  onChangeCombatDisplay({
+                    showDamageNumbers,
+                    showCombatText: !showCombatText,
+                  })
+                }
+                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded border text-left transition-colors cursor-pointer ${
+                  showCombatText
+                    ? 'bg-[#1B162C] border-[#C084FC]/70'
+                    : 'bg-[#131521] border-[#252838] hover:border-[#3A3F58]'
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                    {t.settingsCombatTextLabel}
+                  </div>
+                  <div className="text-[10px] text-[#94A3B8] leading-snug mt-0.5">
+                    {t.settingsCombatTextHint}
+                  </div>
+                </div>
+                <span
+                  aria-hidden="true"
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+                    showCombatText
+                      ? 'bg-[#9333EA] border-[#E9D5FF]/70'
+                      : 'bg-[#1D2030] border-[#383C52]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
+                      showCombatText ? 'translate-x-4' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
               </button>
             </div>
           </div>

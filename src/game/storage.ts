@@ -294,6 +294,8 @@ export function createInitialSaveData(): SaveData {
     highestStage: 1,
     bestScore: 0,
     language: 'id',
+    showDamageNumbers: true,
+    showCombatText: true,
     audioSettings: {
       masterVolume: 80,
       bgmVolume: 70,
@@ -392,6 +394,8 @@ export function loadSaveData(): SaveData {
       characterLevels,
       characterLevel: characterLevels[selectedCharacter],
       language: parsed.language === 'en' ? 'en' : 'id',
+      showDamageNumbers: parsed.showDamageNumbers ?? true,
+      showCombatText: parsed.showCombatText ?? true,
       lunaWeapon: { ...fallback.lunaWeapon, ...(parsed.lunaWeapon ?? {}) },
       weapon: { ...fallback.weapon, ...(parsed.weapon ?? {}) },
       lyraWeapon: { ...fallback.lyraWeapon, ...(parsed.lyraWeapon ?? {}) },
