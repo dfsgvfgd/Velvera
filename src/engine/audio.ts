@@ -222,6 +222,205 @@ export const BGM_TRACKS: Record<BgmTrackId, BgmSpec> = {
 
 export const ALL_BGM_TRACK_IDS = Object.keys(BGM_TRACKS) as BgmTrackId[];
 
+export type PlaylistTrackId =
+  | 'track_01'
+  | 'track_02'
+  | 'track_03'
+  | 'track_04'
+  | 'track_05'
+  | 'track_06'
+  | 'track_07'
+  | 'track_08'
+  | 'track_09'
+  | 'track_10';
+
+export interface BgmPlaylistEntry {
+  id: PlaylistTrackId;
+  numberLabel: string;
+  title: string;
+  subtitleId: string;
+  subtitleEn: string;
+  durationSec: number;
+  source: 'mp3' | 'synth';
+  mp3Url?: string;
+  synthTrackId: BgmTrackId;
+  isCalm?: boolean;
+}
+
+export const BGM_PLAYLIST: readonly BgmPlaylistEntry[] = [
+  {
+    id: 'track_01',
+    numberLabel: '01',
+    title: 'Glimmer of Hope',
+    subtitleId: 'Tema Tenang Lobi & Sanctuary (Loop Mulus)',
+    subtitleEn: 'Calm Sanctuary & Lobby Ambience (Seamless Loop)',
+    durationSec: 128,
+    source: 'synth',
+    synthTrackId: 'lobby',
+    isCalm: true,
+  },
+  {
+    id: 'track_02',
+    numberLabel: '02',
+    title: 'In Limine Tenebrarum',
+    subtitleId: 'Orkestra Kegelapan Ambang Dungeon',
+    subtitleEn: 'Threshold of Shadows Orchestral Theme',
+    durationSec: 164,
+    source: 'mp3',
+    mp3Url: './assets/aistudio/In_limine_tenebrarum_b2916203.mp3',
+    synthTrackId: 'stage_1',
+  },
+  {
+    id: 'track_03',
+    numberLabel: '03',
+    title: 'Labyrinthum Noctis',
+    subtitleId: 'Labirin Malam & Ketegangan Pertarungan',
+    subtitleEn: 'Nocturnal Labyrinth Combat Theme',
+    durationSec: 172,
+    source: 'mp3',
+    mp3Url: './assets/aistudio/Labyrinthum_Noctis_dab5b21a.mp3',
+    synthTrackId: 'stage_2',
+  },
+  {
+    id: 'track_04',
+    numberLabel: '04',
+    title: 'Janua Mortis',
+    subtitleId: 'Gerbang Kematian & Duel Penjaga Kuil',
+    subtitleEn: 'Gate of Death Boss Encounter Theme',
+    durationSec: 168,
+    source: 'mp3',
+    mp3Url: './assets/aistudio/Janua_Mortis_59b1db44.mp3',
+    synthTrackId: 'stage_5',
+  },
+  {
+    id: 'track_05',
+    numberLabel: '05',
+    title: "The Enchanter's Study",
+    subtitleId: 'Tema Ruang Enchant Mistis (Crossfade & Loop)',
+    subtitleEn: 'Mystical Enchant Chamber Theme (Crossfade & Loop)',
+    durationSec: 136,
+    source: 'synth',
+    synthTrackId: 'enchant',
+    isCalm: true,
+  },
+  {
+    id: 'track_06',
+    numberLabel: '06',
+    title: 'Sanguis Antiquus',
+    subtitleId: 'Darah Kuno & Konfrontasi Abyssal',
+    subtitleEn: 'Ancient Bloodline Abyssal Theme',
+    durationSec: 178,
+    source: 'mp3',
+    mp3Url: './assets/aistudio/Sanguis_Antiquus_77e4538d.mp3',
+    synthTrackId: 'stage_6',
+  },
+  {
+    id: 'track_07',
+    numberLabel: '07',
+    title: 'Cathedral of Black Iron',
+    subtitleId: 'Organ Gotik Katedral Besi Hitam',
+    subtitleEn: 'Black Iron Cathedral Gothic Organ',
+    durationSec: 144,
+    source: 'synth',
+    synthTrackId: 'stage_3',
+  },
+  {
+    id: 'track_08',
+    numberLabel: '08',
+    title: 'Abyssal Crypt',
+    subtitleId: 'Kripta Kuno & Serangan Malam',
+    subtitleEn: 'Ancient Crypt Nocturne',
+    durationSec: 138,
+    source: 'synth',
+    synthTrackId: 'stage_4',
+  },
+  {
+    id: 'track_09',
+    numberLabel: '09',
+    title: 'Caldera of the Dragon',
+    subtitleId: 'Kaldera Naga & Bara Abadi',
+    subtitleEn: 'Dragon Caldera Battle March',
+    durationSec: 152,
+    source: 'synth',
+    synthTrackId: 'stage_9',
+  },
+  {
+    id: 'track_10',
+    numberLabel: '10',
+    title: 'Celestial Throne',
+    subtitleId: 'Takhta Langit Pertarungan Terakhir',
+    subtitleEn: 'Final Celestial Throne Symphony',
+    durationSec: 160,
+    source: 'synth',
+    synthTrackId: 'stage_10',
+  },
+] as const;
+
+export function getBgmPlaylistEntry(id: PlaylistTrackId): BgmPlaylistEntry {
+  return BGM_PLAYLIST.find((t) => t.id === id) ?? BGM_PLAYLIST[0];
+}
+
+export function getNextBgmTrackId(
+  currentId: PlaylistTrackId,
+  shuffle: boolean,
+  rng: () => number = Math.random
+): PlaylistTrackId {
+  const idx = BGM_PLAYLIST.findIndex((t) => t.id === currentId);
+  if (shuffle && BGM_PLAYLIST.length > 1) {
+    const candidates = BGM_PLAYLIST.filter((t) => t.id !== currentId);
+    const pick = candidates[Math.floor(rng() * candidates.length) % candidates.length];
+    return pick?.id ?? BGM_PLAYLIST[0].id;
+  }
+  const nextIdx = idx >= 0 ? (idx + 1) % BGM_PLAYLIST.length : 0;
+  return BGM_PLAYLIST[nextIdx].id;
+}
+
+export function getPrevBgmTrackId(currentId: PlaylistTrackId): PlaylistTrackId {
+  const idx = BGM_PLAYLIST.findIndex((t) => t.id === currentId);
+  const prevIdx = idx >= 0 ? (idx - 1 + BGM_PLAYLIST.length) % BGM_PLAYLIST.length : 0;
+  return BGM_PLAYLIST[prevIdx].id;
+}
+
+export function mapContextBgmToPlaylistId(track: BgmTrackId): PlaylistTrackId {
+  switch (track) {
+    case 'title':
+    case 'lobby':
+      return 'track_01';
+    case 'enchant':
+      return 'track_05';
+    case 'stage_1':
+    case 'stage_7':
+      return 'track_02';
+    case 'stage_2':
+    case 'stage_8':
+      return 'track_03';
+    case 'stage_3':
+      return 'track_07';
+    case 'stage_4':
+      return 'track_08';
+    case 'stage_5':
+      return 'track_04';
+    case 'stage_6':
+      return 'track_06';
+    case 'stage_9':
+      return 'track_09';
+    case 'stage_10':
+      return 'track_10';
+    default:
+      return 'track_01';
+  }
+}
+
+export interface BgmPlayerSnapshot {
+  currentTrackId: PlaylistTrackId;
+  isPlaying: boolean;
+  isPaused: boolean;
+  isShuffle: boolean;
+  jukeboxActive: boolean;
+  currentTimeSec: number;
+  durationSec: number;
+}
+
 export interface StereoVoiceLevels {
   leadGain: number;
   harmonyGain: number;
@@ -272,8 +471,21 @@ class GameAudioEngine {
   private listenersAttached = false;
 
   private currentTrack: BgmTrackId | null = null;
+  private activePlaylistId: PlaylistTrackId = 'track_01';
   private bgmTimer: number | null = null;
+  private progressTimer: number | null = null;
   private bgmStep = 0;
+
+  // MP3 & Jukebox state
+  private activeMp3Audio: HTMLAudioElement | null = null;
+  private fadingOutMp3Audio: HTMLAudioElement | null = null;
+  private fadeTimer: number | null = null;
+  private mp3FadeScale = 1;
+  private isPausedByUser = false;
+  private isShuffleEnabled = false;
+  private jukeboxMode = false;
+  private synthElapsedSec = 0;
+  private bgmListeners = new Set<(snap: BgmPlayerSnapshot) => void>();
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -293,23 +505,26 @@ class GameAudioEngine {
           .resume()
           .then(() => {
             this.syncMasterGains();
-            if (this.currentTrack && this.bgmTimer === null && this.getBgmGainScale() > 0.001) {
-              const track = this.currentTrack;
-              this.currentTrack = null;
-              this.setBgmTrack(track);
+            if (!this.isPausedByUser && this.getBgmGainScale() > 0.001) {
+              this.ensureActivePlaybackRunning();
             }
           })
           .catch(() => {});
       } else if (
         ctx &&
         ctx.state === 'running' &&
-        this.currentTrack &&
-        this.bgmTimer === null &&
+        !this.isPausedByUser &&
         this.getBgmGainScale() > 0.001
       ) {
-        const track = this.currentTrack;
-        this.currentTrack = null;
-        this.setBgmTrack(track);
+        this.ensureActivePlaybackRunning();
+      }
+      if (
+        this.activeMp3Audio &&
+        this.activeMp3Audio.paused &&
+        !this.isPausedByUser &&
+        this.getBgmGainScale() > 0.001
+      ) {
+        this.activeMp3Audio.play().catch(() => {});
       }
     };
 
@@ -330,6 +545,17 @@ class GameAudioEngine {
     }
   }
 
+  private ensureActivePlaybackRunning(): void {
+    const entry = getBgmPlaylistEntry(this.activePlaylistId);
+    if (entry.source === 'mp3') {
+      if (!this.activeMp3Audio) {
+        this.playPlaylistTrackInternal(this.activePlaylistId, false);
+      }
+    } else if (this.currentTrack && this.bgmTimer === null) {
+      this.playPlaylistTrackInternal(this.activePlaylistId, false);
+    }
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined' || !this.userUnlocked) return null;
     if (!this.ctx) {
@@ -340,7 +566,6 @@ class GameAudioEngine {
       const ctx = new AudioCtx();
       this.ctx = ctx;
 
-      // Force balanced 2-channel stereo output wherever supported
       try {
         if (ctx.destination.maxChannelCount >= 2) {
           ctx.destination.channelCount = 2;
@@ -348,10 +573,9 @@ class GameAudioEngine {
         ctx.destination.channelCountMode = 'explicit';
         ctx.destination.channelInterpretation = 'speakers';
       } catch {
-        // Fallback safely if browser locks destination properties
+        // Fallback safely
       }
 
-      // Soft master stereo compressor / limiter to keep loud BGM + SFX rich without clipping
       const compressor = ctx.createDynamicsCompressor();
       compressor.threshold.value = -14;
       compressor.knee.value = 12;
@@ -371,7 +595,6 @@ class GameAudioEngine {
       sfxMaster.connect(compressor);
       this.sfxMasterGain = sfxMaster;
 
-      // Balanced Dual-Channel Stereo Cathedral Bus (subtle L/R width for headphones & speakers)
       const wetIn = ctx.createGain();
       wetIn.gain.value = 1;
       const delayL = ctx.createDelay(0.6);
@@ -412,7 +635,6 @@ class GameAudioEngine {
 
       this.bgmWetInput = wetIn;
 
-      // Short reusable white-noise buffer for procedural percussion
       const length = Math.floor(ctx.sampleRate * 0.28);
       const buf = ctx.createBuffer(1, length, ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -442,19 +664,24 @@ class GameAudioEngine {
 
   private syncMasterGains(): void {
     const ctx = this.ctx;
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    const bgmTarget = this.getBgmGainScale() * 1.35;
-    const sfxTarget = this.getSfxGainScale();
-    if (this.bgmMasterGain) {
-      this.bgmMasterGain.gain.setTargetAtTime(bgmTarget, now, 0.03);
+    const bgmScale = this.isPausedByUser ? 0 : this.getBgmGainScale();
+    if (ctx) {
+      const now = ctx.currentTime;
+      const bgmTarget = bgmScale * 1.35;
+      const sfxTarget = this.getSfxGainScale();
+      if (this.bgmMasterGain) {
+        this.bgmMasterGain.gain.setTargetAtTime(bgmTarget, now, 0.04);
+      }
+      if (this.sfxMasterGain) {
+        this.sfxMasterGain.gain.setTargetAtTime(sfxTarget, now, 0.02);
+      }
     }
-    if (this.sfxMasterGain) {
-      this.sfxMasterGain.gain.setTargetAtTime(sfxTarget, now, 0.02);
+    if (this.activeMp3Audio) {
+      this.activeMp3Audio.volume = Math.max(0, Math.min(1, bgmScale * this.mp3FadeScale));
     }
   }
 
-  private fadeOutActiveTrackBus(): void {
+  private fadeOutActiveTrackBus(fadeSec = 0.55): void {
     const ctx = this.ctx;
     const oldTrackGain = this.activeTrackGain;
     const oldWetSend = this.activeTrackWetSend;
@@ -466,11 +693,11 @@ class GameAudioEngine {
     try {
       oldTrackGain.gain.cancelScheduledValues(now);
       oldTrackGain.gain.setValueAtTime(Math.max(0.0001, oldTrackGain.gain.value), now);
-      oldTrackGain.gain.linearRampToValueAtTime(0.0001, now + 0.14);
+      oldTrackGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
       if (oldWetSend) {
         oldWetSend.gain.cancelScheduledValues(now);
         oldWetSend.gain.setValueAtTime(Math.max(0.0001, oldWetSend.gain.value), now);
-        oldWetSend.gain.linearRampToValueAtTime(0.0001, now + 0.14);
+        oldWetSend.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
       }
       window.setTimeout(() => {
         try {
@@ -479,9 +706,137 @@ class GameAudioEngine {
         } catch {
           // Already disconnected
         }
-      }, 190);
+      }, Math.round((fadeSec + 0.08) * 1000));
     } catch {
       // Ignore cleanup errors
+    }
+  }
+
+  private stopAndClearMp3(audioEl: HTMLAudioElement | null): void {
+    if (!audioEl) return;
+    try {
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      audioEl.src = '';
+    } catch {
+      // Ignore
+    }
+  }
+
+  private crossfadeOutCurrentMp3(): void {
+    if (!this.activeMp3Audio) return;
+    if (this.fadingOutMp3Audio && this.fadingOutMp3Audio !== this.activeMp3Audio) {
+      this.stopAndClearMp3(this.fadingOutMp3Audio);
+    }
+    this.fadingOutMp3Audio = this.activeMp3Audio;
+    this.activeMp3Audio = null;
+  }
+
+  private runCrossfadeAnimation(): void {
+    if (typeof window === 'undefined') return;
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    this.mp3FadeScale = 0.02;
+    const steps = 16;
+    let tick = 0;
+    const startVol = this.fadingOutMp3Audio?.volume ?? 0;
+
+    this.fadeTimer = window.setInterval(() => {
+      tick++;
+      const t = Math.min(1, tick / steps);
+      this.mp3FadeScale = t;
+      const targetScale = this.isPausedByUser ? 0 : this.getBgmGainScale();
+      if (this.activeMp3Audio) {
+        this.activeMp3Audio.volume = Math.max(0, Math.min(1, targetScale * t));
+      }
+      if (this.fadingOutMp3Audio) {
+        this.fadingOutMp3Audio.volume = Math.max(0, Math.min(1, startVol * (1 - t)));
+      }
+      if (t >= 1) {
+        if (this.fadeTimer !== null) {
+          window.clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+        if (this.fadingOutMp3Audio) {
+          this.stopAndClearMp3(this.fadingOutMp3Audio);
+          this.fadingOutMp3Audio = null;
+        }
+      }
+    }, 40);
+  }
+
+  private ensureProgressTimer(): void {
+    if (typeof window === 'undefined' || this.progressTimer !== null) return;
+    this.progressTimer = window.setInterval(() => {
+      const entry = getBgmPlaylistEntry(this.activePlaylistId);
+      if (this.isPausedByUser || this.muted || this.getBgmGainScale() <= 0.001) return;
+
+      if (entry.source === 'synth' && this.bgmTimer !== null) {
+        this.synthElapsedSec += 0.25;
+        if (this.synthElapsedSec >= entry.durationSec) {
+          if (this.jukeboxMode) {
+            this.playNextTrack();
+            return;
+          }
+          this.synthElapsedSec = 0;
+        }
+      }
+      this.emitBgmState();
+    }, 250);
+  }
+
+  private clearProgressTimer(): void {
+    if (this.progressTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.progressTimer);
+      this.progressTimer = null;
+    }
+  }
+
+  getBgmPlayerState(): BgmPlayerSnapshot {
+    const entry = getBgmPlaylistEntry(this.activePlaylistId);
+    const mp3Dur =
+      entry.source === 'mp3' &&
+      this.activeMp3Audio &&
+      Number.isFinite(this.activeMp3Audio.duration) &&
+      this.activeMp3Audio.duration > 0
+        ? this.activeMp3Audio.duration
+        : entry.durationSec;
+    const mp3Cur =
+      entry.source === 'mp3' && this.activeMp3Audio
+        ? this.activeMp3Audio.currentTime || 0
+        : this.synthElapsedSec;
+    const playing =
+      !this.isPausedByUser &&
+      !this.muted &&
+      this.getBgmGainScale() > 0.001 &&
+      (entry.source === 'mp3' ? Boolean(this.activeMp3Audio) : this.bgmTimer !== null);
+
+    return {
+      currentTrackId: this.activePlaylistId,
+      isPlaying: playing,
+      isPaused: this.isPausedByUser,
+      isShuffle: this.isShuffleEnabled,
+      jukeboxActive: this.jukeboxMode,
+      currentTimeSec: Math.max(0, Math.min(mp3Dur, mp3Cur)),
+      durationSec: mp3Dur,
+    };
+  }
+
+  subscribeBgmState(listener: (snap: BgmPlayerSnapshot) => void): () => void {
+    this.bgmListeners.add(listener);
+    listener(this.getBgmPlayerState());
+    return () => {
+      this.bgmListeners.delete(listener);
+    };
+  }
+
+  private emitBgmState(): void {
+    if (this.bgmListeners.size === 0) return;
+    const snap = this.getBgmPlayerState();
+    for (const cb of this.bgmListeners) {
+      cb(snap);
     }
   }
 
@@ -494,12 +849,17 @@ class GameAudioEngine {
 
     if (this.muted || this.masterVol <= 0.001 || this.bgmVol <= 0.001) {
       this.stopBgmTimerOnly();
-      this.fadeOutActiveTrackBus();
-    } else if (this.currentTrack && this.bgmTimer === null) {
-      const track = this.currentTrack;
-      this.currentTrack = null;
-      this.setBgmTrack(track);
+      this.fadeOutActiveTrackBus(0.18);
+      if (this.activeMp3Audio) {
+        this.activeMp3Audio.pause();
+      }
+    } else if (!this.isPausedByUser) {
+      this.ensureActivePlaybackRunning();
+      if (this.activeMp3Audio && this.activeMp3Audio.paused) {
+        this.activeMp3Audio.play().catch(() => {});
+      }
     }
+    this.emitBgmState();
   }
 
   setMuted(muted: boolean): void {
@@ -507,18 +867,23 @@ class GameAudioEngine {
     this.syncMasterGains();
     if (muted) {
       this.stopBgmTimerOnly();
-      this.fadeOutActiveTrackBus();
+      this.fadeOutActiveTrackBus(0.18);
+      if (this.activeMp3Audio) {
+        this.activeMp3Audio.pause();
+      }
     } else {
       const ctx = this.ensureContext();
       if (ctx && ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
-      if (this.currentTrack && this.bgmTimer === null) {
-        const track = this.currentTrack;
-        this.currentTrack = null;
-        this.setBgmTrack(track);
+      if (!this.isPausedByUser) {
+        this.ensureActivePlaybackRunning();
+        if (this.activeMp3Audio && this.activeMp3Audio.paused) {
+          this.activeMp3Audio.play().catch(() => {});
+        }
       }
     }
+    this.emitBgmState();
   }
 
   isMuted(): boolean {
@@ -527,6 +892,7 @@ class GameAudioEngine {
 
   getDiagnostics(): {
     currentTrack: BgmTrackId | null;
+    playlistTrackId: PlaylistTrackId;
     unlocked: boolean;
     contextState: AudioContextState | 'uninitialized';
     channelCount: number;
@@ -536,6 +902,7 @@ class GameAudioEngine {
   } {
     return {
       currentTrack: this.currentTrack,
+      playlistTrackId: this.activePlaylistId,
       unlocked: this.userUnlocked,
       contextState: this.ctx?.state ?? 'uninitialized',
       channelCount: this.ctx?.destination.channelCount ?? 2,
@@ -555,16 +922,170 @@ class GameAudioEngine {
     return this.masterVol * this.bgmVol;
   }
 
+  /**
+   * Play any of the 10 BGM Library tracks explicitly (activates Jukebox loop/shuffle progression).
+   */
+  playPlaylistTrack(trackId: PlaylistTrackId, fromJukebox = true): void {
+    this.userUnlocked = true;
+    this.isPausedByUser = false;
+    this.jukeboxMode = fromJukebox;
+    this.playPlaylistTrackInternal(trackId, true);
+  }
+
+  toggleBgmPlayPause(): boolean {
+    this.userUnlocked = true;
+    const nextPaused = !this.isPausedByUser;
+    this.isPausedByUser = nextPaused;
+    if (nextPaused) {
+      this.stopBgmTimerOnly();
+      this.fadeOutActiveTrackBus(0.2);
+      if (this.activeMp3Audio) {
+        this.activeMp3Audio.pause();
+      }
+    } else {
+      const ctx = this.ensureContext();
+      if (ctx && ctx.state === 'suspended' && !this.muted) {
+        ctx.resume().catch(() => {});
+      }
+      const entry = getBgmPlaylistEntry(this.activePlaylistId);
+      if (entry.source === 'mp3' && this.activeMp3Audio) {
+        this.activeMp3Audio.volume = Math.max(0, Math.min(1, this.getBgmGainScale()));
+        this.activeMp3Audio.play().catch(() => {});
+      } else {
+        this.playPlaylistTrackInternal(this.activePlaylistId, false);
+      }
+    }
+    this.syncMasterGains();
+    this.emitBgmState();
+    return !this.isPausedByUser;
+  }
+
+  playNextTrack(): void {
+    this.userUnlocked = true;
+    this.isPausedByUser = false;
+    this.jukeboxMode = true;
+    const nextId = getNextBgmTrackId(this.activePlaylistId, this.isShuffleEnabled);
+    this.playPlaylistTrackInternal(nextId, true);
+  }
+
+  playPrevTrack(): void {
+    this.userUnlocked = true;
+    this.isPausedByUser = false;
+    this.jukeboxMode = true;
+    const prevId = getPrevBgmTrackId(this.activePlaylistId);
+    this.playPlaylistTrackInternal(prevId, true);
+  }
+
+  toggleShuffle(): boolean {
+    this.isShuffleEnabled = !this.isShuffleEnabled;
+    this.emitBgmState();
+    return this.isShuffleEnabled;
+  }
+
+  seekPlaylistTrack(targetSec: number): void {
+    const entry = getBgmPlaylistEntry(this.activePlaylistId);
+    const dur =
+      entry.source === 'mp3' &&
+      this.activeMp3Audio &&
+      Number.isFinite(this.activeMp3Audio.duration) &&
+      this.activeMp3Audio.duration > 0
+        ? this.activeMp3Audio.duration
+        : entry.durationSec;
+    const clamped = Math.max(0, Math.min(dur, targetSec));
+    if (entry.source === 'mp3' && this.activeMp3Audio) {
+      try {
+        this.activeMp3Audio.currentTime = clamped;
+      } catch {
+        // Ignore seek error before metadata load
+      }
+    } else {
+      this.synthElapsedSec = clamped;
+    }
+    this.emitBgmState();
+  }
+
   setBgmTrack(track: BgmTrackId): void {
     if (typeof window === 'undefined') return;
-    if (this.currentTrack === track && this.bgmTimer !== null) return;
+    const mappedId = mapContextBgmToPlaylistId(track);
     this.currentTrack = track;
-    this.stopBgmTimerOnly();
-    this.fadeOutActiveTrackBus();
-    if (this.getBgmGainScale() <= 0.001) return;
+    if (this.jukeboxMode) {
+      // Keep user's explicit Jukebox playlist track running uninterrupted until user changes or stops it
+      this.emitBgmState();
+      return;
+    }
+    const entry = getBgmPlaylistEntry(mappedId);
+    if (
+      this.activePlaylistId === mappedId &&
+      ((entry.source === 'mp3' && this.activeMp3Audio) ||
+        (entry.source === 'synth' && this.bgmTimer !== null))
+    ) {
+      return;
+    }
+    this.playPlaylistTrackInternal(mappedId, false);
+  }
 
-    const spec = BGM_TRACKS[track];
-    const isSanctuary = track === 'title' || track === 'lobby' || track === 'enchant';
+  private playPlaylistTrackInternal(playlistId: PlaylistTrackId, forceRestart: boolean): void {
+    if (typeof window === 'undefined') return;
+    const entry = getBgmPlaylistEntry(playlistId);
+    const sameTrack = this.activePlaylistId === playlistId && !forceRestart;
+    this.activePlaylistId = playlistId;
+    this.currentTrack = entry.synthTrackId;
+
+    if (!sameTrack) {
+      this.synthElapsedSec = 0;
+    }
+
+    if (this.isPausedByUser || this.getBgmGainScale() <= 0.001) {
+      this.stopBgmTimerOnly();
+      this.fadeOutActiveTrackBus(0.25);
+      this.crossfadeOutCurrentMp3();
+      this.runCrossfadeAnimation();
+      this.emitBgmState();
+      return;
+    }
+
+    this.ensureProgressTimer();
+
+    if (entry.source === 'mp3' && entry.mp3Url) {
+      this.stopBgmTimerOnly();
+      this.fadeOutActiveTrackBus(0.62);
+      this.crossfadeOutCurrentMp3();
+
+      try {
+        const audio = new Audio(entry.mp3Url);
+        audio.preload = 'auto';
+        audio.loop = !this.jukeboxMode;
+        audio.volume = 0.01;
+        audio.addEventListener('ended', () => {
+          if (this.activeMp3Audio !== audio) return;
+          if (this.jukeboxMode) {
+            this.playNextTrack();
+          } else {
+            audio.currentTime = 0;
+            audio.play().catch(() => {});
+          }
+        });
+        audio.addEventListener('loadedmetadata', () => {
+          this.emitBgmState();
+        });
+        this.activeMp3Audio = audio;
+        audio.play().catch(() => {});
+      } catch {
+        // Fallback safely if Audio constructor fails
+      }
+      this.runCrossfadeAnimation();
+      this.emitBgmState();
+      return;
+    }
+
+    // Synthetic dark-fantasy procedural track (used for Track 01 Calm Lobby, Track 05 Calm Enchant, & Tracks 07-10)
+    this.crossfadeOutCurrentMp3();
+    this.runCrossfadeAnimation();
+    this.stopBgmTimerOnly();
+    this.fadeOutActiveTrackBus(0.62);
+
+    const spec = BGM_TRACKS[entry.synthTrackId];
+    const isSanctuary = Boolean(entry.isCalm);
     const levels = getBgmVoiceLevels(isSanctuary);
     this.bgmStep = 0;
 
@@ -573,14 +1094,14 @@ class GameAudioEngine {
       const now = ctx.currentTime;
       const trackDry = ctx.createGain();
       trackDry.gain.setValueAtTime(0.001, now);
-      trackDry.gain.linearRampToValueAtTime(1.0, now + 0.12);
+      trackDry.gain.linearRampToValueAtTime(1.0, now + 0.55);
       trackDry.connect(this.bgmMasterGain);
       this.activeTrackGain = trackDry;
 
       if (this.bgmWetInput) {
         const wetSend = ctx.createGain();
         wetSend.gain.setValueAtTime(0.001, now);
-        wetSend.gain.linearRampToValueAtTime(0.36, now + 0.14);
+        wetSend.gain.linearRampToValueAtTime(0.36, now + 0.6);
         trackDry.connect(wetSend);
         wetSend.connect(this.bgmWetInput);
         this.activeTrackWetSend = wetSend;
@@ -588,7 +1109,11 @@ class GameAudioEngine {
     };
 
     const playStep = () => {
-      if (this.getBgmGainScale() <= 0.001 || (typeof document !== 'undefined' && document.hidden)) {
+      if (
+        this.isPausedByUser ||
+        this.getBgmGainScale() <= 0.001 ||
+        (typeof document !== 'undefined' && document.hidden)
+      ) {
         return;
       }
       const ctx = this.ensureContext();
@@ -654,15 +1179,20 @@ class GameAudioEngine {
       }
     };
 
-    // Play first note immediately if context is already unlocked and running
     playStep();
     this.bgmTimer = window.setInterval(playStep, spec.stepMs);
+    this.emitBgmState();
   }
 
   stopBgm(): void {
     this.currentTrack = null;
+    this.jukeboxMode = false;
     this.stopBgmTimerOnly();
-    this.fadeOutActiveTrackBus();
+    this.clearProgressTimer();
+    this.fadeOutActiveTrackBus(0.2);
+    this.crossfadeOutCurrentMp3();
+    this.runCrossfadeAnimation();
+    this.emitBgmState();
   }
 
   private stopBgmTimerOnly(): void {
@@ -755,7 +1285,6 @@ class GameAudioEngine {
 
     const now = ctx.currentTime;
     const pitchMod = 1 + (Math.random() * 2 - 1) * jitter;
-    // Routed through sfxMasterGain (which already scales by masterVol * sfxVol)
     const finalVol = Math.max(0.001, volume);
 
     const osc = ctx.createOscillator();

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
+import { BgmLibraryModal } from './components/BgmLibraryModal';
 import { CatMerchantModal } from './components/CatMerchantModal';
+import { CharacterPassivesModal } from './components/CharacterPassivesModal';
 import { DungeonHud } from './components/DungeonHud';
 import { InventoryModal, type PendingSubSkillOffer } from './components/InventoryModal';
 import { LobbyHud } from './components/LobbyHud';
@@ -18,6 +20,8 @@ import {
 } from './components/StatusModals';
 import { TitleScreen } from './components/TitleScreen';
 import { WeaponShopModal } from './components/WeaponShopModal';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { UpdateBannerModal } from './components/UpdateBannerModal';
 import { gameAudio } from './engine/audio';
 import { DungeonEngine } from './engine/dungeonEngine';
 import {
@@ -42,7 +46,6 @@ import {
   rollTombActiveSkill,
   upgradeCharacterActiveSkill,
   upgradeCharacterLevel,
-  upgradePassiveNode,
 } from './game/progression';
 import {
   getCharacterLevel,
@@ -50,6 +53,7 @@ import {
   hasExistingSaveData,
   isCharacterUnlocked,
   loadSaveData,
+  persistMobileControls,
   persistSaveData,
   resetSaveData,
 } from './game/storage';
@@ -73,7 +77,6 @@ import type {
   LyriaWeaponId,
   MobileControlsSettings,
   MonsterType,
-  PassiveNodeId,
   PullRecord,
   RenWeaponId,
   RunItemDef,
@@ -194,7 +197,9 @@ export default function App() {
     options: ChestChoiceOption[];
   } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [bgmLibraryOpen, setBgmLibraryOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
+  const [passivesOpen, setPassivesOpen] = useState(false);
   const [stageSelectOpen, setStageSelectOpen] = useState(false);
   const [latestPulls, setLatestPulls] = useState<PullRecord[]>([]);
   const [chestReward, setChestReward] = useState<{
@@ -318,7 +323,9 @@ export default function App() {
     setSupplyChestOffer(null);
     setSuspendedChestOffer(null);
     setSettingsOpen(false);
+    setBgmLibraryOpen(false);
     setCatalogOpen(false);
+    setPassivesOpen(false);
     setStageSelectOpen(false);
     setChestReward(null);
     setStageDraft(null);
@@ -696,9 +703,10 @@ export default function App() {
 
   const handleChangeMobileControls = useCallback(
     (mobileControls: MobileControlsSettings) => {
+      const normalized = persistMobileControls(mobileControls);
       updateSave((prev) => ({
         ...prev,
-        mobileControls,
+        mobileControls: normalized,
       }));
     },
     [updateSave]
@@ -902,16 +910,6 @@ export default function App() {
     }
   };
 
-  const handleUpgradePassive = (nodeId: PassiveNodeId) => {
-    try {
-      const next = upgradePassiveNode(saveRef.current, nodeId);
-      gameAudio.playClick();
-      updateSave(() => next);
-    } catch {
-      // Guarded in UI
-    }
-  };
-
   const handleUpgradeCharacter = () => {
     try {
       const next = upgradeCharacterLevel(saveRef.current);
@@ -939,19 +937,6 @@ export default function App() {
       engineRef.current?.applyChestSubSkill(option.id as SubSkillId, option.nextLevel);
     } else if (option.kind === 'temp_buff') {
       engineRef.current?.applyTempBuff(option.id as RunTempBuffId);
-    } else if (option.kind === 'passive') {
-      const nodeId = option.id as PassiveNodeId;
-      updateSave((prev) =>
-        prev.selectedCharacter === 'velvera'
-          ? {
-              ...prev,
-              passiveLevels: {
-                ...prev.passiveLevels,
-                [nodeId]: option.nextLevel,
-              },
-            }
-          : prev
-      );
     }
     const { nextStage, nextSubStage } = stageDraft;
     setStageDraft(null);
@@ -1045,11 +1030,19 @@ export default function App() {
             gameAudio.playClick();
             setSettingsOpen(true);
           }}
+          onOpenBgmLibrary={() => {
+            gameAudio.playClick();
+            setBgmLibraryOpen(true);
+          }}
           onOpenSanctum={openSanctum}
           onOpenInventory={() => openInventoryModal(null)}
           onOpenCatalog={() => {
             gameAudio.playClick();
             setCatalogOpen(true);
+          }}
+          onOpenPassives={() => {
+            gameAudio.playClick();
+            setPassivesOpen(true);
           }}
           onTouchMove={(dir) => engineRef.current?.setTouchMove(dir)}
           onTouchDown={(active) => engineRef.current?.setTouchDown(active)}
@@ -1086,6 +1079,10 @@ export default function App() {
           }}
           onPause={handlePause}
           onOpenSettings={openSettingsFromGameplay}
+          onOpenBgmLibrary={() => {
+            gameAudio.playClick();
+            setBgmLibraryOpen(true);
+          }}
           onOpenInventory={() => openInventoryModal(null)}
           onTouchMove={(dir) => engineRef.current?.setTouchMove(dir)}
           onTouchDown={(active) => engineRef.current?.setTouchDown(active)}
@@ -1132,6 +1129,7 @@ export default function App() {
         onGoToMainMenu={() => {
           gameAudio.playClick();
           setSettingsOpen(false);
+          setBgmLibraryOpen(false);
           setCatalogOpen(false);
           setSanctumOpen(false);
           setWeaponShopOpen(false);
@@ -1273,6 +1271,7 @@ export default function App() {
           !inventoryOpen &&
           !supplyChestOffer &&
           !settingsOpen &&
+          !bgmLibraryOpen &&
           !catalogOpen &&
           !chestReward &&
           !stageDraft
@@ -1337,6 +1336,10 @@ export default function App() {
         onClose={closeSanctum}
         onSelectCharacter={handleSelectCharacter}
         onOpenGachaForHero={(heroId) => openSanctum('gacha', 'gacha', heroId)}
+        onOpenPassives={() => {
+          gameAudio.playClick();
+          setPassivesOpen(true);
+        }}
         onPullSingle={handlePullSingle}
         onPullTen={handlePullTen}
         onChangeLunaWeaponStyle={(style: ScytheWeaponId) => {
@@ -1445,7 +1448,6 @@ export default function App() {
           });
         }}
         onUpgradeActiveSkill={handleUpgradeActiveSkill}
-        onUpgradePassive={handleUpgradePassive}
         onUpgradeCharacter={handleUpgradeCharacter}
         onClaimBestiary={handleClaimBestiary}
         onClaimDaily={handleClaimDaily}
@@ -1462,6 +1464,28 @@ export default function App() {
         onClose={() => {
           gameAudio.playClick();
           setCatalogOpen(false);
+          canvasRef.current?.focus();
+        }}
+      />
+
+      {/* Character Passives Overview Modal */}
+      <CharacterPassivesModal
+        open={passivesOpen}
+        language={language}
+        onClose={() => {
+          gameAudio.playClick();
+          setPassivesOpen(false);
+          canvasRef.current?.focus();
+        }}
+      />
+
+      {/* Interactive 10-Track BGM Library Modal */}
+      <BgmLibraryModal
+        open={bgmLibraryOpen}
+        language={language}
+        onClose={() => {
+          gameAudio.playClick();
+          setBgmLibraryOpen(false);
           canvasRef.current?.focus();
         }}
       />
@@ -1493,6 +1517,8 @@ export default function App() {
           </button>
         </div>
       )}
+      <UpdateBannerModal language={language} />
+      <OfflineIndicator language={language} />
     </main>
   );
 }

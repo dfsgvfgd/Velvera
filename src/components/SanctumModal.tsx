@@ -9,6 +9,7 @@ import {
   Gem,
   History,
   Lock,
+  Shield,
   Sparkles,
   Swords,
   X,
@@ -38,11 +39,11 @@ import {
   getCharacterActiveSkills,
   getCharacterUpgradeCost,
   getForgeCost,
+  getLocalizedHeroInnatePassives,
   getLocalizedActiveSkill,
   getLocalizedBestiaryEntry,
   getLocalizedBladeUnlockNote,
   getLocalizedCharacterMeta,
-  getLocalizedPassiveNode,
   getLocalizedWeaponEnchant,
   getLocalizedWeaponSubtitle,
   LUNA_SCYTHE_ART_PATH,
@@ -52,7 +53,6 @@ import {
   LYRIA_BOOK_ART_PATH,
   LYRIA_WEAPON_STYLES,
   MAX_ACTIVE_SKILL_LEVEL,
-  PASSIVE_TREE,
   REN_KATANA_ART_PATH,
   REN_PASSIVE_SKILLS,
   REN_WEAPON_STYLES,
@@ -74,7 +74,6 @@ import type {
   LyraWeaponId,
   LyriaWeaponId,
   MonsterType,
-  PassiveNodeId,
   PullRecord,
   RenWeaponId,
   SaveData,
@@ -99,6 +98,7 @@ import { subscribeLunaAssetsReady } from '../engine/lunaAssets';
 import { subscribeVelveraAssetsReady } from '../engine/velveraAssets';
 import { CleanPortrait } from './CleanPortrait';
 import { SkillFantasyIcon } from './FantasyActionUi';
+import { PassivePixelIcon } from './PassivePixelIcon';
 import {
   getSanctumNavForScope,
   type SanctumScope,
@@ -144,6 +144,7 @@ interface SanctumModalProps {
   onClose: () => void;
   onSelectCharacter: (id: CharacterId) => void;
   onOpenGachaForHero?: (heroId: CharacterId) => void;
+  onOpenPassives?: () => void;
   onPullSingle: (bannerId: CharacterId) => void;
   onPullTen: (bannerId: CharacterId) => void;
   onChangeLunaWeaponStyle: (style: ScytheWeaponId) => void;
@@ -157,7 +158,6 @@ interface SanctumModalProps {
   onForgeWeapon: () => void;
   onEquipSkill: (slot: 0 | 1 | 2, skillId: ActiveSkillId) => void;
   onUpgradeActiveSkill: (skillId: ActiveSkillId) => void;
-  onUpgradePassive: (nodeId: PassiveNodeId) => void;
   onUpgradeCharacter: () => void;
   onClaimBestiary: (monsterId: MonsterType) => void;
   onClaimDaily: () => void;
@@ -176,6 +176,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onClose,
   onSelectCharacter,
   onOpenGachaForHero,
+  onOpenPassives,
   onPullSingle,
   onPullTen,
   onChangeLunaWeaponStyle,
@@ -189,7 +190,6 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onForgeWeapon,
   onEquipSkill,
   onUpgradeActiveSkill,
-  onUpgradePassive,
   onUpgradeCharacter,
   onClaimBestiary,
   onClaimDaily,
@@ -462,6 +462,17 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
           ) : (
             navConfig.scope === 'character' && (
               <div className="flex items-center gap-2 shrink-0 pl-3 border-l border-[#252838]">
+                {onOpenPassives && (
+                  <button
+                    type="button"
+                    data-testid="sanctum-open-passives-btn"
+                    onClick={onOpenPassives}
+                    className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 [@media(max-height:520px)]:py-1 text-xs font-semibold rounded whitespace-nowrap shrink-0 cursor-pointer border bg-[#191625] hover:bg-[#241E38] text-[#E6C98F] border-[#8A7656]/80 hover:border-[#FACC15]"
+                  >
+                    <Shield className="w-4 h-4 text-[#E6C98F]" />
+                    <span>{language === 'en' ? 'Character Passives' : 'Pasif Karakter'}</span>
+                  </button>
+                )}
                 {tab === 'bestiary' && (
                   <button
                     type="button"
@@ -1543,262 +1554,278 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                 </button>
               </div>
 
-              {/* Active Skills Equip (3 of 5, or 1/1 + 2 Passives for Ren) */}
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3">
-                  <div>
-                    <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
-                      {isRen
-                        ? language === 'en'
-                          ? `Active Skill · ${CHARACTER_ROSTER[save.selectedCharacter].name} (1/1 Equipped · Max Lv.${MAX_ACTIVE_SKILL_LEVEL})`
-                          : `Skill Aktif ${CHARACTER_ROSTER[save.selectedCharacter].name} (1/1 Terpasang · Maks Lv.${MAX_ACTIVE_SKILL_LEVEL})`
-                        : language === 'en'
-                          ? `Active Skills · ${CHARACTER_ROSTER[save.selectedCharacter].name} (3/${getCharacterActiveSkills(save.selectedCharacter).length} Equipped · Max Lv.${MAX_ACTIVE_SKILL_LEVEL})`
-                          : `Skill Aktif ${CHARACTER_ROSTER[save.selectedCharacter].name} (3/${getCharacterActiveSkills(save.selectedCharacter).length} Terpasang · Maks Lv.${MAX_ACTIVE_SKILL_LEVEL})`}
-                    </h3>
-                    <p className="text-xs text-[#94A3B8]">
-                      {isRen
-                        ? language === 'en'
-                          ? 'Ren fights with 1 active skill (Blink), 2 innate passives (Weakness Sight & Endless MP), and 1/1 HP.'
-                          : 'Ren hanya memiliki 1 skill aktif (Blink), 2 pasif bawaan (Weakness Sight & Endless MP), dan 1/1 HP.'
-                        : language === 'en'
-                          ? `Choose 3 of ${getCharacterActiveSkills(save.selectedCharacter).length} hero skills for Slots 1–3 and upgrade up to Lv.10 here. Sub-Skills drop inside stages.`
-                          : `Pilih 3 dari ${getCharacterActiveSkills(save.selectedCharacter).length} skill karakter untuk Slot 1–3 dan tingkatkan hingga Lv.10 di sini. Sub-Skill muncul di dalam stage.`}
-                    </p>
-                  </div>
-                  {!isRen && (
-                    <div className="flex items-center gap-1 p-1 bg-[#141621] rounded">
-                      {([0, 1, 2] as const).map((slot) => (
-                        <button
-                          key={slot}
-                          type="button"
-                          onClick={() => setSelectedSkillSlot(slot)}
-                          className={`px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-semibold rounded cursor-pointer ${
-                            selectedSkillSlot === slot
-                              ? 'bg-[#7E22CE] text-white'
-                              : 'text-[#94A3B8] hover:text-white'
-                          }`}
-                        >
-                          {`Edit Slot [${slot + 1}]`}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              {/* Compact Symmetrical Box-Grid for Active Skills & Innate Passives (strictly isolated to inspectedHero) */}
+              {(() => {
+                const viewedHero = inspectedHero;
+                const viewedMeta = CHARACTER_ROSTER[viewedHero];
+                const viewedIsRen = viewedHero === 'ren';
+                const viewedUnlocked = isCharacterUnlocked(save, viewedHero);
+                const viewedActive = viewedUnlocked && save.selectedCharacter === viewedHero;
+                const viewedActiveSkills = getCharacterActiveSkills(viewedHero);
+                const viewedInnatePassives = getLocalizedHeroInnatePassives(viewedHero, language);
+                const activeBar =
+                  viewedHero === 'luna'
+                    ? save.lunaEquippedSkills
+                    : viewedHero === 'witch'
+                      ? save.witchEquippedSkills
+                      : viewedHero === 'lyria'
+                        ? save.lyriaEquippedSkills
+                        : viewedHero === 'ren'
+                          ? save.renEquippedSkills
+                          : viewedHero === 'lyra'
+                            ? save.lyraEquippedSkills
+                            : save.equippedSkills;
 
-                <div
-                  className={
-                    isRen
-                      ? 'grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3'
-                      : 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3'
-                  }
-                >
-                  {getCharacterActiveSkills(save.selectedCharacter).map((skillId) => {
-                    const def = getLocalizedActiveSkill(skillId, language);
-                    const lv = save.skillLevels[skillId] ?? 0;
-                    const activeBar =
-                      save.selectedCharacter === 'luna'
-                        ? save.lunaEquippedSkills
-                        : save.selectedCharacter === 'witch'
-                          ? save.witchEquippedSkills
-                          : save.selectedCharacter === 'lyria'
-                            ? save.lyriaEquippedSkills
-                            : save.selectedCharacter === 'ren'
-                              ? save.renEquippedSkills
-                              : save.selectedCharacter === 'lyra'
-                                ? save.lyraEquippedSkills
-                                : save.equippedSkills;
-                    const equippedIdx = activeBar.indexOf(skillId);
-                    const targetSlot = isRen ? 0 : selectedSkillSlot;
-                    const upgCost = getActiveSkillUpgradeCost(lv);
-                    const isMax = lv >= MAX_ACTIVE_SKILL_LEVEL;
-                    const canUpgrade =
-                      !isMax && save.gold >= upgCost.gold && save.skillEssence >= upgCost.essence;
-
-                    return (
-                      <div
-                        key={skillId}
-                        className="p-3 [@media(max-height:520px)]:p-2.5 rounded border border-[#26293A] bg-[#12131D] flex flex-col justify-between gap-2"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div
-                                className="w-10 h-10 rounded-[4px] border border-[#383C52] bg-[#0B0C12] flex items-center justify-center shrink-0 overflow-hidden"
-                                style={{ color: def.accentHex }}
-                              >
-                                <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
-                              </div>
-                              <span className="font-bold text-[#F8FAFC] truncate">{def.name}</span>
-                            </div>
-                            <span className="font-mono-num font-bold shrink-0" style={{ color: def.accentHex }}>
-                              {lv > 0
-                                ? `Lv.${lv}/${MAX_ACTIVE_SKILL_LEVEL}`
+                return (
+                  <div data-testid="skills-grid-section" data-hero={viewedHero}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                      <div className="min-w-0">
+                        <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC] truncate">
+                          {viewedIsRen
+                            ? language === 'en'
+                              ? `Skills & Abilities · ${viewedMeta.name} (2×2 Grid)`
+                              : `Skill & Abilitas ${viewedMeta.name} (Grid 2×2)`
+                            : language === 'en'
+                              ? `Skills & Passives · ${viewedMeta.name} (${viewedActiveSkills.length} Active · ${viewedInnatePassives.length} Passive)`
+                              : `Skill & Pasif ${viewedMeta.name} (${viewedActiveSkills.length} Aktif · ${viewedInnatePassives.length} Pasif)`}
+                        </h3>
+                        <p className="text-[11px] text-[#94A3B8] truncate">
+                          {viewedIsRen
+                            ? language === 'en'
+                              ? '1 Active Blink (1.5s CD), Weakness Sight, Endless MP & 1/1 HP trait.'
+                              : '1 Skill Aktif Blink (CD 1.5s), Weakness Sight, Endless MP & Batas 1/1 HP.'
+                            : viewedActive
+                              ? language === 'en'
+                                ? 'Equip 3 active skills into Slots 1–3, upgrade up to Lv.10, backed by 2 permanent passives.'
+                                : 'Pasang 3 skill aktif ke Slot 1–3, upgrade hingga Lv.10, plus 2 skill pasif permanen.'
+                              : viewedUnlocked
+                                ? language === 'en'
+                                  ? `Previewing ${viewedMeta.name}. Select fighter above to upgrade or equip skills.`
+                                  : `Pratinjau ${viewedMeta.name}. Gunakan karakter ini di atas untuk upgrade atau pasang skill.`
                                 : language === 'en'
-                                  ? 'Locked'
-                                  : 'Belum Dibuka'}
-                            </span>
-                          </div>
-                          <div className="text-[10px] font-mono-num text-[#CBD5E1] mt-1">
-                            {language === 'en' ? 'Type' : 'Tipe'}: {def.roleLabel} · CD {def.cooldown}s ·{' '}
-                            {isRen ? '∞ MP' : `${def.mpCost} MP`}
-                          </div>
-                          <p className="text-[11px] text-[#94A3B8] mt-1 leading-relaxed">
-                            {def.description}
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1E2130]">
-                          <button
-                            type="button"
-                            disabled={!canUpgrade}
-                            onClick={() => onUpgradeActiveSkill(skillId)}
-                            className="px-2.5 py-1.5 text-[11px] font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] disabled:opacity-40 text-[#09090E] cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            {isMax
-                              ? language === 'en'
-                                ? 'Max Lv.10'
-                                : 'Maks Lv.10'
-                              : `${
-                                  lv === 0
-                                    ? language === 'en'
-                                      ? 'Unlock'
-                                      : 'Buka'
-                                    : 'Upgrade'
-                                } (${upgCost.gold}G · ${upgCost.essence}E)`}
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={lv <= 0 || equippedIdx === targetSlot}
-                            onClick={() => onEquipSkill(targetSlot, skillId)}
-                            className="px-2.5 py-1.5 text-[11px] font-bold rounded bg-[#1E2030] hover:bg-[#7E22CE] disabled:opacity-45 text-[#F8FAFC] cursor-pointer disabled:cursor-not-allowed"
-                          >
-                            {equippedIdx >= 0
-                              ? language === 'en'
-                                ? `Equipped [${equippedIdx + 1}]`
-                                : `Terpasang [${equippedIdx + 1}]`
-                              : language === 'en'
-                                ? `Equip Slot ${targetSlot + 1}`
-                                : `Pasang Slot ${targetSlot + 1}`}
-                          </button>
-                        </div>
+                                  ? `Previewing locked hero ${viewedMeta.name}. Unlock via Gacha Summon to activate.`
+                                  : `Pratinjau ${viewedMeta.name} (terkunci). Buka melalui Gacha Summon untuk memakai.`}
+                        </p>
                       </div>
-                    );
-                  })}
 
-                  {isRen &&
-                    REN_PASSIVE_SKILLS.map((p) => {
-                      const iconSrc =
-                        p.id === 'weakness_sight'
-                          ? REN_PASSIVE_ICON_PATHS.weakness_sight
-                          : p.id === 'endless_mp'
-                            ? REN_PASSIVE_ICON_PATHS.endless_mp
-                            : null;
-                      return (
-                        <div
-                          key={p.id}
-                          data-testid={`ren-passive-card-${p.id}`}
-                          className="p-3 [@media(max-height:520px)]:p-2.5 rounded border border-[#F59E0B]/45 bg-[#19130D] flex flex-col justify-between gap-2"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-10 h-10 rounded-[4px] border border-[#F59E0B]/60 bg-[#0B0C12] flex items-center justify-center shrink-0 overflow-hidden">
-                                  {iconSrc ? (
-                                    <img
-                                      src={iconSrc}
-                                      alt={language === 'en' ? p.nameEn : p.nameId}
-                                      className="w-full h-full object-cover pixelated"
-                                    />
-                                  ) : (
-                                    <span className="font-mono-num text-[11px] font-extrabold text-[#EF4444]">
-                                      1/1
-                                    </span>
-                                  )}
+                      {!viewedIsRen && (
+                        <div className="flex items-center gap-1 p-1 bg-[#111422] border border-[#2A2F45] rounded shrink-0">
+                          {([0, 1, 2] as const).map((slot) => (
+                            <button
+                              key={slot}
+                              type="button"
+                              onClick={() => setSelectedSkillSlot(slot)}
+                              className={`px-2 py-1 text-[11px] font-semibold rounded cursor-pointer ${
+                                selectedSkillSlot === slot
+                                  ? 'bg-[#7E22CE] text-white'
+                                  : 'text-[#94A3B8] hover:text-white'
+                              }`}
+                            >
+                              {`Slot [${slot + 1}]`}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      data-testid="skills-box-grid"
+                      className={
+                        viewedIsRen
+                          ? 'grid grid-cols-2 gap-2.5 sm:gap-3'
+                          : 'grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5'
+                      }
+                    >
+                      {viewedActiveSkills.map((skillId) => {
+                        const def = getLocalizedActiveSkill(skillId, language);
+                        const lv = save.skillLevels[skillId] ?? 0;
+                        const equippedIdx = activeBar.indexOf(skillId);
+                        const targetSlot = viewedIsRen ? 0 : selectedSkillSlot;
+                        const upgCost = getActiveSkillUpgradeCost(lv);
+                        const isMax = lv >= MAX_ACTIVE_SKILL_LEVEL;
+                        const canUpgrade =
+                          viewedActive &&
+                          !isMax &&
+                          save.gold >= upgCost.gold &&
+                          save.skillEssence >= upgCost.essence;
+                        const canEquip = viewedActive && lv > 0 && equippedIdx !== targetSlot;
+
+                        return (
+                          <div
+                            key={skillId}
+                            data-testid={`skill-card-${skillId}`}
+                            className="h-full p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 rounded-md border border-[#5B4188]/75 bg-gradient-to-b from-[#131726] to-[#0B0D16] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] flex flex-col justify-between gap-2"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div
+                                    className="w-9 h-9 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[4px] border border-[#8A7656]/60 bg-[#080A12] flex items-center justify-center shrink-0 overflow-hidden"
+                                    style={{ color: def.accentHex }}
+                                  >
+                                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                                  </div>
+                                  <span className="text-xs font-bold text-[#F8FAFC] leading-tight line-clamp-1">
+                                    {def.name}
+                                  </span>
                                 </div>
-                                <span className="font-bold text-[#F8FAFC] truncate">
-                                  {language === 'en' ? p.nameEn : p.nameId}
+                                <span
+                                  className="font-mono-num text-[11px] font-bold shrink-0"
+                                  style={{ color: def.accentHex }}
+                                >
+                                  {lv > 0
+                                    ? `Lv.${lv}/${MAX_ACTIVE_SKILL_LEVEL}`
+                                    : language === 'en'
+                                      ? 'Locked'
+                                      : 'Terkunci'}
                                 </span>
                               </div>
-                              <span className="px-1.5 py-0.5 rounded bg-[#291709] border border-[#F59E0B]/55 font-mono-num text-[9px] font-bold text-[#FACC15] shrink-0">
-                                {p.badgeText}
-                              </span>
+
+                              <div className="text-[10px] font-mono-num text-[#CBD5E1] mt-1.5 truncate">
+                                {language === 'en' ? 'Type' : 'Tipe'}: {def.roleLabel} · CD {def.cooldown}s ·{' '}
+                                {viewedIsRen ? '∞ MP' : `${def.mpCost} MP`}
+                              </div>
+                              <p className="text-[10.5px] sm:text-[11px] text-[#94A3B8] mt-1 leading-snug line-clamp-3">
+                                {def.description}
+                              </p>
                             </div>
-                            <p className="text-[11px] text-[#CBD5E1] mt-2 leading-relaxed">
-                              {language === 'en' ? p.descEn : p.descId}
-                            </p>
+
+                            <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-[#1E2235]">
+                              <button
+                                type="button"
+                                disabled={!canUpgrade}
+                                onClick={() => onUpgradeActiveSkill(skillId)}
+                                className="px-2 py-1 text-[10px] font-bold rounded bg-[#7E57C2] hover:bg-[#9575CD] disabled:opacity-40 text-[#FFFFFF] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                              >
+                                {isMax
+                                  ? language === 'en'
+                                    ? 'Max Lv.10'
+                                    : 'Maks Lv.10'
+                                  : `${
+                                      lv === 0
+                                        ? language === 'en'
+                                          ? 'Unlock'
+                                          : 'Buka'
+                                        : 'Upg'
+                                    } ${upgCost.gold}G·${upgCost.essence}E`}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={!canEquip}
+                                onClick={() => onEquipSkill(targetSlot, skillId)}
+                                className="px-2 py-1 text-[10px] font-bold rounded bg-[#181C2B] hover:bg-[#7E22CE] border border-[#2F354D] disabled:opacity-45 text-[#E2E8F0] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                              >
+                                {equippedIdx >= 0
+                                  ? language === 'en'
+                                    ? `Slot [${equippedIdx + 1}]`
+                                    : `Terpasang [${equippedIdx + 1}]`
+                                  : language === 'en'
+                                    ? `Equip [${targetSlot + 1}]`
+                                    : `Pasang [${targetSlot + 1}]`}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              </div>
+                        );
+                      })}
 
-              {/* Passive Mastery Tree — Exclusive to Velvera */}
-              {save.selectedCharacter === 'velvera' && inspectedHero === 'velvera' && (
-                <div
-                  data-testid="demon-passive-skill-tree"
-                  className="border-t border-[#252838] pt-4 sm:pt-5"
-                >
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
-                      {language === 'en' ? 'Demon Passive Skill Tree' : 'Pohon Skill Pasif Demon'}
-                    </h3>
-                    <span className="font-mono-num text-xs font-bold text-[#C084FC]">
-                      {language === 'en'
-                        ? `Available: ${save.skillEssence} Skill Essence`
-                        : `Tersedia: ${save.skillEssence} Skill Essence`}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-                    {PASSIVE_TREE.map((rawNode) => {
-                      const node = getLocalizedPassiveNode(rawNode, language);
-                      const lv = save.passiveLevels[node.id] ?? 0;
-                      const cost = node.costPerLevel + lv * 6;
-                      const isMax = lv >= node.maxLevel;
-                      return (
-                        <div
-                          key={node.id}
-                          className="p-3 [@media(max-height:520px)]:p-2.5 rounded border border-[#26293A] bg-[#12131D] flex flex-col justify-between gap-2"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between text-[11px] text-[#B09567] font-semibold">
-                              <span>{node.branch}</span>
-                              <span className="font-mono-num">
-                                Lv.{lv}/{node.maxLevel}
-                              </span>
-                            </div>
-                            <div className="text-sm font-bold text-[#F8FAFC] mt-0.5">
-                              {node.name}
-                            </div>
-                            <p className="text-[11px] text-[#94A3B8] mt-1">{node.description}</p>
-                          </div>
-
-                          <div className="flex items-center justify-between pt-2 border-t border-[#1E2130]">
-                            <span className="font-mono-num text-xs text-[#C084FC]">
-                              {node.effectLabel(lv)}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={isMax || save.skillEssence < cost}
-                              onClick={() => onUpgradePassive(node.id)}
-                              className="px-3 py-1.5 text-xs font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] disabled:opacity-40 text-[#09090E] cursor-pointer disabled:cursor-not-allowed"
+                      {viewedIsRen
+                        ? REN_PASSIVE_SKILLS.map((p) => {
+                            const iconSrc =
+                              p.id === 'weakness_sight'
+                                ? REN_PASSIVE_ICON_PATHS.weakness_sight
+                                : p.id === 'endless_mp'
+                                  ? REN_PASSIVE_ICON_PATHS.endless_mp
+                                  : null;
+                            return (
+                              <div
+                                key={p.id}
+                                data-testid={`ren-passive-card-${p.id}`}
+                                className="h-full p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 rounded-md border border-[#8A7656]/80 bg-gradient-to-b from-[#16151C] to-[#0D0C12] shadow-[inset_0_1px_0_rgba(250,204,21,0.06)] flex flex-col justify-between gap-2"
+                              >
+                                <div>
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <div className="w-9 h-9 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[4px] border border-[#8A7656]/70 bg-[#080A12] flex items-center justify-center shrink-0 overflow-hidden">
+                                        {iconSrc ? (
+                                          <img
+                                            src={iconSrc}
+                                            alt={language === 'en' ? p.nameEn : p.nameId}
+                                            className="w-full h-full object-cover pixelated"
+                                          />
+                                        ) : (
+                                          <span className="font-mono-num text-[11px] font-extrabold text-[#EF4444]">
+                                            1/1
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-xs font-bold text-[#F8FAFC] leading-tight">
+                                        {language === 'en' ? p.nameEn : p.nameId}
+                                      </span>
+                                    </div>
+                                    <span className="px-1.5 py-0.5 rounded bg-[#231B0E] border border-[#8A7656]/75 font-mono-num text-[8.5px] sm:text-[9px] font-bold text-[#FACC15] shrink-0 whitespace-nowrap">
+                                      {p.badgeText}
+                                    </span>
+                                  </div>
+                                  <p className="text-[10.5px] sm:text-[11px] text-[#CBD5E1] mt-2 leading-snug line-clamp-3">
+                                    {language === 'en' ? p.descEn : p.descId}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })
+                        : viewedInnatePassives.map((p) => (
+                            <div
+                              key={p.id}
+                              data-testid={`hero-passive-card-${p.id}`}
+                              className="h-full p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 rounded-md border border-[#8A7656]/75 bg-gradient-to-b from-[#131726] to-[#0C0E18] shadow-[inset_0_1px_0_rgba(250,204,21,0.06)] flex flex-col justify-between gap-2"
                             >
-                              {isMax
-                                ? language === 'en'
-                                  ? 'Max'
-                                  : 'Maks'
-                                : `Upgrade (${cost})`}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <div>
+                                <div className="flex items-start gap-2">
+                                  <div
+                                    className="w-9 h-9 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[4px] border bg-[#080A12] p-0.5 flex items-center justify-center shrink-0 overflow-hidden"
+                                    style={{ borderColor: `${p.accentHex}88` }}
+                                  >
+                                    <PassivePixelIcon passiveId={p.id} className="w-full h-full" />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-bold text-[#F8FAFC] leading-snug">
+                                      {p.name}
+                                    </div>
+                                    <span className="inline-block mt-1 px-1.5 py-0.5 rounded-[3px] bg-[#1B1710] border border-[#8A7656]/75 font-mono-num text-[8.5px] font-bold text-[#E6C98F] whitespace-nowrap">
+                                      {p.badgeText}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <p className="text-[10.5px] sm:text-[11px] text-[#CBD5E1] mt-2 leading-snug">
+                                  {p.description}
+                                </p>
+                              </div>
+
+                              <div className="pt-2 border-t border-[#1E2235] flex items-center justify-between text-[10px] font-mono-num text-[#B09567]">
+                                <span>
+                                  {language === 'en' ? 'Permanent Passive' : 'Pasif Permanen'}
+                                </span>
+                                <span
+                                  className="font-bold"
+                                  style={{ color: viewedUnlocked ? '#4ADE80' : '#94A3B8' }}
+                                >
+                                  {viewedUnlocked
+                                    ? language === 'en'
+                                      ? 'Active'
+                                      : 'Aktif'
+                                    : language === 'en'
+                                      ? 'Hero Locked'
+                                      : 'Terkunci'}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
 

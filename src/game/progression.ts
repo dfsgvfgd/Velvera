@@ -84,13 +84,40 @@ export function rollSupplyChestCount(
   return Math.min(safeMax, 3 + Math.floor(rng() * 2));
 }
 
+export const ALL_MONSTER_TYPES: MonsterType[] = [
+  'goblin',
+  'skeleton',
+  'kelalawar',
+  'zombie_knight',
+  'crypt_stalker',
+  'rift_hound',
+  'cinder_marksman',
+  'nightshade_archer',
+  'spore_spitter',
+  'hex_weaver',
+  'pyre_channeler',
+  'abyssal_bomber',
+  'goblin_sapper',
+  'blight_grenadier',
+  'crimson_cultist',
+  'mana_leech',
+];
+
 export function computeMonsterSilverDrop(
   kind: MonsterType | 'boss' | 'boss_bat',
   stage: number
 ): number {
   if (kind === 'boss') return 180 + stage * 45;
   if (kind === 'boss_bat') return 65 + stage * 18;
-  if (kind === 'zombie_knight') return 26 + stage * 6;
+  if (
+    kind === 'zombie_knight' ||
+    kind === 'abyssal_bomber' ||
+    kind === 'blight_grenadier' ||
+    kind === 'crimson_cultist' ||
+    kind === 'pyre_channeler'
+  ) {
+    return 24 + stage * 6;
+  }
   return 16 + stage * 4;
 }
 
@@ -611,6 +638,186 @@ export const REN_PASSIVE_SKILLS: RenPassiveInfoDef[] = [
   },
 ];
 
+export type InnatePassiveIconId =
+  | 'velvera_vengeful_spirit'
+  | 'velvera_bloodthirst'
+  | 'luna_soul_collector'
+  | 'luna_reapers_grace'
+  | 'witch_arcane_affinity'
+  | 'witch_elemental_mastery'
+  | 'lyria_ancient_wisdom'
+  | 'lyria_runic_shielding'
+  | 'lyra_iron_body'
+  | 'lyra_flurry';
+
+export interface HeroInnatePassiveDef {
+  id: InnatePassiveIconId;
+  owner: Exclude<CharacterId, 'ren'>;
+  nameId: string;
+  nameEn: string;
+  descId: string;
+  descEn: string;
+  badgeId: string;
+  badgeEn: string;
+  accentHex: string;
+}
+
+export const PASSIVE_CHARACTER_ORDER = [
+  'velvera',
+  'luna',
+  'witch',
+  'lyria',
+  'lyra',
+] as const satisfies readonly Exclude<CharacterId, 'ren'>[];
+
+export const HERO_INNATE_PASSIVES: Record<Exclude<CharacterId, 'ren'>, HeroInnatePassiveDef[]> = {
+  velvera: [
+    {
+      id: 'velvera_vengeful_spirit',
+      owner: 'velvera',
+      nameId: 'Vengeful Spirit',
+      nameEn: 'Vengeful Spirit',
+      descId: 'Base ATK +15%, Crit DMG +25%. Aktif permanen.',
+      descEn: 'Base ATK +15%, Crit DMG +25%. Permanently active.',
+      badgeId: 'PASIF • VELVERA',
+      badgeEn: 'PASSIVE • VELVERA',
+      accentHex: '#C084FC',
+    },
+    {
+      id: 'velvera_bloodthirst',
+      owner: 'velvera',
+      nameId: 'Bloodthirst',
+      nameEn: 'Bloodthirst',
+      descId: 'Serangan ke Boss memulihkan 1% HP. Aktif permanen.',
+      descEn: 'Attacks against Bosses restore 1% HP. Permanently active.',
+      badgeId: 'PASIF • VELVERA',
+      badgeEn: 'PASSIVE • VELVERA',
+      accentHex: '#EF4444',
+    },
+  ],
+  luna: [
+    {
+      id: 'luna_soul_collector',
+      owner: 'luna',
+      nameId: 'Soul Collector',
+      nameEn: 'Soul Collector',
+      descId: 'Max Soul Essence stack +10. Aktif permanen.',
+      descEn: 'Max Soul Essence stack +10. Permanently active.',
+      badgeId: 'PASIF • LUNA',
+      badgeEn: 'PASSIVE • LUNA',
+      accentHex: '#A855F7',
+    },
+    {
+      id: 'luna_reapers_grace',
+      owner: 'luna',
+      nameId: "Reaper's Grace",
+      nameEn: "Reaper's Grace",
+      descId: "Durasi Reaper's Frenzy +2 detik. Aktif permanen.",
+      descEn: "Reaper's Frenzy duration +2s. Permanently active.",
+      badgeId: 'PASIF • LUNA',
+      badgeEn: 'PASSIVE • LUNA',
+      accentHex: '#818CF8',
+    },
+  ],
+  witch: [
+    {
+      id: 'witch_arcane_affinity',
+      owner: 'witch',
+      nameId: 'Arcane Affinity',
+      nameEn: 'Arcane Affinity',
+      descId: 'Regen MP pasif +2% per detik. Aktif permanen.',
+      descEn: 'Passive MP regen +2% per second. Permanently active.',
+      badgeId: 'PASIF • SERAPHINA',
+      badgeEn: 'PASSIVE • SERAPHINA',
+      accentHex: '#FACC15',
+    },
+    {
+      id: 'witch_elemental_mastery',
+      owner: 'witch',
+      nameId: 'Elemental Mastery',
+      nameEn: 'Elemental Mastery',
+      descId: 'Magic Skill DMG +30%. Aktif permanen.',
+      descEn: 'Magic Skill DMG +30%. Permanently active.',
+      badgeId: 'PASIF • SERAPHINA',
+      badgeEn: 'PASSIVE • SERAPHINA',
+      accentHex: '#D946EF',
+    },
+  ],
+  lyria: [
+    {
+      id: 'lyria_ancient_wisdom',
+      owner: 'lyria',
+      nameId: 'Ancient Wisdom',
+      nameEn: 'Ancient Wisdom',
+      descId: 'Max MP +1000. Aktif permanen.',
+      descEn: 'Max MP +1000. Permanently active.',
+      badgeId: 'PASIF • LYRIA',
+      badgeEn: 'PASSIVE • LYRIA',
+      accentHex: '#38BDF8',
+    },
+    {
+      id: 'lyria_runic_shielding',
+      owner: 'lyria',
+      nameId: 'Runic Shielding',
+      nameEn: 'Runic Shielding',
+      descId: 'Shield 15% Max HP setiap 15 detik. Aktif permanen.',
+      descEn: '15% Max HP Shield every 15 seconds. Permanently active.',
+      badgeId: 'PASIF • LYRIA',
+      badgeEn: 'PASSIVE • LYRIA',
+      accentHex: '#A78BFA',
+    },
+  ],
+  lyra: [
+    {
+      id: 'lyra_iron_body',
+      owner: 'lyra',
+      nameId: 'Iron Body',
+      nameEn: 'Iron Body',
+      descId: 'Max HP +20%, DEF +10%. Aktif permanen.',
+      descEn: 'Max HP +20%, DEF +10%. Permanently active.',
+      badgeId: 'PASIF • LYRA',
+      badgeEn: 'PASSIVE • LYRA',
+      accentHex: '#F97316',
+    },
+    {
+      id: 'lyra_flurry',
+      owner: 'lyra',
+      nameId: 'Flurry',
+      nameEn: 'Flurry',
+      descId: 'Attack Speed +25%. Aktif permanen.',
+      descEn: 'Attack Speed +25%. Permanently active.',
+      badgeId: 'PASIF • LYRA',
+      badgeEn: 'PASSIVE • LYRA',
+      accentHex: '#FACC15',
+    },
+  ],
+};
+
+export function getHeroInnatePassives(
+  characterId: CharacterId
+): HeroInnatePassiveDef[] {
+  if (characterId === 'ren') return [];
+  return HERO_INNATE_PASSIVES[characterId] ?? [];
+}
+
+export function getLocalizedHeroInnatePassives(
+  characterId: CharacterId,
+  language: LanguageCode = 'id'
+): Array<
+  HeroInnatePassiveDef & {
+    name: string;
+    description: string;
+    badgeText: string;
+  }
+> {
+  return getHeroInnatePassives(characterId).map((p) => ({
+    ...p,
+    name: language === 'en' ? p.nameEn : p.nameId,
+    description: language === 'en' ? p.descEn : p.descId,
+    badgeText: language === 'en' ? p.badgeEn : p.badgeId,
+  }));
+}
+
 export const BLADE_AURAS: Record<
   BladeAuraId,
   {
@@ -1017,7 +1224,7 @@ export const ACTIVE_SKILLS: Record<ActiveSkillId, ActiveSkillDef> = {
   },
 };
 
-// Stage-only Sub-Skills from Boss Chests & Ancient Tombs (never saved persistently, Max Lv.3, Auto-attacks in range!)
+// Stage-only Sub-Skills from Boss Chests & Ancient Tombs (never saved persistently, Max Lv.3, 50% Hard Cap)
 export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
   sub_fireball: {
     id: 'sub_fireball',
@@ -1028,7 +1235,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menembakkan bola api ke musuh dalam jangkauan dan memicu Burn.',
     cooldown: 4.8,
     mpCost: 0,
-    basePower: 0.58,
+    basePower: 0.31,
     accentHex: '#F97316',
     range: 460,
   },
@@ -1041,7 +1248,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis memasang perangkap api di bawah musuh terdekat yang meledak memicu Burn.',
     cooldown: 5.5,
     mpCost: 0,
-    basePower: 0.64,
+    basePower: 0.34,
     accentHex: '#EF4444',
     range: 360,
   },
@@ -1054,7 +1261,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis meluncurkan panah es menembus musuh dan membekukan gerak mereka (Freeze).',
     cooldown: 4.4,
     mpCost: 0,
-    basePower: 0.54,
+    basePower: 0.29,
     accentHex: '#38BDF8',
     range: 480,
   },
@@ -1067,7 +1274,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menyebarkan kabut racun di sekitar musuh untuk mengikis HP terus-menerus.',
     cooldown: 6.0,
     mpCost: 0,
-    basePower: 0.48,
+    basePower: 0.26,
     accentHex: '#4ADE80',
     range: 380,
   },
@@ -1080,7 +1287,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menyambar petir berantai hingga ke 4 musuh sekaligus di dalam jangkauan.',
     cooldown: 4.6,
     mpCost: 0,
-    basePower: 0.61,
+    basePower: 0.32,
     accentHex: '#FACC15',
     range: 440,
   },
@@ -1093,7 +1300,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis melemparkan 3 belati bayangan beruntun ke arah musuh terdekat.',
     cooldown: 3.8,
     mpCost: 0,
-    basePower: 0.44,
+    basePower: 0.24,
     accentHex: '#C084FC',
     range: 450,
   },
@@ -1106,7 +1313,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis menjatuhkan meteor pijar dari langit tepat di posisi monster dalam jarak serang.',
     cooldown: 6.4,
     mpCost: 0,
-    basePower: 0.69,
+    basePower: 0.36,
     accentHex: '#FB923C',
     range: 430,
   },
@@ -1119,7 +1326,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Otomatis melepaskan cincin kristal es di sekitar karakter saat monster mendekat.',
     cooldown: 5.4,
     mpCost: 0,
-    basePower: 0.58,
+    basePower: 0.31,
     accentHex: '#67E8F9',
     range: 290,
   },
@@ -1132,7 +1339,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Memanggil bilah sabit bayangan berputar mengelilingi karakter dan menebas musuh sekitar.',
     cooldown: 4.5,
     mpCost: 0,
-    basePower: 0.52,
+    basePower: 0.28,
     accentHex: '#A855F7',
     range: 250,
   },
@@ -1145,7 +1352,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Meluncurkan rantai bayangan yang menjerat musuh, memperlambat gerak, dan menarik ke jarak tebas.',
     cooldown: 5.2,
     mpCost: 0,
-    basePower: 0.54,
+    basePower: 0.29,
     accentHex: '#818CF8',
     range: 420,
   },
@@ -1158,7 +1365,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menembakkan tombak kristal jurang berkecepatan tinggi yang menembus barisan monster.',
     cooldown: 4.1,
     mpCost: 0,
-    basePower: 0.64,
+    basePower: 0.34,
     accentHex: '#38BDF8',
     range: 520,
   },
@@ -1171,7 +1378,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Memicu ledakan sabit crimson pada musuh terdekat dan menyerap sebagian HP kembali.',
     cooldown: 5.6,
     mpCost: 0,
-    basePower: 0.65,
+    basePower: 0.35,
     accentHex: '#F43F5E',
     range: 340,
   },
@@ -1184,7 +1391,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menurunkan pilar petir ungu vertikal langsung dari langit ke kepala target.',
     cooldown: 4.9,
     mpCost: 0,
-    basePower: 0.67,
+    basePower: 0.36,
     accentHex: '#D946EF',
     range: 450,
   },
@@ -1197,7 +1404,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menumbuhkan deretan duri bayangan runcing dari lantai batu tepat di bawah kaki musuh.',
     cooldown: 4.7,
     mpCost: 0,
-    basePower: 0.59,
+    basePower: 0.31,
     accentHex: '#9333EA',
     range: 380,
   },
@@ -1210,7 +1417,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Mengaktifkan cincin aura silet energi ungu-emas yang mengiris musuh di jarak dekat.',
     cooldown: 4.3,
     mpCost: 0,
-    basePower: 0.56,
+    basePower: 0.3,
     accentHex: '#F59E0B',
     range: 240,
   },
@@ -1223,7 +1430,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melempar sabit bulan sabit berputar yang menebas maju lalu berbalik kembali ke arah karakter.',
     cooldown: 4.4,
     mpCost: 0,
-    basePower: 0.55,
+    basePower: 0.29,
     accentHex: '#E879F9',
     range: 470,
   },
@@ -1236,7 +1443,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Mengirim pilar gelombang kejut energi vertikal tinggi yang menyapu monster darat & udara.',
     cooldown: 5.0,
     mpCost: 0,
-    basePower: 0.63,
+    basePower: 0.33,
     accentHex: '#FB923C',
     range: 460,
   },
@@ -1249,7 +1456,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menghujani arena dengan jarum energi kosmik tajam dari berbagai sudut ke arah musuh.',
     cooldown: 4.2,
     mpCost: 0,
-    basePower: 0.46,
+    basePower: 0.25,
     accentHex: '#C084FC',
     range: 480,
   },
@@ -1262,7 +1469,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menembakkan orb energi void berdenyut yang meledak dalam radius luas saat mengenai musuh.',
     cooldown: 5.0,
     mpCost: 0,
-    basePower: 0.6,
+    basePower: 0.32,
     accentHex: '#A855F7',
     range: 430,
   },
@@ -1275,7 +1482,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Meluncurkan tombak energi merah menembus banyak monster dan menyerap sedikit HP saat menghantam.',
     cooldown: 4.0,
     mpCost: 0,
-    basePower: 0.62,
+    basePower: 0.33,
     accentHex: '#F43F5E',
     range: 500,
   },
@@ -1288,7 +1495,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Menjatuhkan pecahan pilar es dari langit di atas musuh untuk memicu ledakan area dan efek Freeze.',
     cooldown: 5.8,
     mpCost: 0,
-    basePower: 0.53,
+    basePower: 0.28,
     accentHex: '#38BDF8',
     range: 440,
   },
@@ -1301,7 +1508,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melepaskan cincin api berputar di sekitar karakter yang membakar musuh jarak dekat.',
     cooldown: 4.8,
     mpCost: 0,
-    basePower: 0.57,
+    basePower: 0.3,
     accentHex: '#F97316',
     range: 275,
   },
@@ -1314,7 +1521,7 @@ export const SUB_SKILLS: Record<SubSkillId, SubSkillDef> = {
     description: 'Melepaskan busur petir cepat ke depan yang memantul antar musuh di sekitar target.',
     cooldown: 4.2,
     mpCost: 0,
-    basePower: 0.6,
+    basePower: 0.32,
     accentHex: '#FACC15',
     range: 460,
   },
@@ -1725,6 +1932,11 @@ export function computeItemSubSkillComboBonuses(
     res.moveSpeedPct += c.def.bonusMoveSpeedPct;
     res.lifestealPct += c.def.bonusLifestealPct;
   }
+  res.atkPct = Math.min(0.5, Number(res.atkPct.toFixed(4)));
+  res.skillDmgPct = Math.min(0.5, Number(res.skillDmgPct.toFixed(4)));
+  res.critPct = Math.min(0.5, Number(res.critPct.toFixed(4)));
+  res.moveSpeedPct = Math.min(0.5, Number(res.moveSpeedPct.toFixed(4)));
+  res.lifestealPct = Math.min(0.5, Number(res.lifestealPct.toFixed(4)));
   return res;
 }
 
@@ -1877,8 +2089,9 @@ export function getSubSkillScaledStats(
   const def = SUB_SKILLS[skillId];
   const lv = Math.max(1, Math.min(MAX_SUB_SKILL_LEVEL, Math.round(level)));
   const cdMult = lv === 1 ? 1 : lv === 2 ? 0.88 : 0.76;
-  const rawDmgMult = lv === 1 ? 1 : lv === 2 ? 1.17 : 1.36;
-  const maxAllowedMult = def.basePower > 0 ? 1.0 / def.basePower : 1.0;
+  const rawDmgMult = lv === 1 ? 1 : lv === 2 ? 1.18 : 1.38;
+  // Strict 50% hard cap on Sub-Skill power ratio at Lv.3
+  const maxAllowedMult = def.basePower > 0 ? 0.5 / def.basePower : 1.0;
   const damageMult = Number(Math.min(maxAllowedMult, rawDmgMult).toFixed(4));
   const rangeAdd = lv === 1 ? 0 : lv === 2 ? 32 : 68;
   return {
@@ -1891,7 +2104,7 @@ export function getSubSkillScaledStats(
 export function getSubSkillDisplayPct(skillId: SubSkillId, level = 1): number {
   const def = SUB_SKILLS[skillId];
   const stats = getSubSkillScaledStats(skillId, level);
-  return Math.min(100, Math.round(def.basePower * stats.damageMult * 100));
+  return Math.min(50, Math.round(def.basePower * stats.damageMult * 100));
 }
 
 export function formatSubSkillStatSummary(
@@ -1942,6 +2155,11 @@ export function computeRunItemBonuses(inventory: RunInventoryEntry[]): RunItemBo
     result.maxHpBonus += syn.maxHpBonus ?? 0;
     result.lifestealBonus += syn.lifestealBonus ?? 0;
   }
+  // Strict 50% hard cap on all accumulated percentage item bonuses
+  result.moveSpeedBonus = Math.min(0.5, Number(result.moveSpeedBonus.toFixed(4)));
+  result.critBonus = Math.min(0.5, Number(result.critBonus.toFixed(4)));
+  result.skillDmgBonus = Math.min(0.5, Number(result.skillDmgBonus.toFixed(4)));
+  result.lifestealBonus = Math.min(0.5, Number(result.lifestealBonus.toFixed(4)));
   return result;
 }
 
@@ -2101,62 +2319,8 @@ export function getSkillDef(id: AnySkillId): ActiveSkillDef | SubSkillDef {
   return ACTIVE_SKILLS[id];
 }
 
-export const PASSIVE_TREE: PassiveNodeDef[] = [
-  {
-    id: 'demon_vigor',
-    name: 'Darah Iblis Abadi',
-    branch: 'Demon Blood',
-    description: 'Meningkatkan Max HP dan ketahanan terhadap serangan bos.',
-    maxLevel: 8,
-    costPerLevel: 15,
-    effectLabel: (lv) => `+${lv * 30} Max HP`,
-  },
-  {
-    id: 'horn_resonance',
-    name: 'Resonansi Kristal Tanduk',
-    branch: 'Demon Blood',
-    description: 'Mempercepat regenerasi MP serta memperkuat Damage Skill aktif.',
-    maxLevel: 8,
-    costPerLevel: 18,
-    effectLabel: (lv) => `+${formatPctValue(lv * 0.032)}% Skill DMG & +${(lv * 0.6).toFixed(1)} MP/s`,
-  },
-  {
-    id: 'twin_precision',
-    name: 'Ketajaman Dual Blade',
-    branch: 'Twin Blade',
-    description: 'Meningkatkan Base Attack dan peluang Critical Hit tebasan.',
-    maxLevel: 10,
-    costPerLevel: 14,
-    effectLabel: (lv) => `+${lv * 5} ATK · +${formatPctValue(lv * 0.008)}% Crit`,
-  },
-  {
-    id: 'abyss_haste',
-    name: 'Langkah Sayap Gelap',
-    branch: 'Twin Blade',
-    description: 'Mempercepat gerakan, serangan, dan mengurangi cooldown skill.',
-    maxLevel: 6,
-    costPerLevel: 20,
-    effectLabel: (lv) => `+${formatPctValue(lv * 0.016)}% Speed · -${formatPctValue(lv * 0.016)}% CD`,
-  },
-  {
-    id: 'shadow_leech',
-    name: 'Hisapan Jiwa Katedral',
-    branch: 'Abyssal Void',
-    description: 'Memulihkan HP setiap kali mengalahkan monster di dungeon.',
-    maxLevel: 6,
-    costPerLevel: 18,
-    effectLabel: (lv) => `+${lv * 6} HP per Kill`,
-  },
-  {
-    id: 'fatal_surge',
-    name: 'Ledakan Crit Amethyst',
-    branch: 'Abyssal Void',
-    description: 'Meningkatkan pengali Critical Damage.',
-    maxLevel: 8,
-    costPerLevel: 22,
-    effectLabel: (lv) => `+${formatPctValue(lv * 0.048)}% Crit DMG`,
-  },
-];
+// Demon Passive Tree has been permanently removed and replaced by Hero Permanent Innate Passives (PASIF KARAKTER).
+export const PASSIVE_TREE: PassiveNodeDef[] = [];
 
 export const STAGE_TITLES: string[] = [
   'Reruntuhan Lumut Slime',
@@ -2798,66 +2962,154 @@ export function upgradeCharacterActiveSkill(save: SaveData, skillId: ActiveSkill
   };
 }
 
-export function upgradePassiveNode(save: SaveData, nodeId: PassiveNodeId): SaveData {
-  if (save.selectedCharacter !== 'velvera') {
-    throw new Error('Pohon Skill Pasif Demon hanya tersedia untuk Velvera.');
-  }
-  const def = PASSIVE_TREE.find((n) => n.id === nodeId);
-  if (!def) throw new Error('Node skill pasif tidak ditemukan.');
-  const currentLv = save.passiveLevels[nodeId] ?? 0;
-  if (currentLv >= def.maxLevel) {
-    throw new Error('Skill pasif sudah maksimal.');
-  }
-  const cost = def.costPerLevel + currentLv * 6;
-  if (save.skillEssence < cost) {
-    throw new Error('Skill Essence tidak mencukupi.');
-  }
-  return {
-    ...save,
-    skillEssence: save.skillEssence - cost,
-    passiveLevels: {
-      ...save.passiveLevels,
-      [nodeId]: currentLv + 1,
-    },
-  };
+export function upgradePassiveNode(_save: SaveData, _nodeId: PassiveNodeId): SaveData {
+  throw new Error('Pohon Skill Pasif Demon telah dihapus dan digantikan oleh Pasif Karakter permanen.');
 }
 
 export const BESTIARY_ENTRIES: BestiaryEntryDef[] = [
   {
     id: 'goblin',
     name: 'Goblin Penjarah',
-    spawnRateLabel: '25% Spawn Rate',
+    spawnRateLabel: 'Jarak Dekat · Pool 6/16',
     targetKills: 15,
-    lore: 'Makhluk licik penghuni lorong bawah tanah katedral. Bergerak cepat dan melompat menerkam musuh yang lengah dengan belati berkarat.',
+    lore: 'Makhluk licik penghuni lorong bawah tanah katedral. Bergerak cepat dan menerkam mangsa dengan belati berkarat.',
     rewardGems: 80,
     rewardGold: 500,
   },
   {
     id: 'skeleton',
     name: 'Skeleton Pemanah Tulang',
-    spawnRateLabel: '25% Spawn Rate',
+    spawnRateLabel: 'Jarak Jauh · Pool 6/16',
     targetKills: 15,
-    lore: 'Prajurit tulang belulang yang dibangkitkan oleh kabut Abyssal. Menjaga jarak dan melemparkan tulang berputar ke arah penyusup.',
+    lore: 'Prajurit tulang belulang yang dibangkitkan kabut Abyssal. Menjaga jarak dan melempar tulang berputar ke arah penyusup.',
     rewardGems: 80,
     rewardGold: 500,
   },
   {
     id: 'kelalawar',
     name: 'Kelalawar Abyssal',
-    spawnRateLabel: '25% Spawn Rate',
+    spawnRateLabel: 'Jarak Jauh · Pool 6/16',
     targetKills: 15,
-    lore: 'Kelelawar raksasa bermata merah yang berpatroli di langit-langit menara lonceng dan menembakkan laser energi merah ke mangsanya.',
+    lore: 'Kelelawar raksasa bermata merah yang berpatroli di langit-langit menara dan menembakkan laser energi merah.',
     rewardGems: 80,
     rewardGold: 500,
   },
   {
     id: 'zombie_knight',
     name: 'Zombie Knight Terkutuk',
-    spawnRateLabel: '25% Spawn Rate',
+    spawnRateLabel: 'Jarak Dekat · Pool 6/16',
     targetKills: 15,
-    lore: 'Bekas penjaga katedral berzirah besi berat dan perisai menara. Tahan terhadap dorongan ringan dan melancarkan hantaman tanah berdaya rusak tinggi.',
+    lore: 'Bekas penjaga katedral berzirah besi berat dan perisai menara yang melancarkan hantaman tanah berdaya rusak tinggi.',
     rewardGems: 110,
     rewardGold: 800,
+  },
+  {
+    id: 'crypt_stalker',
+    name: 'Crypt Stalker',
+    spawnRateLabel: 'Jarak Dekat · Pool 6/16',
+    targetKills: 15,
+    lore: 'Pemburu kripta bertudung gelap bercakar kembar yang merunduk senyap lalu menerjang cepat ke arah sasaran.',
+    rewardGems: 90,
+    rewardGold: 560,
+  },
+  {
+    id: 'rift_hound',
+    name: 'Rift Hound',
+    spawnRateLabel: 'Jarak Dekat · Pool 6/16',
+    targetKills: 15,
+    lore: 'Anjing iblis celah dimensi bermata menyala violet yang menerkam mangsanya dalam loncatan buas jarak dekat.',
+    rewardGems: 90,
+    rewardGold: 560,
+  },
+  {
+    id: 'cinder_marksman',
+    name: 'Cinder Marksman',
+    spawnRateLabel: 'Jarak Jauh · Pool 6/16',
+    targetKills: 15,
+    lore: 'Penembak busur silang bara yang mengunci target dari kejauhan dengan baut api berpijar.',
+    rewardGems: 95,
+    rewardGold: 600,
+  },
+  {
+    id: 'nightshade_archer',
+    name: 'Nightshade Archer',
+    spawnRateLabel: 'Jarak Jauh · Pool 6/16',
+    targetKills: 15,
+    lore: 'Pemanah bayangan berjubah indigo yang melesatkan anak panah beracun ungu-hijau dari posisi tinggi.',
+    rewardGems: 95,
+    rewardGold: 600,
+  },
+  {
+    id: 'spore_spitter',
+    name: 'Spore Spitter',
+    spawnRateLabel: 'Jarak Jauh · Pool 6/16',
+    targetKills: 15,
+    lore: 'Makhluk jamur mutan yang menyemburkan spora toksik bercahaya ke arah petualang yang mendekat.',
+    rewardGems: 90,
+    rewardGold: 580,
+  },
+  {
+    id: 'hex_weaver',
+    name: 'Hex Weaver',
+    spawnRateLabel: 'Sihir · Pool 6/16',
+    targetKills: 15,
+    lore: 'Penyihir kutukan bertongkat rune yang merangkai bola-bola sihir ungu penjejak dari kejauhan.',
+    rewardGems: 100,
+    rewardGold: 660,
+  },
+  {
+    id: 'pyre_channeler',
+    name: 'Pyre Channeler',
+    spawnRateLabel: 'Sihir · Pool 6/16',
+    targetKills: 15,
+    lore: 'Pengendali api neraka bertopi ritual yang memanggil pilar letupan api berpendar merah-emas di posisi pemain.',
+    rewardGems: 105,
+    rewardGold: 720,
+  },
+  {
+    id: 'abyssal_bomber',
+    name: 'Abyssal Bomber',
+    spawnRateLabel: 'Pelempar Bom · Pool 6/16',
+    targetKills: 15,
+    lore: 'Iblis pembawa meriam tangan yang melempar bom jurang melengkung lengkap dengan zona ledakan berbahaya.',
+    rewardGems: 110,
+    rewardGold: 760,
+  },
+  {
+    id: 'goblin_sapper',
+    name: 'Goblin Sapper',
+    spawnRateLabel: 'Pelempar Bom · Pool 6/16',
+    targetKills: 15,
+    lore: 'Goblin ahli peledak berkeranjang granat sumbu yang melempar bom cepat berdaya ledak area.',
+    rewardGems: 95,
+    rewardGold: 620,
+  },
+  {
+    id: 'blight_grenadier',
+    name: 'Blight Grenadier',
+    spawnRateLabel: 'Pelempar Bom · Pool 6/16',
+    targetKills: 15,
+    lore: 'Tentara wabah berlapis zirah hijau-asam yang melontarkan tabung granat beracun beradius luas.',
+    rewardGems: 105,
+    rewardGold: 740,
+  },
+  {
+    id: 'crimson_cultist',
+    name: 'Crimson Cultist',
+    spawnRateLabel: 'Support · Pool 6/16',
+    targetKills: 15,
+    lore: 'Pendeta sekte darah merah yang memancarkan gelombang penyembuhan untuk memulihkan HP monster sekutu di sekitarnya.',
+    rewardGems: 115,
+    rewardGold: 820,
+  },
+  {
+    id: 'mana_leech',
+    name: 'Mana Leech',
+    spawnRateLabel: 'Mana Leech · Pool 6/16',
+    targetKills: 15,
+    lore: 'Parasit kristal melayang yang menembakkan tautan siphon ungu-biru untuk menguras MP petualang (tidak mempan pada Endless MP Ren).',
+    rewardGems: 105,
+    rewardGold: 750,
   },
 ];
 
@@ -2875,14 +3127,19 @@ export function getBestiaryDropStats(
 ): BestiaryDropStats {
   const silverStage1 = computeMonsterSilverDrop(monsterId, 1);
   const silverStage10 = computeMonsterSilverDrop(monsterId, 10);
-  const isKnight = monsterId === 'zombie_knight';
+  const isElite =
+    monsterId === 'zombie_knight' ||
+    monsterId === 'abyssal_bomber' ||
+    monsterId === 'blight_grenadier' ||
+    monsterId === 'crimson_cultist' ||
+    monsterId === 'pyre_channeler';
   if (language === 'en') {
     return {
       silverStage1,
       silverStage10,
       baseHp: NORMAL_MONSTER_BASE_HP,
-      goldNote: isKnight ? '34–80 Gold · +450 Score' : '22–56 Gold · +280 Score',
-      materialNote: isKnight
+      goldNote: isElite ? '34–80 Gold · +450 Score' : '22–56 Gold · +280 Score',
+      materialNote: isElite
         ? '35% Skill Essence (+1–2) · 20% Forge Shard (+1) · High Tomb synergy'
         : '24% Skill Essence (+1) · 12% Forge Shard (+1)',
     };
@@ -2891,8 +3148,8 @@ export function getBestiaryDropStats(
     silverStage1,
     silverStage10,
     baseHp: NORMAL_MONSTER_BASE_HP,
-    goldNote: isKnight ? '34–80 Gold · +450 Skor' : '22–56 Gold · +280 Skor',
-    materialNote: isKnight
+    goldNote: isElite ? '34–80 Gold · +450 Skor' : '22–56 Gold · +280 Skor',
+    materialNote: isElite
       ? '35% Skill Essence (+1–2) · 20% Forge Shard (+1) · Prioritas Makam'
       : '24% Skill Essence (+1) · 12% Forge Shard (+1)',
   };
@@ -2997,19 +3254,37 @@ export function rollPlayerSpawnX(arenaWidth: number, rng: () => number = Math.ra
   return Math.round(safeMargin + rng() * usable);
 }
 
+export function pickDistinctStageMonsterPool(
+  poolSize = 6,
+  rng: () => number = Math.random
+): MonsterType[] {
+  const copy = [...ALL_MONSTER_TYPES];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1)) % (i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy.slice(0, Math.min(copy.length, Math.max(1, poolSize)));
+}
+
 export function generateRoomMonsters(
   stage: number,
   subStage: number,
   rng: () => number = Math.random
 ): MonsterType[] {
-  const pool: MonsterType[] = ['goblin', 'skeleton', 'kelalawar', 'zombie_knight'];
+  // Sample strictly 6 distinct random monster types per stage room from the 16-monster roster
+  const stagePool = pickDistinctStageMonsterPool(6, rng);
   const count =
     subStage === 5
       ? 6
       : Math.min(35, 22 + Math.floor((stage - 1) * 1.2) + Math.floor(subStage * 1.1));
   const result: MonsterType[] = [];
   for (let i = 0; i < count; i++) {
-    const pick = pool[Math.floor(rng() * pool.length) % pool.length];
+    const pick =
+      i < stagePool.length
+        ? stagePool[i]
+        : stagePool[Math.floor(rng() * stagePool.length) % stagePool.length];
     result.push(pick);
   }
   return result;
@@ -3282,26 +3557,7 @@ export function rollPostStageSkillDraft(
     nextLevel: 1,
   });
 
-  // 3. Passive Tree (exclusively for Velvera) or Second Temp Buff / Sub-Skill option
-  const passiveDefs =
-    save.selectedCharacter === 'velvera'
-      ? PASSIVE_TREE.filter((n) => (save.passiveLevels[n.id] ?? 0) < n.maxLevel)
-      : [];
-  const shuffledPassives = [...passiveDefs].sort(() => rng() - 0.5);
-  if (shuffledPassives.length > 0) {
-    const node = getLocalizedPassiveNode(shuffledPassives[0], language);
-    const nextLv = (save.passiveLevels[node.id] ?? 0) + 1;
-    usedKeys.add(`passive:${node.id}`);
-    options.push({
-      kind: 'passive',
-      id: node.id,
-      name: node.name,
-      roleLabel: language === 'en' ? 'Passive' : 'Pasif',
-      description: `${node.description} (${node.effectLabel(nextLv)})`,
-      nextLevel: nextLv,
-    });
-  }
-
+  // 3. No Demon Passive Skill Tree in post-stage drafts (replaced by hero permanent innate passives)
   for (const buffId of tempBuffIds) {
     if (options.length >= 3) break;
     if (usedKeys.has(`temp_buff:${buffId}`)) continue;
@@ -3668,22 +3924,86 @@ export function getLocalizedPassiveNode(node: PassiveNodeDef, language: Language
   };
 }
 
-const BESTIARY_EN: Record<MonsterType, { name: string; lore: string }> = {
+const BESTIARY_EN: Record<MonsterType, { name: string; lore: string; spawnRateLabel: string }> = {
   goblin: {
     name: 'Goblin Raider',
+    spawnRateLabel: 'Melee · 6/16 Pool',
     lore: 'Cunning dweller of the cathedral lower halls. Moves swiftly and lunges with rusted daggers.',
   },
   skeleton: {
     name: 'Bone Archer Skeleton',
+    spawnRateLabel: 'Ranged · 6/16 Pool',
     lore: 'Undead skeletal warrior raised by the Abyssal mist. Keeps distance and hurls spinning bones.',
   },
   kelalawar: {
     name: 'Abyssal Bat',
+    spawnRateLabel: 'Ranged · 6/16 Pool',
     lore: 'Giant red-eyed bat patrolling the belfry ceiling and firing crimson energy beams at prey.',
   },
   zombie_knight: {
     name: 'Cursed Zombie Knight',
+    spawnRateLabel: 'Melee · 6/16 Pool',
     lore: 'Former cathedral sentinel clad in heavy iron armor and tower shield, unleashing devastating slams.',
+  },
+  crypt_stalker: {
+    name: 'Crypt Stalker',
+    spawnRateLabel: 'Melee · 6/16 Pool',
+    lore: 'Cloaked crypt assassin with twin obsidian claws that lunges swiftly from shadow range.',
+  },
+  rift_hound: {
+    name: 'Rift Hound',
+    spawnRateLabel: 'Melee · 6/16 Pool',
+    lore: 'Feral abyssal hound glowing with rift-violet eyes that pounces viciously at close quarters.',
+  },
+  cinder_marksman: {
+    name: 'Cinder Marksman',
+    spawnRateLabel: 'Ranged · 6/16 Pool',
+    lore: 'Ember-clad crossbow marksman locking onto intruders from afar with blazing cinder bolts.',
+  },
+  nightshade_archer: {
+    name: 'Nightshade Archer',
+    spawnRateLabel: 'Ranged · 6/16 Pool',
+    lore: 'Shadow-hooded marksman firing venom-tipped violet arrows across dungeon chambers.',
+  },
+  spore_spitter: {
+    name: 'Spore Spitter',
+    spawnRateLabel: 'Ranged · 6/16 Pool',
+    lore: 'Mutated fungal horror ejecting glowing toxic spore globs from a safe distance.',
+  },
+  hex_weaver: {
+    name: 'Hex Weaver',
+    spawnRateLabel: 'Magic · 6/16 Pool',
+    lore: 'Cursed runic caster channeling homing violet hex orbs from behind the frontline.',
+  },
+  pyre_channeler: {
+    name: 'Pyre Channeler',
+    spawnRateLabel: 'Magic · 6/16 Pool',
+    lore: 'Ritual flame warlock summoning scorching ember pillars and molten bolts onto the arena.',
+  },
+  abyssal_bomber: {
+    name: 'Abyssal Bomber',
+    spawnRateLabel: 'Bomber · 6/16 Pool',
+    lore: 'Fiendish bombardier lobbing heavy void bombs in high arcs with glowing danger zones.',
+  },
+  goblin_sapper: {
+    name: 'Goblin Sapper',
+    spawnRateLabel: 'Bomber · 6/16 Pool',
+    lore: 'Reckless goblin demolisher tossing fast fuse grenades across mid-range corridors.',
+  },
+  blight_grenadier: {
+    name: 'Blight Grenadier',
+    spawnRateLabel: 'Bomber · 6/16 Pool',
+    lore: 'Plague-armored grenadier launching wide-radius toxic canisters that erupt on impact.',
+  },
+  crimson_cultist: {
+    name: 'Crimson Cultist',
+    spawnRateLabel: 'Support · 6/16 Pool',
+    lore: 'Blood-sect acolyte pulsing restorative crimson waves onto wounded allies nearby.',
+  },
+  mana_leech: {
+    name: 'Mana Leech',
+    spawnRateLabel: 'Mana Leech · 6/16 Pool',
+    lore: 'Floating arcane parasite projecting an energy tether that drains hero MP (harmless to Ren).',
   },
 };
 

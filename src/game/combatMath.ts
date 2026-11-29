@@ -89,6 +89,7 @@ export interface DerivedPlayerStats {
   lifestealPct: number;
   killHeal: number;
   voidBurnDps: number;
+  damageReductionPct: number;
   hasDoubleJump: boolean;
 }
 
@@ -110,6 +111,7 @@ export function computePlayerStats(
   const isWitch = save.selectedCharacter === 'witch';
   const isLyria = save.selectedCharacter === 'lyria';
   const isRen = save.selectedCharacter === 'ren';
+  const isVelvera = save.selectedCharacter === 'velvera';
   const lunaStyle =
     LUNA_SCYTHE_STYLES[save.lunaWeapon?.style ?? 'umbral_crescent_scythe'] ??
     LUNA_SCYTHE_STYLES.umbral_crescent_scythe;
@@ -163,92 +165,110 @@ export function computePlayerStats(
             : save.velveraAwakening;
   const awakeningMult = 1 + activeAwakening * 0.048;
 
-  const isVelvera = save.selectedCharacter === 'velvera';
-  const vigorLv = isVelvera ? (save.passiveLevels.demon_vigor ?? 0) : 0;
-  const hornLv = isVelvera ? (save.passiveLevels.horn_resonance ?? 0) : 0;
-  const precisionLv = isVelvera ? (save.passiveLevels.twin_precision ?? 0) : 0;
-  const hasteLv = isVelvera ? (save.passiveLevels.abyss_haste ?? 0) : 0;
-  const leechLv = isVelvera ? (save.passiveLevels.shadow_leech ?? 0) : 0;
-  const surgeLv = isVelvera ? (save.passiveLevels.fatal_surge ?? 0) : 0;
-
+  // Note: Velvera Demon Passive Tree (save.passiveLevels) has been permanently removed.
   const itemBonuses = computeRunItemBonuses(runInventory);
   const comboBonuses = computeItemSubSkillComboBonuses(runInventory, runSubSkills);
 
   const charLv = getCharacterLevel(save, save.selectedCharacter);
-  // Ren passive trait: strictly locked at 1/1 HP regardless of level, passives, items, or buffs!
-  const maxHp = isRen
-    ? 1
-    : Math.round(
-        100 +
-          (charLv - 1) * 18 +
-          vigorLv * 30 +
-          activeAwakening * 25 +
-          itemBonuses.maxHpBonus +
-          runBuffs.maxHpFlat
-      );
-  const maxMp = isRen ? 999 : (isLyria ? 135 : isWitch ? 130 : isLuna ? 115 : 100) + hornLv * 8;
+  const baseMaxHp =
+    100 +
+    (charLv - 1) * 18 +
+    activeAwakening * 25 +
+    itemBonuses.maxHpBonus +
+    runBuffs.maxHpFlat;
+  // Lyra Innate Passive 1: Iron Body (+20% Max HP, +10% DEF)
+  const hpBonusPct = isLyra ? 0.2 : 0;
+  // Ren trait: strictly locked at 1/1 HP regardless of level, passives, items, or buffs!
+  const maxHp = isRen ? 1 : Math.round(baseMaxHp * (1 + Math.min(0.5, hpBonusPct)));
+
+  // Lyria Innate Passive 1: Ancient Wisdom (+1000 Max MP)
+  const maxMp = isRen
+    ? 999
+    : (isLyria ? 135 + 1000 : isWitch ? 130 : isLuna ? 115 : 100);
+  // Seraphina Innate Passive 1: Arcane Affinity (+2% Max MP/sec passive regen)
   const mpRegenPerSec = isRen
     ? 999
-    : (isLyria ? 8.2 : isWitch ? 7.8 : isLuna ? 6.4 : 5.5) + hornLv * 0.6;
+    : (isLyria ? 8.2 : isWitch ? 7.8 + maxMp * 0.02 : isLuna ? 6.4 : 5.5);
 
   const baseAtk =
     20 +
     (charLv - 1) * ATK_PER_CHAR_LEVEL +
     activeWeapon.atkBonus +
     forgeBonusAtk +
-    precisionLv * 5 +
     itemBonuses.atkBonus;
+  // Velvera Innate Passive 1: Vengeful Spirit (+15% Base ATK, +25% Crit DMG)
+  const atkPctBonus = Math.min(
+    0.5,
+    (isVelvera ? 0.15 : 0) + runBuffs.atkPct + comboBonuses.atkPct
+  );
   const attack = Math.round(
-    baseAtk * awakeningMult * (1 + runBuffs.atkPct + comboBonuses.atkPct) * COMBAT_DAMAGE_SCALE
+    baseAtk * awakeningMult * (1 + atkPctBonus) * COMBAT_DAMAGE_SCALE
   );
 
-  // Ren Passive 1: Weakness Sight grants +18% Crit Chance and +0.25 Crit Multiplier
+  // Ren Passive 1: Weakness Sight grants +18% Crit Chance and +25% Crit DMG
   const weaknessSightCritBonus = isRen ? 0.18 : 0;
+  // Strict 50% hard cap on accumulated crit percentage
   const critChance = Math.min(
-    isRen ? 0.92 : 0.85,
+    0.5,
     0.12 +
       activeWeapon.critBonus +
       enchant.critBonus +
-      precisionLv * 0.008 +
       (isLyra ? 0.016 : isLuna ? 0.012 : isWitch || isLyria ? 0.012 : 0) +
       weaknessSightCritBonus +
       itemBonuses.critBonus +
       runBuffs.critPct +
       comboBonuses.critPct
   );
-  const critMultiplier =
-    1.6 + surgeLv * 0.048 + activeAwakening * 0.032 + (isRen ? 0.25 : 0);
-
-  const attackSpeedMult =
-    1 +
-    activeWeapon.speedBonus +
-    enchant.speedBonus +
-    hasteLv * 0.016 +
-    (isRen ? 0.06 : isLyra ? 0.048 : isLuna || isLyria ? 0.012 : 0) +
-    runBuffs.speedPct;
-  const moveSpeedMult =
-    1 +
-    enchant.speedBonus * 0.5 +
-    hasteLv * 0.016 +
-    (isRen ? 0.05 : isLyra ? 0.032 : isLuna || isLyria ? 0.016 : isWitch ? 0.012 : 0) +
-    itemBonuses.moveSpeedBonus +
-    runBuffs.speedPct +
-    comboBonuses.moveSpeedPct;
-  const cooldownReduction = Math.min(
-    0.22,
-    hasteLv * 0.016 + (isWitch || isLyria ? 0.024 : isLuna ? 0.016 : isRen ? 0.04 : 0)
+  // Velvera Vengeful Spirit & Ren Weakness Sight both grant +0.25 Crit DMG (+25%)
+  const critDmgBonusPct = Math.min(
+    0.5,
+    activeAwakening * 0.032 + (isRen || isVelvera ? 0.25 : 0)
   );
-  const witchStaffSkillBonus = isWitch ? witchStyle.skillDmgBonus + 0.048 : 0;
+  const critMultiplier = 1.6 + critDmgBonusPct;
+
+  // Lyra Innate Passive 2: Flurry (+25% Attack Speed) — capped at +50% bonus total
+  const attackSpeedBonusPct = Math.min(
+    0.5,
+    activeWeapon.speedBonus +
+      enchant.speedBonus +
+      (isRen ? 0.06 : isLyra ? 0.25 + 0.048 : isLuna || isLyria ? 0.012 : 0) +
+      runBuffs.speedPct
+  );
+  const attackSpeedMult = 1 + attackSpeedBonusPct;
+
+  const moveSpeedBonusPct = Math.min(
+    0.5,
+    enchant.speedBonus * 0.5 +
+      (isRen ? 0.05 : isLyra ? 0.032 : isLuna || isLyria ? 0.016 : isWitch ? 0.012 : 0) +
+      itemBonuses.moveSpeedBonus +
+      runBuffs.speedPct +
+      comboBonuses.moveSpeedPct
+  );
+  const moveSpeedMult = 1 + moveSpeedBonusPct;
+
+  const cooldownReduction = Math.min(
+    0.5,
+    isWitch || isLyria ? 0.024 : isLuna ? 0.016 : isRen ? 0.04 : 0
+  );
+  const witchStaffSkillBonus = isWitch ? witchStyle.skillDmgBonus + 0.048 + 0.3 : 0; // Seraphina Elemental Mastery +30% Magic Skill DMG
   const lyriaBookSkillBonus = isLyria ? lyriaStyle.skillDmgBonus + 0.056 : 0;
   const lunaScytheSkillBonus = isLuna ? 0.032 : 0;
-  const skillDamageMult =
-    1 +
-    hornLv * 0.032 +
+  const skillDamageBonusPct = Math.min(
+    0.5,
     witchStaffSkillBonus +
-    lyriaBookSkillBonus +
-    lunaScytheSkillBonus +
-    itemBonuses.skillDmgBonus +
-    comboBonuses.skillDmgPct;
+      lyriaBookSkillBonus +
+      lunaScytheSkillBonus +
+      itemBonuses.skillDmgBonus +
+      comboBonuses.skillDmgPct
+  );
+  const skillDamageMult = 1 + skillDamageBonusPct;
+
+  const lifestealPct = isRen
+    ? 0
+    : Math.min(
+        0.5,
+        enchant.lifestealPct + itemBonuses.lifestealBonus + comboBonuses.lifestealPct
+      );
 
   return {
     maxHp,
@@ -261,11 +281,10 @@ export function computePlayerStats(
     moveSpeedMult,
     cooldownReduction,
     skillDamageMult,
-    lifestealPct: isRen
-      ? 0
-      : enchant.lifestealPct + itemBonuses.lifestealBonus + comboBonuses.lifestealPct,
-    killHeal: isRen ? 0 : leechLv * 6,
+    lifestealPct,
+    killHeal: 0,
     voidBurnDps: enchant.voidBurnDps * COMBAT_DAMAGE_SCALE,
+    damageReductionPct: isLyra ? 0.1 : 0, // Lyra Iron Body (+10% DEF mitigation)
     hasDoubleJump: itemBonuses.hasDoubleJump,
   };
 }
@@ -304,9 +323,9 @@ export function calculateSkillDamage(
     ? Math.max(1, Math.min(3, Math.round(skillLevel)))
     : Math.max(1, Math.min(10, skillLevel));
   const powerRatio = isSub
-    ? Math.min(1.0, def.basePower * getSubSkillScaledStats(skillId as SubSkillId, clampedLv).damageMult)
+    ? Math.min(0.5, def.basePower * getSubSkillScaledStats(skillId as SubSkillId, clampedLv).damageMult)
     : Math.min(1.0, def.basePower) * (1 + (clampedLv - 1) * 0.096);
-  const isCrit = rng() < Math.min(0.95, stats.critChance + 0.024);
+  const isCrit = rng() < Math.min(0.5, stats.critChance + 0.024);
   const raw =
     stats.attack *
     powerRatio *

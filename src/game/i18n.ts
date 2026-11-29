@@ -170,6 +170,23 @@ export interface UiStrings {
   bestiarySilverDropLabel: string;
   bestiaryStageLootLabel: string;
   bestiaryDefeatedLabel: string;
+  // BGM Library & HUD Music Controls
+  bgmLibraryTitle: string;
+  bgmLibrarySubtitle: string;
+  bgmMusicNoteBtn: string;
+  bgmPlayPauseBtn: string;
+  bgmNowPlaying: string;
+  bgmPausedStatus: string;
+  bgmPlayingStatus: string;
+  bgmPreviousBtn: string;
+  bgmNextBtn: string;
+  bgmPlayBtn: string;
+  bgmPauseBtn: string;
+  bgmShuffleBtn: string;
+  bgmShuffleOn: string;
+  bgmShuffleOff: string;
+  bgmTrackListTitle: string;
+  bgmLoopAllHint: string;
 }
 
 const ID_STRINGS: UiStrings = {
@@ -331,6 +348,22 @@ const ID_STRINGS: UiStrings = {
   bestiarySilverDropLabel: 'Drop Silver',
   bestiaryStageLootLabel: 'Drop Material',
   bestiaryDefeatedLabel: 'Dikalahkan',
+  bgmLibraryTitle: 'PUSTAKA BGM',
+  bgmLibrarySubtitle: 'Koleksi 10 musik latar orkestra dark-fantasy & lagu resmi dungeon.',
+  bgmMusicNoteBtn: 'Pustaka BGM',
+  bgmPlayPauseBtn: 'Putar / Jeda BGM',
+  bgmNowPlaying: 'Sedang Diputar',
+  bgmPausedStatus: 'Dijeda',
+  bgmPlayingStatus: 'Diputar',
+  bgmPreviousBtn: 'Lagu Sebelumnya',
+  bgmNextBtn: 'Lagu Berikutnya',
+  bgmPlayBtn: 'Putar',
+  bgmPauseBtn: 'Jeda',
+  bgmShuffleBtn: 'Acak',
+  bgmShuffleOn: 'Acak: ON',
+  bgmShuffleOff: 'Acak: OFF',
+  bgmTrackListTitle: 'Daftar 10 Trek BGM',
+  bgmLoopAllHint: 'Putar berulang otomatis dari Trek 01 hingga Trek 10',
 };
 
 const EN_STRINGS: UiStrings = {
@@ -492,6 +525,22 @@ const EN_STRINGS: UiStrings = {
   bestiarySilverDropLabel: 'Silver Drop',
   bestiaryStageLootLabel: 'Material Drops',
   bestiaryDefeatedLabel: 'Defeated',
+  bgmLibraryTitle: 'BGM LIBRARY',
+  bgmLibrarySubtitle: 'Collection of 10 dark-fantasy sanctuary & dungeon soundtracks.',
+  bgmMusicNoteBtn: 'BGM Library',
+  bgmPlayPauseBtn: 'Play / Pause BGM',
+  bgmNowPlaying: 'Now Playing',
+  bgmPausedStatus: 'Paused',
+  bgmPlayingStatus: 'Playing',
+  bgmPreviousBtn: 'Previous Track',
+  bgmNextBtn: 'Next Track',
+  bgmPlayBtn: 'Play',
+  bgmPauseBtn: 'Pause',
+  bgmShuffleBtn: 'Shuffle',
+  bgmShuffleOn: 'Shuffle: ON',
+  bgmShuffleOff: 'Shuffle: OFF',
+  bgmTrackListTitle: '10 Soundtrack Tracks',
+  bgmLoopAllHint: 'Seamless loop from Track 01 through Track 10',
 };
 
 export function getUiStrings(lang: LanguageCode = 'id'): UiStrings {

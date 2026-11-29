@@ -1819,12 +1819,33 @@ export function getMonsterSprite(
   if (type === 'skeleton') {
     w = 64;
     h = 84;
-  } else if (type === 'kelalawar') {
+  } else if (type === 'kelalawar' || type === 'mana_leech') {
     w = 80;
     h = 60;
+  } else if (type === 'rift_hound') {
+    w = 80;
+    h = 64;
   } else if (type === 'zombie_knight') {
     w = 92;
     h = 102;
+  } else if (
+    type === 'abyssal_bomber' ||
+    type === 'blight_grenadier' ||
+    type === 'crimson_cultist'
+  ) {
+    w = 76;
+    h = 84;
+  } else if (
+    type === 'hex_weaver' ||
+    type === 'pyre_channeler' ||
+    type === 'nightshade_archer' ||
+    type === 'cinder_marksman' ||
+    type === 'spore_spitter' ||
+    type === 'crypt_stalker' ||
+    type === 'goblin_sapper'
+  ) {
+    w = 70;
+    h = 80;
   } else if (type === 'boss') {
     w = 156;
     h = 184;
@@ -2125,6 +2146,290 @@ export function getMonsterSprite(
       linePx(ctx, cx + 26 + tipLean, 13 + bodyY, cx + 25, 56 + bodyY, 2, '#C084FC');
       fillOval(ctx, cx + 24, 57 + bodyY, 10, 3.5, '#B45309');
     }
+  } else if (type === 'crypt_stalker') {
+    // Agile Crypt Assassin: hunched obsidian shroud, glowing violet hood eyes, dual bone-silver curved daggers
+    const cx = 34 + (pose === 'attack' ? 5 : pose === 'windup' ? -4 : 0);
+    const bodyY = dy + (pose === 'attack' ? 3 : 0);
+    fillPoly(
+      ctx,
+      [
+        [cx - 8, 22 + bodyY],
+        [cx - 26 - stride * 0.6, 54 + bodyY],
+        [cx - 20, 62 + bodyY],
+        [cx + 4, 58 + bodyY],
+      ],
+      '#1E1B4B'
+    );
+    fillPoly(
+      ctx,
+      [
+        [cx - 6, 26 + bodyY],
+        [cx - 20 - stride * 0.4, 51 + bodyY],
+        [cx - 10, 56 + bodyY],
+      ],
+      '#4C1D95'
+    );
+    fillTaperedCurve(ctx, cx - 7, 56 + bodyY, cx - 10 - stride, 68, cx - 12 - stride, 77, 4, 3, '#312E81');
+    fillTaperedCurve(ctx, cx + 7, 56 + bodyY, cx + 10 + stride, 68, cx + 12 + stride, 77, 4, 3, '#4338CA');
+    fillPoly(ctx, [[cx - 10, 32 + bodyY], [cx + 11, 32 + bodyY], [cx + 8, 57 + bodyY], [cx - 9, 57 + bodyY]], '#0F172A');
+    fillOval(ctx, cx, 42 + bodyY, 8, 6, '#312E81');
+    px(ctx, cx - 8, 49 + bodyY, 16, 3, '#6D28D9');
+    // Hooded cowl & crescent slit eyes
+    fillPoly(ctx, [[cx - 12, 28 + bodyY], [cx - 4, 10 + bodyY], [cx + 11, 14 + bodyY], [cx + 13, 30 + bodyY]], '#312E81');
+    fillOval(ctx, cx + 2, 23 + bodyY, 8, 7, '#09090E');
+    px(ctx, cx - 1, 21 + bodyY, 4, 2, pose === 'windup' ? '#F43F5E' : '#C084FC');
+    px(ctx, cx + 5, 21 + bodyY, 4, 2, pose === 'windup' ? '#F43F5E' : '#C084FC');
+    // Twin curved bone-steel blades
+    const bShift = pose === 'windup' ? -10 : pose === 'attack' ? 12 : stride * 0.4;
+    fillPoly(ctx, [[cx + 10, 39 + bodyY], [cx + 26 + bShift, 31 + bodyY], [cx + 30 + bShift, 35 + bodyY], [cx + 13, 44 + bodyY]], '#CBD5E1');
+    linePx(ctx, cx + 12, 40 + bodyY, cx + 27 + bShift, 33 + bodyY, 1, '#F5D0FE');
+    fillPoly(ctx, [[cx - 12, 43 + bodyY], [cx - 24 - bShift * 0.4, 52 + bodyY], [cx - 19 - bShift * 0.4, 56 + bodyY], [cx - 9, 47 + bodyY]], '#94A3B8');
+  } else if (type === 'rift_hound') {
+    // Abyssal Rift Beast: quadruped shadowed obsidian hide, glowing cyan-violet rib fissures, horned skull jaws
+    const cx = 40 + (pose === 'attack' ? 5 : pose === 'windup' ? -5 : 0);
+    const crouch = pose === 'windup' ? 5 : pose === 'attack' ? -4 : dy;
+    // Whip-like barbed void tail
+    fillTaperedCurve(ctx, cx - 18, 32 + crouch, cx - 32, 22 + crouch, cx - 37, 15 + crouch, 3.5, 1.5, '#3B0764');
+    px(ctx, cx - 38, 13 + crouch, 4, 4, '#C084FC');
+    // Quadruped claws grounded cleanly at y=60
+    fillTaperedCurve(ctx, cx - 16, 40 + crouch, cx - 21 - stride, 50, cx - 22 - stride, 60, 4.5, 3, '#1E1B4B');
+    fillTaperedCurve(ctx, cx - 8, 42 + crouch, cx - 9 + stride, 51, cx - 10 + stride, 60, 4, 3, '#312E81');
+    fillTaperedCurve(ctx, cx + 9, 40 + crouch, cx + 12 - stride, 50, cx + 13 - stride, 60, 4.5, 3, '#1E1B4B');
+    fillTaperedCurve(ctx, cx + 16, 40 + crouch, cx + 21 + stride, 50, cx + 23 + stride, 60, 4.5, 3, '#312E81');
+    // Armored spine torso & rift glow fissures
+    fillOval(ctx, cx, 34 + crouch, 21, 11, '#1E1B2E');
+    fillOval(ctx, cx - 2, 30 + crouch, 17, 6, '#3B0764');
+    // Dorsal obsidian spikes
+    fillPoly(ctx, [[cx - 12, 24 + crouch], [cx - 8, 14 + crouch], [cx - 4, 24 + crouch]], '#4C1D95');
+    fillPoly(ctx, [[cx - 2, 23 + crouch], [cx + 2, 12 + crouch], [cx + 6, 23 + crouch]], '#6D28D9');
+    fillPoly(ctx, [[cx + 8, 25 + crouch], [cx + 12, 16 + crouch], [cx + 15, 25 + crouch]], '#4C1D95');
+    // Rift veins along flank
+    linePx(ctx, cx - 10, 34 + crouch, cx + 6, 36 + crouch, 2, '#38BDF8');
+    linePx(ctx, cx - 6, 39 + crouch, cx + 9, 34 + crouch, 1, '#C084FC');
+    // Horned fanged skull head
+    fillPoly(ctx, [[cx + 14, 22 + crouch], [cx + 34, 26 + crouch], [cx + 36, 36 + crouch], [cx + 14, 39 + crouch]], '#312E81');
+    fillTaperedCurve(ctx, cx + 17, 23 + crouch, cx + 10, 12 + crouch, cx + 5, 7 + crouch, 3.5, 1.5, '#CBD5E1');
+    px(ctx, cx + 24, 26 + crouch, 4, 3, pose === 'windup' ? '#F43F5E' : '#38BDF8');
+    // Open snapping jaw & fangs
+    fillPoly(ctx, [[cx + 22, 34 + crouch], [cx + 36, 34 + crouch], [cx + 33, 42 + crouch], [cx + 22, 40 + crouch]], '#09090E');
+    px(ctx, cx + 27, 34 + crouch, 2, 3, '#F8FAFC');
+    px(ctx, cx + 32, 34 + crouch, 2, 3, '#F8FAFC');
+  } else if (type === 'cinder_marksman') {
+    // Ashen Sniper with ember goggles, charred cape & glowing molten-bolt crossbow
+    const cx = 33;
+    fillPoly(ctx, [[cx - 10, 26 + dy], [cx - 26 - stride * 0.4, 62 + dy], [cx - 10, 64 + dy]], '#451A03');
+    fillPoly(ctx, [[cx - 12, 32 + dy], [cx + 12, 32 + dy], [cx + 14, 61 + dy], [cx - 14, 61 + dy]], '#292524');
+    fillOval(ctx, cx, 42 + dy, 10, 7, '#7C2D12');
+    px(ctx, cx - 11, 51 + dy, 22, 4, '#B45309');
+    fillTaperedCurve(ctx, cx - 7, 60 + dy, cx - 9 - stride, 69, cx - 10 - stride, 77, 4, 3, '#44403C');
+    fillTaperedCurve(ctx, cx + 7, 60 + dy, cx + 9 + stride, 69, cx + 10 + stride, 77, 4, 3, '#57534E');
+    // Charcoal hood + ember visor goggles
+    fillPoly(ctx, [[cx - 12, 28 + dy], [cx, 9 + dy], [cx + 13, 18 + dy], [cx + 11, 31 + dy]], '#7C2D12');
+    fillOval(ctx, cx + 2, 22 + dy, 9, 7, '#1C1917');
+    fillOval(ctx, cx + 1, 22 + dy, 3.2, 3.2, '#F97316');
+    fillOval(ctx, cx + 8, 22 + dy, 3.2, 3.2, '#FACC15');
+    // Heavy repeating ember crossbow
+    const aimY = pose === 'windup' ? -3 : 0;
+    px(ctx, cx + 9, 41 + dy + aimY, 24, 5, '#451A03');
+    px(ctx, cx + 13, 40 + dy + aimY, 16, 2, '#94A3B8');
+    fillTaperedCurve(ctx, cx + 25, 29 + dy + aimY, cx + 31, 43 + dy + aimY, cx + 25, 57 + dy + aimY, 3, 3, '#B45309');
+    linePx(ctx, cx + 18, 43 + dy + aimY, cx + 25, 31 + dy + aimY, 1, '#CBD5E1');
+    linePx(ctx, cx + 18, 43 + dy + aimY, cx + 25, 55 + dy + aimY, 1, '#CBD5E1');
+    if (pose !== 'attack') {
+      linePx(ctx, cx + 15, 43 + dy + aimY, cx + 34, 43 + dy + aimY, 2, '#F97316');
+      px(ctx, cx + 32, 41 + dy + aimY, 4, 4, '#FEF08A');
+    }
+  } else if (type === 'nightshade_archer') {
+    // Venomous Midnight Ranger: dark plum-leaf hood, glowing jade eyes, thornwood recurve bow
+    const cx = 33;
+    fillPoly(ctx, [[cx - 9, 25 + dy], [cx - 25 - stride * 0.4, 64 + dy], [cx - 8, 65 + dy]], '#1E1B4B');
+    fillPoly(ctx, [[cx - 11, 33 + dy], [cx + 11, 33 + dy], [cx + 12, 60 + dy], [cx - 12, 60 + dy]], '#14532D');
+    fillPoly(ctx, [[cx - 11, 33 + dy], [cx, 44 + dy], [cx + 11, 33 + dy]], '#3B0764');
+    fillTaperedCurve(ctx, cx - 7, 59 + dy, cx - 8 - stride, 69, cx - 9 - stride, 77, 4, 3, '#1E293B');
+    fillTaperedCurve(ctx, cx + 7, 59 + dy, cx + 8 + stride, 69, cx + 9 + stride, 77, 4, 3, '#334155');
+    fillPoly(ctx, [[cx - 12, 29 + dy], [cx - 2, 10 + dy], [cx + 12, 16 + dy], [cx + 12, 31 + dy]], '#3B0764');
+    fillOval(ctx, cx + 2, 23 + dy, 8, 7, '#0F172A');
+    px(ctx, cx - 1, 21 + dy, 4, 2, '#4ADE80');
+    px(ctx, cx + 6, 21 + dy, 4, 2, '#4ADE80');
+    // Thornwood bow & poison-tipped arrow
+    const pull = pose === 'windup' ? 5 : 0;
+    fillTaperedCurve(ctx, cx + 16, 21 + dy, cx + 29 + pull, 43 + dy, cx + 16, 65 + dy, 3.5, 3.5, '#6B21A8');
+    linePx(ctx, cx + 15 - pull, 43 + dy, cx + 16, 23 + dy, 1, '#A7F3D0');
+    linePx(ctx, cx + 15 - pull, 43 + dy, cx + 16, 63 + dy, 1, '#A7F3D0');
+    if (pose !== 'attack') {
+      linePx(ctx, cx + 10 - pull, 43 + dy, cx + 34, 43 + dy, 2, '#CBD5E1');
+      fillPoly(ctx, [[cx + 30, 39 + dy], [cx + 36, 43 + dy], [cx + 30, 47 + dy]], '#4ADE80');
+    }
+  } else if (type === 'spore_spitter') {
+    // Fungal Blight Creature: spotted purple-emerald mushroom cap, glowing green spore sac belly, clawed root legs
+    const cx = 35;
+    const swell = pose === 'windup' ? 3 : 0;
+    // Root legs grounded at y=76
+    fillTaperedCurve(ctx, cx - 10, 56 + dy, cx - 13 - stride, 66, cx - 14 - stride, 76, 5, 3.5, '#14532D');
+    fillTaperedCurve(ctx, cx + 9, 56 + dy, cx + 12 + stride, 66, cx + 13 + stride, 76, 5, 3.5, '#166534');
+    // Stalk body & pulsing toxic spore sac
+    fillOval(ctx, cx, 49 + dy, 14 + swell, 13, '#166534');
+    fillOval(ctx, cx + 2, 50 + dy, 9 + swell, 9, pose === 'windup' ? '#86EFAC' : '#4ADE80');
+    px(ctx, cx - 1, 47 + dy, 4, 4, '#ECFCCB');
+    // Wide spotted toxic mushroom cap
+    fillPoly(
+      ctx,
+      [
+        [cx - 26, 34 + dy],
+        [cx - 17, 15 + dy],
+        [cx, 10 + dy],
+        [cx + 18, 15 + dy],
+        [cx + 26, 34 + dy],
+      ],
+      '#581C87'
+    );
+    fillOval(ctx, cx, 33 + dy, 24, 5, '#3B0764');
+    fillOval(ctx, cx - 11, 21 + dy, 4.5, 3.5, '#4ADE80');
+    fillOval(ctx, cx + 9, 19 + dy, 5, 3.5, '#A3E635');
+    fillOval(ctx, cx - 1, 26 + dy, 3.5, 2.5, '#86EFAC');
+    // Glowing eyes & spitting orifice
+    px(ctx, cx - 6, 37 + dy, 4, 3, '#FEF08A');
+    px(ctx, cx + 5, 37 + dy, 4, 3, '#FEF08A');
+    fillOval(ctx, cx + 5, 43 + dy, pose === 'windup' || pose === 'attack' ? 5 : 3, 3, '#052E16');
+  } else if (type === 'hex_weaver') {
+    // Arcane Occult Warlock: horned mitre crown, layered amethyst-crimson robes, hovering cursed hex orb
+    const cx = 34;
+    const staffLift = pose === 'windup' ? -9 : pose === 'attack' ? 5 : 0;
+    fillPoly(ctx, [[cx - 13, 32 + dy], [cx + 13, 32 + dy], [cx + 18, 75 + dy], [cx - 18, 75 + dy]], '#3B0764');
+    fillPoly(ctx, [[cx - 6, 34 + dy], [cx + 6, 34 + dy], [cx + 9, 75 + dy], [cx - 9, 75 + dy]], '#7E22CE');
+    px(ctx, cx - 14, 52 + dy, 28, 4, '#FACC15');
+    // Horned occult mitre & shadowed mask
+    fillOval(ctx, cx, 23 + dy, 10, 9, '#0F172A');
+    fillPoly(ctx, [[cx - 11, 20 + dy], [cx - 4, 4 + dy], [cx + 4, 4 + dy], [cx + 11, 20 + dy]], '#581C87');
+    fillTaperedCurve(ctx, cx - 9, 17 + dy, cx - 16, 9 + dy, cx - 17, 3 + dy, 3, 1.5, '#E2E8F0');
+    fillTaperedCurve(ctx, cx + 9, 17 + dy, cx + 16, 9 + dy, cx + 17, 3 + dy, 3, 1.5, '#E2E8F0');
+    px(ctx, cx - 5, 22 + dy, 3, 2, '#E879F9');
+    px(ctx, cx + 3, 22 + dy, 3, 2, '#E879F9');
+    // Gnarled hex staff & glowing magenta orb
+    linePx(ctx, cx + 19, 18 + dy + staffLift, cx + 17, 74 + dy, 3, '#78350F');
+    fillOval(ctx, cx + 19, 15 + dy + staffLift, 6.5, 6.5, '#A855F7');
+    fillOval(ctx, cx + 19, 15 + dy + staffLift, 3.5, 3.5, '#F5D0FE');
+  } else if (type === 'pyre_channeler') {
+    // Flame Cult Pyromancer: gilded solar mask, obsidian-crimson mantle, molten brazier staff
+    const cx = 34;
+    const lift = pose === 'windup' ? -8 : pose === 'attack' ? 4 : 0;
+    fillPoly(ctx, [[cx - 14, 32 + dy], [cx + 14, 32 + dy], [cx + 19, 75 + dy], [cx - 19, 75 + dy]], '#450A0A');
+    fillPoly(ctx, [[cx - 7, 34 + dy], [cx + 7, 34 + dy], [cx + 10, 75 + dy], [cx - 10, 75 + dy]], '#B91C1C');
+    px(ctx, cx - 12, 49 + dy, 24, 4, '#F59E0B');
+    // Gilded sun mask & flame crown
+    fillOval(ctx, cx, 22 + dy, 10, 10, '#F59E0B');
+    fillOval(ctx, cx, 22 + dy, 7, 7, '#78350F');
+    fillPoly(ctx, [[cx - 8, 14 + dy], [cx, 3 + dy], [cx + 8, 14 + dy]], '#F97316');
+    px(ctx, cx - 5, 20 + dy, 3, 2, '#FEF08A');
+    px(ctx, cx + 2, 20 + dy, 3, 2, '#FEF08A');
+    // Molten brazier staff
+    linePx(ctx, cx + 19, 20 + dy + lift, cx + 18, 74 + dy, 3, '#44403C');
+    fillPoly(ctx, [[cx + 12, 18 + dy + lift], [cx + 26, 18 + dy + lift], [cx + 23, 24 + dy + lift], [cx + 15, 24 + dy + lift]], '#D97706');
+    fillOval(ctx, cx + 19, 14 + dy + lift, 6, 6, '#F97316');
+    fillOval(ctx, cx + 19, 12 + dy + lift, 3, 3, '#FEF08A');
+  } else if (type === 'abyssal_bomber') {
+    // Hulking Armored Void Grenadier holding an Abyssal Rune Bomb overhead
+    const cx = 37;
+    const bombLift = pose === 'windup' ? -8 : pose === 'attack' ? 10 : 0;
+    const bombFwd = pose === 'attack' ? 12 : 0;
+    fillTaperedCurve(ctx, cx - 10, 56 + dy, cx - 12 - stride, 68, cx - 13 - stride, 79, 5.5, 4.5, '#1E293B');
+    fillTaperedCurve(ctx, cx + 10, 56 + dy, cx + 12 + stride, 68, cx + 13 + stride, 79, 5.5, 4.5, '#334155');
+    fillPoly(ctx, [[cx - 17, 33 + dy], [cx + 17, 33 + dy], [cx + 14, 59 + dy], [cx - 14, 59 + dy]], '#312E81');
+    fillOval(ctx, cx, 45 + dy, 13, 9, '#4C1D95');
+    fillOval(ctx, cx - 16, 36 + dy, 8, 6, '#475569');
+    fillOval(ctx, cx + 16, 36 + dy, 8, 6, '#475569');
+    fillOval(ctx, cx, 23 + dy, 11, 10, '#1E293B');
+    px(ctx, cx - 6, 21 + dy, 4, 3, '#F43F5E');
+    px(ctx, cx + 3, 21 + dy, 4, 3, '#F43F5E');
+    // Large spiked abyssal rune bomb held in gauntlets
+    if (pose !== 'attack') {
+      const bx = cx + 11 + bombFwd;
+      const by = 22 + dy + bombLift;
+      fillOval(ctx, bx, by, 12, 12, '#0F172A');
+      fillOval(ctx, bx - 2, by - 2, 7, 7, '#3B0764');
+      px(ctx, bx - 3, by - 3, 6, 6, '#C084FC');
+      linePx(ctx, bx + 2, by - 11, bx + 8, by - 17, 2, '#D97706');
+      px(ctx, bx + 7, by - 19, 4, 4, '#FEF08A');
+    }
+  } else if (type === 'goblin_sapper') {
+    // Manic Goblin Demolitions Specialist: brass goggles, powder-keg backpack & sparking iron bomb
+    const cx = 34;
+    fillPoly(ctx, [[cx - 21, 31 + dy], [cx - 8, 31 + dy], [cx - 8, 56 + dy], [cx - 21, 56 + dy]], '#78350F');
+    px(ctx, cx - 21, 37 + dy, 13, 3, '#94A3B8');
+    px(ctx, cx - 21, 48 + dy, 13, 3, '#94A3B8');
+    linePx(ctx, cx - 15, 31 + dy, cx - 19, 23 + dy, 2, '#F97316');
+    px(ctx, cx - 21, 20 + dy, 4, 4, '#FEF08A');
+    fillTaperedCurve(ctx, cx - 7, 56 + dy, cx - 9 - stride, 67, cx - 10 - stride, 75, 4, 3, '#3F6212');
+    fillTaperedCurve(ctx, cx + 7, 56 + dy, cx + 9 + stride, 67, cx + 10 + stride, 75, 4, 3, '#4D7C0F');
+    fillPoly(ctx, [[cx - 10, 36 + dy], [cx + 12, 36 + dy], [cx + 13, 57 + dy], [cx - 10, 57 + dy]], '#5C2B13');
+    fillOval(ctx, cx + 2, 26 + dy, 12, 9, '#65A30D');
+    fillPoly(ctx, [[cx - 8, 22 + dy], [cx + 13, 22 + dy], [cx + 11, 28 + dy], [cx - 6, 28 + dy]], '#B45309');
+    fillOval(ctx, cx - 1, 25 + dy, 3.5, 3.5, '#FEF08A');
+    fillOval(ctx, cx + 7, 25 + dy, 3.5, 3.5, '#FEF08A');
+    // Lit round iron bomb in front hand
+    const by = pose === 'windup' ? 24 + dy : 39 + dy;
+    fillOval(ctx, cx + 18, by, 8.5, 8.5, '#1E293B');
+    fillOval(ctx, cx + 16, by - 2, 3, 3, '#64748B');
+    linePx(ctx, cx + 18, by - 8, cx + 23, by - 13, 2, '#F59E0B');
+    px(ctx, cx + 22, by - 15, 3, 3, '#EF4444');
+  } else if (type === 'blight_grenadier') {
+    // Plague-Masked Iron Alchemist with bubbling green tank on back & blight flask grenade
+    const cx = 37;
+    // Bubbling blight pack
+    fillPoly(ctx, [[cx - 24, 31 + dy], [cx - 12, 31 + dy], [cx - 12, 57 + dy], [cx - 24, 57 + dy]], '#1E293B');
+    px(ctx, cx - 22, 35 + dy, 8, 18, '#22C55E');
+    px(ctx, cx - 20, 38 + dy, 3, 4, '#BBF7D0');
+    fillTaperedCurve(ctx, cx - 8, 58 + dy, cx - 10 - stride, 69, cx - 11 - stride, 79, 5, 4, '#1E293B');
+    fillTaperedCurve(ctx, cx + 9, 58 + dy, cx + 11 + stride, 69, cx + 12 + stride, 79, 5, 4, '#334155');
+    fillPoly(ctx, [[cx - 14, 34 + dy], [cx + 14, 34 + dy], [cx + 12, 60 + dy], [cx - 12, 60 + dy]], '#334155');
+    px(ctx, cx - 11, 47 + dy, 22, 4, '#4D7C0F');
+    // Beaked plague alchemist mask
+    fillOval(ctx, cx + 2, 22 + dy, 10, 10, '#1E293B');
+    fillPoly(ctx, [[cx + 8, 20 + dy], [cx + 21, 25 + dy], [cx + 19, 29 + dy], [cx + 7, 28 + dy]], '#64748B');
+    fillOval(ctx, cx + 3, 20 + dy, 3.2, 3.2, '#4ADE80');
+    // Glowing toxic glass grenade
+    const gy = pose === 'windup' ? 23 + dy : 41 + dy;
+    fillOval(ctx, cx + 19, gy, 8, 8, '#15803D');
+    fillOval(ctx, cx + 19, gy, 5, 5, '#4ADE80');
+    px(ctx, cx + 17, gy - 10, 4, 4, '#B45309');
+  } else if (type === 'crimson_cultist') {
+    // Blood Priest Support: scarlet-gold vestments, crimson chalice / ritual censer & healing blood halo
+    const cx = 37;
+    const raise = pose === 'windup' || pose === 'attack' ? -10 : 0;
+    fillPoly(ctx, [[cx - 15, 32 + dy], [cx + 15, 32 + dy], [cx + 20, 79 + dy], [cx - 20, 79 + dy]], '#7F1D1D');
+    fillPoly(ctx, [[cx - 7, 34 + dy], [cx + 7, 34 + dy], [cx + 10, 79 + dy], [cx - 10, 79 + dy]], '#DC2626');
+    px(ctx, cx - 12, 49 + dy, 24, 4, '#FACC15');
+    px(ctx, cx - 2, 40 + dy, 4, 24, '#FDE047');
+    // Crimson hood & gold trim
+    fillPoly(ctx, [[cx - 12, 30 + dy], [cx, 8 + dy], [cx + 12, 16 + dy], [cx + 12, 31 + dy]], '#991B1B');
+    fillOval(ctx, cx + 1, 22 + dy, 7, 7, '#09090E');
+    px(ctx, cx - 2, 21 + dy, 3, 2, '#FDA4AF');
+    px(ctx, cx + 4, 21 + dy, 3, 2, '#FDA4AF');
+    // Ritual blood chalice / censer held aloft
+    linePx(ctx, cx + 17, 30 + dy + raise, cx + 17, 45 + dy + raise, 3, '#FACC15');
+    fillPoly(ctx, [[cx + 10, 26 + dy + raise], [cx + 24, 26 + dy + raise], [cx + 20, 34 + dy + raise], [cx + 14, 34 + dy + raise]], '#F59E0B');
+    fillOval(ctx, cx + 17, 23 + dy + raise, 5, 5, '#F43F5E');
+    px(ctx, cx + 15, 20 + dy + raise, 4, 4, '#FFE4E6');
+  } else if (type === 'mana_leech') {
+    // Floating Arcane Siphon Wisp/Lamprey: translucent winged cyan-indigo membrane & siphon mandibles
+    const hover = frame === 0 ? -3 : 3;
+    const flap = pose === 'windup' ? -8 : pose === 'attack' ? 7 : frame === 0 ? -4 : 5;
+    // Translucent astral fins
+    fillPoly(ctx, [[32, 25 + hover], [6, 14 + flap], [12, 32 + flap], [28, 34 + hover]], '#1E3A8A');
+    fillPoly(ctx, [[48, 25 + hover], [74, 14 + flap], [68, 32 + flap], [52, 34 + hover]], '#1E3A8A');
+    linePx(ctx, 29, 25 + hover, 9, 16 + flap, 2, '#38BDF8');
+    linePx(ctx, 51, 25 + hover, 71, 16 + flap, 2, '#38BDF8');
+    // Trailing mana siphon tentacles
+    fillTaperedCurve(ctx, 32, 39 + hover, 26, 48 + hover, 22 - stride * 0.3, 57, 3, 1.5, '#6366F1');
+    fillTaperedCurve(ctx, 40, 41 + hover, 40, 50 + hover, 40, 58, 3, 1.5, '#38BDF8');
+    fillTaperedCurve(ctx, 48, 39 + hover, 54, 48 + hover, 58 + stride * 0.3, 57, 3, 1.5, '#6366F1');
+    // Glowing arcane body & siphon jaw
+    fillOval(ctx, 40, 29 + hover, 15, 13, '#312E81');
+    fillOval(ctx, 40, 27 + hover, 10, 8, '#0284C7');
+    fillOval(ctx, 40, 26 + hover, 5, 4, pose === 'windup' ? '#FFFFFF' : '#7DD3FC');
+    // Siphon fangs
+    fillPoly(ctx, [[32, 34 + hover], [36, 44 + hover], [38, 35 + hover]], '#E0F2FE');
+    fillPoly(ctx, [[48, 34 + hover], [44, 44 + hover], [42, 35 + hover]], '#E0F2FE');
   } else {
     drawStageBossSprite(ctx, stage, dy, frame, pose);
     applyPixelRimLight(canvas, '#CBD5E1', 0.16);

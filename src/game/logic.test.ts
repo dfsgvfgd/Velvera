@@ -11,8 +11,12 @@ import {
   isCharacterUnlocked,
   loadSaveData,
   MOBILE_CONTROLS_LAYOUT_VERSION,
+  MOBILE_CONTROLS_STORAGE_KEY,
   normalizeMobileControls,
+  persistMobileControls,
   persistSaveData,
+  resetMobileControlsStorage,
+  resetSaveData,
 } from './storage';
 import {
   calculateSsrRate,
@@ -35,6 +39,7 @@ import {
   ACTIVE_SKILLS,
   addRunInventoryItem,
   advanceSubStage,
+  ALL_MONSTER_TYPES,
   ALL_RUN_ITEM_IDS,
   ALL_SUB_SKILL_IDS,
   BESTIARY_ENTRIES,
@@ -53,8 +58,11 @@ import {
   generateRoomMonsters,
   getBestiaryDropStats,
   getCharacterActiveSkills,
+  getHeroInnatePassives,
   getLocalizedActiveSkill,
+  getLocalizedHeroInnatePassives,
   getRunItemScaledBonuses,
+  HERO_INNATE_PASSIVES,
   getStageTheme,
   getStageWeather,
   getSubSkillDisplayPct,
@@ -68,6 +76,8 @@ import {
   MAX_RUN_SUB_SKILLS,
   MAX_SUB_SKILL_LEVEL,
   NORMAL_MONSTER_BASE_HP,
+  PASSIVE_CHARACTER_ORDER,
+  PASSIVE_TREE,
   purchaseWeaponSkin,
   removeRunInventoryItem,
   REN_PASSIVE_SKILLS,
@@ -92,6 +102,13 @@ import {
   upgradeCharacterLevel,
   upgradePassiveNode,
 } from './progression';
+import {
+  BGM_PLAYLIST,
+  getNextBgmTrackId,
+  getPrevBgmTrackId,
+  mapContextBgmToPlaylistId,
+} from '../engine/audio';
+import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
 import {
   aabbOverlap,
   ABYSSAL_SHIELD_DAMAGE_REDUCTION,
@@ -239,7 +256,7 @@ test('portal side, random player spawn, and 20-35 monster pool behave properly',
   assert.ok(stage1Monsters.length >= 20 && stage1Monsters.length <= 35);
   assert.ok(stage10Monsters.length >= 20 && stage10Monsters.length <= 35);
   for (const m of stage1Monsters) {
-    assert.ok(['goblin', 'skeleton', 'kelalawar', 'zombie_knight'].includes(m));
+    assert.ok(ALL_MONSTER_TYPES.includes(m));
   }
 });
 
@@ -265,7 +282,7 @@ test('stage-only sub-skills from tombs/chests and post-stage draft never grant c
   assert.equal(draft.length, 3);
   assert.ok(draft.some((d) => d.kind === 'sub'));
   assert.ok(draft.some((d) => d.kind === 'temp_buff'));
-  assert.ok(draft.some((d) => d.kind === 'passive'));
+  assert.equal(draft.some((d) => d.kind === 'passive'), false);
   assert.equal(draft.some((d) => (d.kind as string) === 'active'), false);
 
   const tomb = rollTombActiveSkill([], () => 0.3);
@@ -406,7 +423,7 @@ test('weapon forging, passive skill tree, boss chest sub-skill, and combat math 
   assert.equal(save.weapon.forgeLevel, 2);
   assert.ok(save.unlockedBladeStyles.includes('amethyst_crescent'));
 
-  save = upgradePassiveNode(save, 'twin_precision');
+  assert.throws(() => upgradePassiveNode(save, 'twin_precision'));
   const stats = computePlayerStats(save);
   assert.ok(stats.attack > 30);
 
@@ -480,7 +497,8 @@ test('Lyra character has faster martial stats, dedicated active skill pool, and 
   const lyraSave = { ...base, selectedCharacter: 'lyra' as const };
   const lyraStats = computePlayerStats(lyraSave);
 
-  assert.equal(lyraStats.maxHp, 100);
+  // Lyra Iron Body permanent passive grants +20% Max HP (100 -> 120)
+  assert.equal(lyraStats.maxHp, 120);
   assert.ok(lyraStats.attackSpeedMult > velveraStats.attackSpeedMult);
   assert.ok(lyraStats.moveSpeedMult > velveraStats.moveSpeedMult);
   assert.ok(lyraStats.critChance > velveraStats.critChance);
@@ -1027,7 +1045,7 @@ test('Lv.1 basic attack deals tens-to-hundreds damage across all characters whil
       selectedCharacter: hero,
     };
     const stats = computePlayerStats(heroSave);
-    assert.equal(stats.maxHp, 100);
+    assert.equal(stats.maxHp, hero === 'lyra' ? 120 : 100);
 
     for (const step of [1, 2, 3]) {
       const mult = getBasicAttackComboMultiplier(hero, step);
@@ -1144,7 +1162,12 @@ test('ATK_PER_CHAR_LEVEL scales attack by +1 per level, Daily Quests track & res
   const lv2 = upgradeCharacterLevel({ ...base, gold: 1000, skillEssence: 100 });
   const lv2Stats = computePlayerStats(lv2);
   const deltaAtk = lv2Stats.attack - baseStats.attack;
-  assert.ok(Math.abs(deltaAtk - ATK_PER_CHAR_LEVEL * COMBAT_DAMAGE_SCALE) <= 1);
+  // Velvera has permanent +15% Base ATK passive (Vengeful Spirit), while Luna has 0% Base ATK passive
+  assert.ok(Math.abs(deltaAtk - ATK_PER_CHAR_LEVEL * 1.15 * COMBAT_DAMAGE_SCALE) <= 1.5);
+  const lunaBase = computePlayerStats({ ...base, selectedCharacter: 'luna', lunaUnlocked: true });
+  const lunaLv2 = upgradeCharacterLevel({ ...base, selectedCharacter: 'luna', lunaUnlocked: true, gold: 1000, skillEssence: 100 });
+  const lunaDelta = computePlayerStats(lunaLv2).attack - lunaBase.attack;
+  assert.ok(Math.abs(lunaDelta - ATK_PER_CHAR_LEVEL * COMBAT_DAMAGE_SCALE) <= 1);
 
   // Hero unlock gating check
   assert.equal(isCharacterUnlocked(base, 'velvera'), true);
@@ -1455,7 +1478,7 @@ test('global <=100% cap holds for all ACTIVE_SKILLS and Lv.1..Lv.3 SUB_SKILLS, a
     assert.ok(def.basePower > 0 && def.basePower <= 1.0, `${skillId} exceeds 100% cap: ${def.basePower}`);
   }
 
-  // 2. Every Sub-Skill at Lv.1, Lv.2, and Lv.3 stays <= 1.0 (100%) and scales monotonically
+  // 2. Every Sub-Skill at Lv.1, Lv.2, and Lv.3 stays <= 0.50 (50% hard cap) and scales monotonically
   for (const subId of ALL_SUB_SKILL_IDS) {
     const def = SUB_SKILLS[subId];
     const lv1 = getSubSkillScaledStats(subId, 1);
@@ -1469,8 +1492,8 @@ test('global <=100% cap holds for all ACTIVE_SKILLS and Lv.1..Lv.3 SUB_SKILLS, a
     ] as const) {
       const effectivePct = def.basePower * stats.damageMult;
       assert.ok(
-        effectivePct <= 1.0 + 1e-9,
-        `${subId} Lv.${lv} exceeds 100% cap: ${effectivePct}`
+        effectivePct <= 0.5 + 1e-9,
+        `${subId} Lv.${lv} exceeds 50% hard cap: ${effectivePct}`
       );
     }
   }
@@ -1660,6 +1683,12 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
     selectedCharacter: 'velvera',
     passiveLevels: { ...fresh.passiveLevels },
   });
+  const lunaBaseline = computePlayerStats({
+    ...fresh,
+    selectedCharacter: 'luna',
+    lunaUnlocked: true,
+    passiveLevels: { ...fresh.passiveLevels },
+  });
   const renBaseline = computePlayerStats({
     ...fresh,
     selectedCharacter: 'ren',
@@ -1671,7 +1700,7 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
     'Weakness Sight should grant +18% Crit Chance plus weapon crit delta'
   );
   assert.ok(
-    Math.abs(renBaseline.critMultiplier - (velBaseline.critMultiplier + 0.25)) < 1e-6,
+    Math.abs(renBaseline.critMultiplier - (lunaBaseline.critMultiplier + 0.25)) < 1e-6,
     'Weakness Sight should grant +0.25 Crit Multiplier'
   );
 
@@ -1722,7 +1751,8 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
     assert.equal(getLunaPoseKey(rf), 'run');
   }
 
-  // Demon Passive Skill Tree ("Pohon Skill Pasif Demon") belongs exclusively to Velvera
+  // Demon Passive Skill Tree ("Pohon Skill Pasif Demon") is completely removed for ALL heroes
+  assert.equal(PASSIVE_TREE.length, 0);
   const demonPassiveBoosted: SaveData = {
     ...richSave,
     selectedCharacter: 'velvera',
@@ -1735,8 +1765,8 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
       fatal_surge: 10,
     },
   };
-  const velWithPassives = computePlayerStats(demonPassiveBoosted);
-  const velWithoutPassives = computePlayerStats({
+  const velWithLegacyPassives = computePlayerStats(demonPassiveBoosted);
+  const velClean = computePlayerStats({
     ...demonPassiveBoosted,
     passiveLevels: {
       demon_vigor: 0,
@@ -1747,34 +1777,35 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
       fatal_surge: 0,
     },
   });
-  assert.ok(velWithPassives.maxHp > velWithoutPassives.maxHp);
-  assert.ok(velWithPassives.attack > velWithoutPassives.attack);
-  assert.ok(velWithPassives.killHeal > 0);
-  assert.equal(velWithoutPassives.killHeal, 0);
+  assert.deepEqual(
+    velWithLegacyPassives,
+    velClean,
+    'Legacy Demon passiveLevels must not grant any bonus even for Velvera'
+  );
 
-  for (const nonVelvera of ['luna', 'lyra', 'witch', 'lyria', 'ren'] as const) {
+  for (const hero of ['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as const) {
     assert.throws(() =>
-      upgradePassiveNode({ ...richSave, selectedCharacter: nonVelvera }, 'demon_vigor')
+      upgradePassiveNode({ ...richSave, selectedCharacter: hero }, 'demon_vigor')
     );
 
-    const draftForOther = rollPostStageSkillDraft(
-      { ...richSave, selectedCharacter: nonVelvera },
+    const draftForHero = rollPostStageSkillDraft(
+      { ...richSave, selectedCharacter: hero },
       [],
       () => 0.5
     );
     assert.equal(
-      draftForOther.some((opt) => opt.kind === 'passive'),
+      draftForHero.some((opt) => opt.kind === 'passive'),
       false,
-      `${nonVelvera} must not receive Demon passive cards in post-stage draft`
+      `${hero} must not receive Demon passive cards in post-stage draft`
     );
 
     const withLeveledDemonPassives = computePlayerStats({
       ...demonPassiveBoosted,
-      selectedCharacter: nonVelvera,
+      selectedCharacter: hero,
     });
     const withoutDemonPassives = computePlayerStats({
       ...demonPassiveBoosted,
-      selectedCharacter: nonVelvera,
+      selectedCharacter: hero,
       passiveLevels: {
         demon_vigor: 0,
         horn_resonance: 0,
@@ -1787,7 +1818,7 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
     assert.deepEqual(
       withLeveledDemonPassives,
       withoutDemonPassives,
-      `Demon passive tree bonuses must NOT apply to ${nonVelvera}`
+      `Demon passive tree bonuses must NOT apply to ${hero}`
     );
   }
 });
@@ -1846,15 +1877,15 @@ test('combat display toggles default cleanly, persist, and sub-skill Lv.1..Lv.3 
     else delete g.window;
   }
 
-  // Rebalanced sub-skills: Lv.1 < Lv.2 < Lv.3 <= 100%, and Lv.3 varies realistically below 100%
+  // Rebalanced sub-skills: strict 50% hard cap (Lv.1 < Lv.2 < Lv.3 <= 50%)
   const lv3Pcts = new Set<number>();
   const stats = computePlayerStats(fresh);
   for (const subId of ALL_SUB_SKILL_IDS) {
     const p1 = getSubSkillDisplayPct(subId, 1);
     const p2 = getSubSkillDisplayPct(subId, 2);
     const p3 = getSubSkillDisplayPct(subId, 3);
-    assert.ok(p1 >= 35 && p1 < p2 && p2 < p3, `${subId} percentages must scale strictly upward (${p1}, ${p2}, ${p3})`);
-    assert.ok(p3 <= 100 && p3 < 100, `${subId} Lv.3 (${p3}%) must not be forced to 100%`);
+    assert.ok(p1 >= 15 && p1 < p2 && p2 < p3, `${subId} percentages must scale strictly upward (${p1}, ${p2}, ${p3})`);
+    assert.ok(p3 <= 50, `${subId} Lv.3 (${p3}%) must obey 50% hard cap`);
     lv3Pcts.add(p3);
 
     // Verify calculateSkillDamage scales linearly with Lv.1 -> Lv.3 ratio (no double-scaling)
@@ -1869,6 +1900,268 @@ test('combat display toggles default cleanly, persist, and sub-skill Lv.1..Lv.3 
   }
   assert.ok(lv3Pcts.size >= 5, 'Lv.3 sub-skill percentages should vary naturally by weight across sub-skills');
 });
+
+test('custom mobile button layout persists permanently across reloads and Main Baru until explicit reset', () => {
+  const store = new Map<string, string>();
+  const mockStorage = {
+    get length() {
+      return store.size;
+    },
+    clear: () => store.clear(),
+    getItem: (k: string) => store.get(k) ?? null,
+    key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      store.set(k, v);
+    },
+  } as Storage;
+  const g = globalThis as { localStorage?: Storage; window?: { localStorage?: Storage } };
+  const prevStorage = g.localStorage;
+  const prevWindow = g.window;
+  g.localStorage = mockStorage;
+  g.window = prevWindow ? { ...prevWindow, localStorage: mockStorage } : { localStorage: mockStorage };
+
+  try {
+    const baseSave = createInitialSaveData();
+    const customControls = normalizeMobileControls({
+      ...baseSave.mobileControls,
+      opacity: 68,
+      buttons: {
+        ...baseSave.mobileControls.buttons,
+        jump: { offsetX: -360, offsetY: -280, scale: 1.45, opacity: 65 },
+        interact: { offsetX: 310, offsetY: -120, scale: 1.3, opacity: 75 },
+      },
+    });
+
+    persistMobileControls(customControls);
+    assert.ok(store.has(MOBILE_CONTROLS_STORAGE_KEY));
+
+    const loadedInitial = loadSaveData();
+    assert.equal(loadedInitial.mobileControls.buttons.jump.offsetX, -360);
+    assert.equal(loadedInitial.mobileControls.buttons.jump.offsetY, -280);
+    assert.equal(loadedInitial.mobileControls.buttons.jump.scale, 1.45);
+    assert.equal(loadedInitial.mobileControls.buttons.jump.opacity, 65);
+    assert.equal(loadedInitial.mobileControls.buttons.interact.offsetX, 310);
+
+    // Clicking "Main Baru" (resetSaveData) resets game progress while keeping custom button layout
+    const afterNewGame = resetSaveData();
+    assert.equal(afterNewGame.gems, baseSave.gems);
+    assert.equal(afterNewGame.mobileControls.buttons.jump.offsetX, -360);
+    assert.equal(afterNewGame.mobileControls.buttons.jump.offsetY, -280);
+    assert.equal(afterNewGame.mobileControls.buttons.interact.offsetX, 310);
+
+    const reloadedAfterNewGame = loadSaveData();
+    assert.equal(reloadedAfterNewGame.mobileControls.buttons.jump.offsetX, -360);
+    assert.equal(reloadedAfterNewGame.mobileControls.buttons.jump.scale, 1.45);
+
+    // Explicit Reset restores defaults cleanly
+    const afterReset = resetMobileControlsStorage();
+    assert.equal(afterReset.buttons.jump.offsetX, 0);
+    assert.equal(afterReset.buttons.jump.offsetY, 0);
+    assert.equal(afterReset.buttons.jump.scale, 1);
+    assert.equal(loadSaveData().mobileControls.buttons.jump.offsetX, 0);
+  } finally {
+    if (prevStorage) g.localStorage = prevStorage;
+    else delete g.localStorage;
+    if (prevWindow) g.window = prevWindow;
+    else delete g.window;
+  }
+});
+
+test('all non-Ren heroes have strictly 2 isolated permanent innate passives matching canonical order and Lyra vs Lyria remain distinct', () => {
+  assert.deepEqual([...PASSIVE_CHARACTER_ORDER], ['velvera', 'luna', 'witch', 'lyria', 'lyra']);
+  const seenPassiveIds = new Set<string>();
+
+  for (const heroId of PASSIVE_CHARACTER_ORDER) {
+    const passivesId = getLocalizedHeroInnatePassives(heroId, 'id');
+    const passivesEn = getLocalizedHeroInnatePassives(heroId, 'en');
+    assert.equal(passivesId.length, 2, `${heroId} must have strictly 2 innate passives`);
+    assert.equal(HERO_INNATE_PASSIVES[heroId].length, 2);
+
+    passivesId.forEach((p, idx) => {
+      const pEn = passivesEn[idx];
+      assert.equal(p.owner, heroId);
+      assert.ok(p.name.trim().length > 0);
+      assert.ok(p.description.trim().length > 0);
+      assert.ok(p.badgeText.startsWith('PASIF • '));
+      assert.ok(pEn.badgeText.startsWith('PASSIVE • '));
+      assert.equal(seenPassiveIds.has(p.id), false, `Duplicate passive id ${p.id}`);
+      seenPassiveIds.add(p.id);
+    });
+  }
+
+  assert.equal(getHeroInnatePassives('ren').length, 0);
+  assert.equal(REN_PASSIVE_SKILLS.length, 3);
+
+  assert.deepEqual(
+    getHeroInnatePassives('velvera').map((p) => p.nameId),
+    ['Vengeful Spirit', 'Bloodthirst']
+  );
+  assert.deepEqual(
+    getHeroInnatePassives('luna').map((p) => p.nameId),
+    ['Soul Collector', "Reaper's Grace"]
+  );
+  assert.deepEqual(
+    getHeroInnatePassives('witch').map((p) => p.nameId),
+    ['Arcane Affinity', 'Elemental Mastery']
+  );
+  assert.deepEqual(
+    getHeroInnatePassives('lyria').map((p) => p.nameId),
+    ['Ancient Wisdom', 'Runic Shielding']
+  );
+  assert.deepEqual(
+    getHeroInnatePassives('lyra').map((p) => p.nameId),
+    ['Iron Body', 'Flurry']
+  );
+});
+
+test('isNewerBuildAvailable detects server version updates without false positives', () => {
+  assert.equal(isNewerBuildAvailable('2026112901', '2026112901'), false);
+  assert.equal(isNewerBuildAvailable('2026112901', ' 2026112901 '), false);
+  assert.equal(isNewerBuildAvailable('2026112901', ''), false);
+  assert.equal(isNewerBuildAvailable('2026112901', null), false);
+  assert.equal(isNewerBuildAvailable('2026112901', undefined), false);
+  assert.equal(isNewerBuildAvailable('', '2026112902'), false);
+  assert.equal(isNewerBuildAvailable('2026112901', '2026112902'), true);
+});
+
+test('16 monsters exist in Bestiary and dungeon rooms always sample strictly 6 distinct random types', () => {
+  assert.equal(ALL_MONSTER_TYPES.length, 16);
+  assert.equal(BESTIARY_ENTRIES.length, 16);
+
+  const entryIds = new Set(BESTIARY_ENTRIES.map((e) => e.id));
+  for (const mType of ALL_MONSTER_TYPES) {
+    assert.equal(entryIds.has(mType), true, `${mType} missing from BESTIARY_ENTRIES`);
+    assert.ok(computeMonsterSilverDrop(mType, 1) > 0);
+  }
+
+  for (let stage = 1; stage <= 10; stage++) {
+    let seed = stage * 97;
+    const seededRng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+    const roomMonsters = generateRoomMonsters(stage, 1, seededRng);
+    const distinctTypes = new Set(roomMonsters);
+    assert.equal(distinctTypes.size, 6, `Stage ${stage}-1 must sample exactly 6 distinct monster types`);
+  }
+});
+
+test('strict 50% hard cap applies to run items, combos, and accumulated player stat percentages', () => {
+  const maxItems = ALL_RUN_ITEM_IDS.slice(0, 5).map((id, idx) => ({
+    uid: `max_${idx}`,
+    id,
+    level: MAX_RUN_ITEM_LEVEL,
+  }));
+  const itemBonuses = computeRunItemBonuses(maxItems);
+  assert.ok(itemBonuses.critBonus <= 0.5 + 1e-9);
+  assert.ok(itemBonuses.moveSpeedBonus <= 0.5 + 1e-9);
+  assert.ok(itemBonuses.skillDmgBonus <= 0.5 + 1e-9);
+  assert.ok(itemBonuses.lifestealBonus <= 0.5 + 1e-9);
+
+  const comboBonuses = computeItemSubSkillComboBonuses(
+    ALL_RUN_ITEM_IDS.map((id, idx) => ({ uid: `all_${idx}`, id, level: 3 })),
+    ALL_SUB_SKILL_IDS.map((id) => ({ id, level: 3 }))
+  );
+  assert.ok(comboBonuses.atkPct <= 0.5 + 1e-9);
+  assert.ok(comboBonuses.critPct <= 0.5 + 1e-9);
+  assert.ok(comboBonuses.moveSpeedPct <= 0.5 + 1e-9);
+  assert.ok(comboBonuses.skillDmgPct <= 0.5 + 1e-9);
+  assert.ok(comboBonuses.lifestealPct <= 0.5 + 1e-9);
+
+  const stackedSave: SaveData = {
+    ...createInitialSaveData(),
+    selectedCharacter: 'velvera',
+    velveraAwakening: 6,
+    characterLevel: 50,
+    characterLevels: {
+      velvera: 50,
+      luna: 50,
+      lyra: 50,
+      witch: 50,
+      lyria: 50,
+      ren: 50,
+    },
+  };
+  const stackedStats = computePlayerStats(
+    stackedSave,
+    maxItems,
+    { atkPct: 0.9, speedPct: 0.9, critPct: 0.9, maxHpFlat: 0 },
+    ALL_SUB_SKILL_IDS.slice(0, 4).map((id) => ({ id, level: 3 }))
+  );
+  assert.ok(stackedStats.critChance <= 0.5 + 1e-9);
+  assert.ok(stackedStats.attackSpeedMult <= 1.5 + 1e-9);
+  assert.ok(stackedStats.moveSpeedMult <= 1.5 + 1e-9);
+  assert.ok(stackedStats.cooldownReduction <= 0.5 + 1e-9);
+  assert.ok(stackedStats.skillDamageMult <= 1.5 + 1e-9);
+  assert.ok(stackedStats.lifestealPct <= 0.5 + 1e-9);
+  assert.ok(stackedStats.damageReductionPct <= 0.5 + 1e-9);
+});
+
+test('permanent character passives (PASIF KARAKTER) apply real gameplay stat bonuses', () => {
+  const base = createInitialSaveData();
+
+  // Seraphina: Arcane Affinity (+2% Max MP/s) & Elemental Mastery (+30% Skill DMG)
+  const witchStats = computePlayerStats({ ...base, selectedCharacter: 'witch' });
+  assert.ok(witchStats.mpRegenPerSec >= witchStats.maxMp * 0.02);
+  assert.ok(witchStats.skillDamageMult >= 1.3 - 1e-9);
+
+  // Lyria: Ancient Wisdom (+1000 Max MP)
+  const lyriaStats = computePlayerStats({ ...base, selectedCharacter: 'lyria' });
+  assert.ok(lyriaStats.maxMp >= 1000);
+
+  // Lyra: Iron Body (+20% Max HP, +10% DEF reduction) & Flurry (+25% Attack Speed)
+  const lyraStats = computePlayerStats({ ...base, selectedCharacter: 'lyra' });
+  assert.ok(lyraStats.damageReductionPct >= 0.1 - 1e-9);
+  assert.ok(lyraStats.attackSpeedMult >= 1.25 - 1e-9);
+
+  // Velvera: Vengeful Spirit (+15% Base ATK, +25% Crit DMG)
+  const velStats = computePlayerStats({ ...base, selectedCharacter: 'velvera' });
+  assert.ok(velStats.critMultiplier >= 1.85 - 1e-9);
+});
+
+test('10-track BGM playlist covers uploaded MP3s, calm Sanctuary/Enchant tracks, and loops/shuffles cleanly', () => {
+  assert.equal(BGM_PLAYLIST.length, 10);
+  assert.equal(BGM_PLAYLIST[0].title, 'Glimmer of Hope');
+  assert.equal(BGM_PLAYLIST[4].title, "The Enchanter's Study");
+
+  const mp3Entries = BGM_PLAYLIST.filter((t) => t.source === 'mp3');
+  assert.deepEqual(
+    mp3Entries.map((t) => ({ title: t.title, mp3Url: t.mp3Url })),
+    [
+      {
+        title: 'In Limine Tenebrarum',
+        mp3Url: './assets/aistudio/In_limine_tenebrarum_b2916203.mp3',
+      },
+      {
+        title: 'Labyrinthum Noctis',
+        mp3Url: './assets/aistudio/Labyrinthum_Noctis_dab5b21a.mp3',
+      },
+      {
+        title: 'Janua Mortis',
+        mp3Url: './assets/aistudio/Janua_Mortis_59b1db44.mp3',
+      },
+      {
+        title: 'Sanguis Antiquus',
+        mp3Url: './assets/aistudio/Sanguis_Antiquus_77e4538d.mp3',
+      },
+    ]
+  );
+
+  assert.equal(mapContextBgmToPlaylistId('lobby'), 'track_01');
+  assert.equal(mapContextBgmToPlaylistId('enchant'), 'track_05');
+  assert.equal(getNextBgmTrackId('track_10', false), 'track_01');
+  assert.equal(getPrevBgmTrackId('track_01'), 'track_10');
+
+  for (let i = 0; i < 10; i++) {
+    const picked = getNextBgmTrackId('track_02', true, () => (i + 0.5) / 10);
+    assert.notEqual(picked, 'track_02', 'Shuffle should pick a different track');
+  }
+});
+
+
 
 
 

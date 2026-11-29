@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
-import { Coins, Gem } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Coins, Gem, Shield } from 'lucide-react';
+import { gameAudio } from '../engine/audio';
 import { getUiStrings } from '../game/i18n';
 import { CHARACTER_ROSTER, getLocalizedActiveSkill } from '../game/progression';
 import { formatKeyCodeLabel, getCharacterLevel, normalizeMobileControls } from '../game/storage';
@@ -11,6 +12,7 @@ import type {
   MobileControlButtonId,
   SaveData,
 } from '../game/types';
+import { PixelMusicNoteIcon, PixelPlayPauseIcon } from './BgmLibraryModal';
 import { CleanPortrait } from './CleanPortrait';
 import {
   compactSkillRoleLabel,
@@ -36,9 +38,11 @@ interface LobbyHudProps {
   dailyClaimable: boolean;
   showTouchControls: boolean;
   onOpenSettings: () => void;
+  onOpenBgmLibrary: () => void;
   onOpenSanctum: (tab: SanctumTab, scope?: SanctumScope) => void;
   onOpenInventory: () => void;
   onOpenCatalog: () => void;
+  onOpenPassives: () => void;
   onTouchMove: (dir: -1 | 0 | 1) => void;
   onTouchDown: (active: boolean) => void;
   onTouchJumpStart: () => void;
@@ -106,9 +110,11 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
   dailyClaimable,
   showTouchControls,
   onOpenSettings,
+  onOpenBgmLibrary,
   onOpenSanctum,
   onOpenInventory,
   onOpenCatalog,
+  onOpenPassives,
   onTouchMove,
   onTouchDown,
   onTouchJumpStart,
@@ -120,6 +126,11 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
   const lang = save.language ?? 'id';
   const t = getUiStrings(lang);
   const mc = normalizeMobileControls(save.mobileControls);
+  const [bgmPlaying, setBgmPlaying] = useState(() => gameAudio.getBgmPlayerState().isPlaying);
+
+  useEffect(() => {
+    return gameAudio.subscribeBgmState((s) => setBgmPlaying(s.isPlaying));
+  }, []);
 
   const leftPointersRef = useRef<Set<number>>(new Set());
   const rightPointersRef = useRef<Set<number>>(new Set());
@@ -228,10 +239,10 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
           </button>
         </div>
 
-        {/* Top-Right Cluster: Compact 2x4 Dark Fantasy Icon Grid (Event + Sub-Skill & Item beside Karakter, Harian beside Gacha) */}
+        {/* Top-Right Cluster: Compact 2x5 Dark Fantasy Icon Grid (Includes Music Note & Play/Pause beside Settings) */}
         <div
           data-testid="lobby-top-right-grid"
-          className="pointer-events-auto grid grid-cols-4 gap-1.5 [@media(max-height:520px)]:gap-1 shrink-0"
+          className="pointer-events-auto grid grid-cols-5 gap-1.5 [@media(max-height:520px)]:gap-1 shrink-0"
         >
           {/* Row 1 Col 1: Event (crest sigil) */}
           <button
@@ -315,6 +326,25 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
             <LobbySettingsRuneIcon className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:520px)]:w-4 [@media(max-height:520px)]:h-4" />
           </button>
 
+          {/* Row 1 Col 5: Music Note (Open PUSTAKA BGM) */}
+          <button
+            type="button"
+            data-testid="lobby-bgm-library-btn"
+            onClick={onOpenBgmLibrary}
+            aria-label={t.bgmMusicNoteBtn}
+            title={t.bgmMusicNoteBtn}
+            className="relative w-9 h-9 sm:w-11 sm:h-11 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[6px] border-2 border-[#A855F7]/80 hover:border-[#FACC15] flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+            style={{
+              ...FORGED_ICON_BTN_BASE,
+              boxShadow:
+                'inset 0 1px 0 rgba(250,204,21,0.16), inset 0 -2px 0 rgba(0,0,0,0.72), 0 4px 12px rgba(0,0,0,0.55)',
+            }}
+          >
+            <span aria-hidden="true" className="absolute top-0.5 left-0.5 w-1 h-1 rounded-xs bg-[#FACC15]/80" />
+            <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-xs bg-[#C084FC]/80" />
+            <PixelMusicNoteIcon className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:520px)]:w-4 [@media(max-height:520px)]:h-4" />
+          </button>
+
           {/* Row 2 Col 1: Daily (directly beside Gacha) */}
           <button
             type="button"
@@ -376,6 +406,54 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
             <span aria-hidden="true" className="absolute top-0.5 left-0.5 w-1 h-1 rounded-xs bg-[#D4B475]" />
             <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-xs bg-[#D4B475]" />
             <LobbyBagSatchelIcon className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:520px)]:w-4 [@media(max-height:520px)]:h-4" />
+          </button>
+
+          {/* Row 2 Col 4: Character Passives Overview */}
+          <button
+            type="button"
+            data-testid="lobby-passives-btn"
+            onClick={onOpenPassives}
+            aria-label={lang === 'en' ? 'Character Passives' : 'Pasif Karakter'}
+            title={lang === 'en' ? 'Character Passives' : 'Pasif Karakter'}
+            className="relative w-9 h-9 sm:w-11 sm:h-11 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[6px] border-2 border-[#D4B475]/80 hover:border-[#FACC15] flex items-center justify-center text-[#E6C98F] transition-transform active:scale-95 cursor-pointer"
+            style={{
+              ...FORGED_ICON_BTN_BASE,
+              boxShadow:
+                'inset 0 1px 0 rgba(254,240,138,0.16), inset 0 -2px 0 rgba(0,0,0,0.72), 0 4px 12px rgba(0,0,0,0.55)',
+            }}
+          >
+            <span aria-hidden="true" className="absolute top-0.5 left-0.5 w-1 h-1 rounded-xs bg-[#E6C98F]" />
+            <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-xs bg-[#E6C98F]" />
+            <Shield className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:520px)]:w-4 [@media(max-height:520px)]:h-4" />
+          </button>
+
+          {/* Row 2 Col 5: Quick BGM Play / Pause Toggle */}
+          <button
+            type="button"
+            data-testid="lobby-bgm-toggle-btn"
+            onClick={() => {
+              gameAudio.playClick();
+              gameAudio.toggleBgmPlayPause();
+            }}
+            aria-label={t.bgmPlayPauseBtn}
+            title={t.bgmPlayPauseBtn}
+            className={`relative w-9 h-9 sm:w-11 sm:h-11 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[6px] border-2 flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
+              bgmPlaying
+                ? 'border-[#FACC15]/85 hover:border-[#FEF08A]'
+                : 'border-[#4ADE80]/80 hover:border-[#86EFAC]'
+            }`}
+            style={{
+              ...FORGED_ICON_BTN_BASE,
+              boxShadow:
+                'inset 0 1px 0 rgba(255,255,255,0.14), inset 0 -2px 0 rgba(0,0,0,0.72), 0 4px 12px rgba(0,0,0,0.55)',
+            }}
+          >
+            <span aria-hidden="true" className="absolute top-0.5 left-0.5 w-1 h-1 rounded-xs bg-[#D4B475]/80" />
+            <span aria-hidden="true" className="absolute bottom-0.5 right-0.5 w-1 h-1 rounded-xs bg-[#D4B475]/80" />
+            <PixelPlayPauseIcon
+              playing={bgmPlaying}
+              className="w-5 h-5 sm:w-6 sm:h-6 [@media(max-height:520px)]:w-4 [@media(max-height:520px)]:h-4"
+            />
           </button>
         </div>
       </div>

@@ -29,6 +29,8 @@ import type {
   MobileControlButtonId,
   MobileControlsSettings,
 } from '../game/types';
+import { gameAudio } from '../engine/audio';
+import { PixelMusicNoteIcon, PixelPlayPauseIcon } from './BgmLibraryModal';
 import { CleanPortrait } from './CleanPortrait';
 import {
   BagFantasyIcon,
@@ -60,6 +62,7 @@ interface DungeonHudProps {
   onToggleAutoCombat: () => void;
   onPause: () => void;
   onOpenSettings: () => void;
+  onOpenBgmLibrary: () => void;
   onOpenInventory: () => void;
   onTouchMove: (dir: -1 | 0 | 1) => void;
   onTouchDown: (active: boolean) => void;
@@ -110,6 +113,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
   onToggleAutoCombat,
   onPause,
   onOpenSettings,
+  onOpenBgmLibrary,
   onOpenInventory,
   onTouchMove,
   onTouchDown,
@@ -121,6 +125,11 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
 }) => {
   const t = getUiStrings(language);
   const normalizedMc = normalizeMobileControls(mobileControls);
+  const [bgmPlaying, setBgmPlaying] = useState(() => gameAudio.getBgmPlayerState().isPlaying);
+
+  useEffect(() => {
+    return gameAudio.subscribeBgmState((s) => setBgmPlaying(s.isPlaying));
+  }, []);
 
   const leftPointersRef = useRef<Set<number>>(new Set());
   const rightPointersRef = useRef<Set<number>>(new Set());
@@ -391,6 +400,42 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
         className="p-1.5 sm:p-2 [@media(max-height:520px)]:p-1 bg-[#141622] border-2 border-[#3C4157] hover:border-[#A855F7] rounded-[5px] text-[#E8EEF5] cursor-pointer shrink-0"
       >
         <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3 text-[#CBD5E1]" />
+      </button>
+
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid="hud-bgm-library-btn"
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onOpenBgmLibrary();
+        }}
+        aria-label={t.bgmMusicNoteBtn}
+        title={t.bgmMusicNoteBtn}
+        className="p-1.5 sm:p-2 [@media(max-height:520px)]:p-1 bg-[#141622] border-2 border-[#A855F7]/75 hover:border-[#FACC15] rounded-[5px] cursor-pointer shrink-0"
+      >
+        <PixelMusicNoteIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3" />
+      </button>
+
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid="hud-bgm-toggle-btn"
+        onClick={(e) => {
+          e.currentTarget.blur();
+          gameAudio.playClick();
+          gameAudio.toggleBgmPlayPause();
+        }}
+        aria-label={t.bgmPlayPauseBtn}
+        title={t.bgmPlayPauseBtn}
+        className={`p-1.5 sm:p-2 [@media(max-height:520px)]:p-1 bg-[#141622] border-2 rounded-[5px] cursor-pointer shrink-0 ${
+          bgmPlaying ? 'border-[#FACC15]/80 hover:border-[#FEF08A]' : 'border-[#4ADE80]/80 hover:border-[#86EFAC]'
+        }`}
+      >
+        <PixelPlayPauseIcon
+          playing={bgmPlaying}
+          className="w-3.5 h-3.5 sm:w-4 sm:h-4 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3"
+        />
       </button>
 
       <button

@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, Check, Move, RotateCcw, X } from 'lucide-react';
 import { getUiStrings } from '../game/i18n';
 import {
   ALL_MOBILE_BUTTON_IDS,
-  DEFAULT_MOBILE_CONTROLS,
   normalizeMobileControls,
+  resetMobileControlsStorage,
 } from '../game/storage';
 import type {
   LanguageCode,
@@ -84,15 +84,21 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
   const [draft, setDraft] = useState<MobileControlsSettings>(() =>
     normalizeMobileControls(initialSettings)
   );
+  const draftRef = useRef<MobileControlsSettings>(draft);
+  draftRef.current = draft;
+  const wasOpenRef = useRef(false);
   const [selectedBtn, setSelectedBtn] = useState<MobileControlButtonId>('jump');
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   useEffect(() => {
-    if (open) {
-      setDraft(normalizeMobileControls(initialSettings));
+    if (open && !wasOpenRef.current) {
+      const normalized = normalizeMobileControls(initialSettings);
+      draftRef.current = normalized;
+      setDraft(normalized);
       setSelectedBtn('jump');
       setDragState(null);
     }
+    wasOpenRef.current = open;
   }, [open, initialSettings]);
 
   useEffect(() => {
@@ -102,7 +108,7 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
       const dy = e.clientY - dragState.startClientY;
       setDraft((prev) => {
         const current = prev.buttons[dragState.buttonId];
-        return {
+        const next: MobileControlsSettings = {
           ...prev,
           buttons: {
             ...prev.buttons,
@@ -113,11 +119,14 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
             },
           },
         };
+        draftRef.current = next;
+        return next;
       });
     };
 
     const onPointerUp = () => {
       setDragState(null);
+      onSave(normalizeMobileControls(draftRef.current));
     };
 
     window.addEventListener('pointermove', onPointerMove);
@@ -128,14 +137,15 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
     };
-  }, [dragState]);
+  }, [dragState, onSave]);
 
   if (!open) return null;
 
   const selectedCfg: MobileButtonConfig = draft.buttons[selectedBtn];
 
   const updateSelectedButton = (patch: Partial<MobileButtonConfig>) => {
-    setDraft((prev) => ({
+    const prev = draftRef.current;
+    const next: MobileControlsSettings = {
       ...prev,
       buttons: {
         ...prev.buttons,
@@ -144,22 +154,28 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
           ...patch,
         },
       },
-    }));
+    };
+    const normalized = normalizeMobileControls(next);
+    draftRef.current = normalized;
+    setDraft(normalized);
+    onSave(normalized);
   };
 
   const applyOpacityToAll = () => {
+    const prev = draftRef.current;
     const targetOpacity = selectedCfg.opacity;
-    setDraft((prev) => {
-      const nextButtons = { ...prev.buttons };
-      for (const id of ALL_MOBILE_BUTTON_IDS) {
-        nextButtons[id] = { ...nextButtons[id], opacity: targetOpacity };
-      }
-      return {
-        ...prev,
-        opacity: targetOpacity,
-        buttons: nextButtons,
-      };
+    const nextButtons = { ...prev.buttons };
+    for (const id of ALL_MOBILE_BUTTON_IDS) {
+      nextButtons[id] = { ...nextButtons[id], opacity: targetOpacity };
+    }
+    const normalized = normalizeMobileControls({
+      ...prev,
+      opacity: targetOpacity,
+      buttons: nextButtons,
     });
+    draftRef.current = normalized;
+    setDraft(normalized);
+    onSave(normalized);
   };
 
   const startDrag =
@@ -238,7 +254,12 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
               <button
                 type="button"
                 data-testid="mobile-editor-reset"
-                onClick={() => setDraft(normalizeMobileControls(DEFAULT_MOBILE_CONTROLS))}
+                onClick={() => {
+                  const defaults = resetMobileControlsStorage();
+                  draftRef.current = defaults;
+                  setDraft(defaults);
+                  onSave(defaults);
+                }}
                 className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold rounded bg-[#181A28] hover:bg-[#23263A] text-[#FACC15] border border-[#383C52] cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -248,18 +269,21 @@ export const MobileLayoutEditor: React.FC<MobileLayoutEditorProps> = ({
               <button
                 type="button"
                 data-testid="mobile-editor-cancel"
-                onClick={onClose}
+                onClick={() => {
+                  onSave(normalizeMobileControls(draftRef.current));
+                  onClose();
+                }}
                 className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#CBD5E1] border border-[#383C52] cursor-pointer"
               >
                 <X className="w-3 h-3" />
-                <span>{t.settingsCancelBtn}</span>
+                <span>{t.closeBtn}</span>
               </button>
 
               <button
                 type="button"
                 data-testid="mobile-editor-save"
                 onClick={() => {
-                  onSave(normalizeMobileControls(draft));
+                  onSave(normalizeMobileControls(draftRef.current));
                   onClose();
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] text-[#09090E] cursor-pointer"

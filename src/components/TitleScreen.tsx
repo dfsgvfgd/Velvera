@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { LogOut, Play, RotateCcw, Settings } from 'lucide-react';
 import { getUiStrings } from '../game/i18n';
 import type { LanguageCode } from '../game/types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TitleScreenProps {
   hasSave: boolean;
@@ -235,6 +236,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             'linear-gradient(180deg, rgba(7,7,11,0.72) 0%, rgba(7,7,11,0.16) 35%, rgba(7,7,11,0.35) 70%, rgba(7,7,11,0.92) 100%)',
         }}
       />
+
+      {/* Top-Left Subtle PWA Install Button (hidden when already installed) */}
+      <div className="absolute top-3.5 left-4 z-10">
+        <PWAInstallButton language={language} variant="compact" />
+      </div>
 
       {/* Top-Right Subtle BETA Version Tag */}
       <div

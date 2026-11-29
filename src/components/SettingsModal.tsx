@@ -16,9 +16,9 @@ import { getUiStrings } from '../game/i18n';
 import {
   ALL_MOBILE_BUTTON_IDS,
   DEFAULT_KEYBINDINGS,
-  DEFAULT_MOBILE_CONTROLS,
   formatKeyCodeLabel,
   normalizeMobileControls,
+  resetMobileControlsStorage,
 } from '../game/storage';
 import type {
   AudioSettings,
@@ -28,6 +28,8 @@ import type {
   MobileControlsSettings,
 } from '../game/types';
 import { MobileLayoutEditor } from './MobileLayoutEditor';
+import { PWAInstallButton } from './PWAInstallButton';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface SettingsModalProps {
   open: boolean;
@@ -84,6 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [capturingAction, setCapturingAction] = useState<KeyActionId | null>(null);
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const t = getUiStrings(language);
+  const { isInstallable, isInstalled, isIOS } = usePWAInstall();
 
   useEffect(() => {
     if (!open || !capturingAction) return;
@@ -407,7 +410,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 data-testid="reset-mobile-layout"
-                onClick={() => onChangeMobileControls(normalizeMobileControls(DEFAULT_MOBILE_CONTROLS))}
+                onClick={() => onChangeMobileControls(resetMobileControlsStorage())}
                 className="shrink-0 flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#FACC15] border border-[#2F3347] cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -504,6 +507,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
           </div>
+
+          {!isInstalled && (isInstallable || isIOS) && (
+            <div className="pt-4 border-t border-[#252838] space-y-2.5">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#F8FAFC]">
+                  {language === 'en' ? 'App Installation (PWA)' : 'Instalasi Aplikasi (PWA)'}
+                </h3>
+                <p className="text-[10px] text-[#94A3B8] mt-0.5">
+                  {language === 'en'
+                    ? 'Install for fullscreen landscape play without a browser status bar.'
+                    : 'Instal ke perangkat untuk bermain layar penuh landscape tanpa status bar browser.'}
+                </p>
+              </div>
+              <PWAInstallButton language={language} variant="settings" />
+            </div>
+          )}
         </div>
 
         {/* Navigation & Save Actions */}

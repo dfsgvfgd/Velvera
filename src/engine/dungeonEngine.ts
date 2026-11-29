@@ -257,9 +257,16 @@ interface ProjectileEntity {
     | 'witch_bolt'
     | 'magic_wave'
     | 'kunai'
-    | 'meteor';
+    | 'meteor'
+    | 'bomb'
+    | 'bolt'
+    | 'spore'
+    | 'hex';
   element?: 'burn' | 'freeze' | 'poison';
   skillLevel?: number;
+  gravityScale?: number;
+  blastRadius?: number;
+  blastColor?: string;
 }
 
 interface ActiveBoomerang {
@@ -392,6 +399,10 @@ export class DungeonEngine {
   private auraOverdriveTimer = 0;
   private abyssalShieldTimer = 0;
   private darkCloakTimer = 0;
+  private lunaSoulStacks = 0;
+  private lunaFrenzyTimer = 0;
+  private runicShieldCooldown = 0;
+  private runicShieldHp = 0;
   private comboStep = 0;
   private comboResetTimer = 0;
   private slashTimer = 0;
@@ -830,6 +841,10 @@ export class DungeonEngine {
     this.auraOverdriveTimer = 0;
     this.abyssalShieldTimer = 0;
     this.darkCloakTimer = 0;
+    this.lunaSoulStacks = 0;
+    this.lunaFrenzyTimer = 0;
+    this.runicShieldCooldown = 0;
+    this.runicShieldHp = this.save.selectedCharacter === 'lyria' ? Math.round(this.stats.maxHp * 0.15) : 0;
     this.comboChain = createInitialComboChainState();
     this.dummyHitTimer = 0;
     this.dummyLastHitAt = -999;
@@ -900,6 +915,10 @@ export class DungeonEngine {
     this.auraOverdriveTimer = 0;
     this.abyssalShieldTimer = 0;
     this.darkCloakTimer = 0;
+    this.lunaSoulStacks = 0;
+    this.lunaFrenzyTimer = 0;
+    this.runicShieldCooldown = this.save.selectedCharacter === 'lyria' ? 15.0 : 0;
+    this.runicShieldHp = this.save.selectedCharacter === 'lyria' ? Math.round(this.stats.maxHp * 0.15) : 0;
     this.playerHitFlash = 0;
     this.hurtBlinkTimer = 0;
     this.invulnTimer = 0;
@@ -1069,7 +1088,8 @@ export class DungeonEngine {
     const types = generateRoomMonsters(stage, subStage);
     for (let i = 0; i < types.length; i++) {
       const mType = types[i];
-      const placeOnUpper = i % 3 !== 1 && mType !== 'kelalawar' && upperPlatforms.length > 0;
+      const placeOnUpper =
+        i % 3 !== 1 && mType !== 'kelalawar' && mType !== 'mana_leech' && upperPlatforms.length > 0;
       let ex = 130 + ((worldW - 260) * (i + 0.25 + Math.random() * 0.5)) / types.length;
       let ey: number | undefined;
       let homePlat: StagePlatform | null = null;
@@ -1127,17 +1147,61 @@ export class DungeonEngine {
       hp = NORMAL_MONSTER_BASE_HP;
       baseAtk = 18;
       y = floorHere - h;
-    } else if (kind === 'kelalawar') {
+    } else if (kind === 'kelalawar' || kind === 'mana_leech') {
       w = 48;
       h = 36;
       hp = NORMAL_MONSTER_BASE_HP;
-      baseAtk = 17;
+      baseAtk = kind === 'mana_leech' ? 16 : 17;
       y = 220 + Math.random() * 340;
     } else if (kind === 'zombie_knight') {
       w = 56;
       h = 68;
       hp = NORMAL_MONSTER_BASE_HP;
       baseAtk = 26;
+      y = floorHere - h;
+    } else if (kind === 'crypt_stalker') {
+      w = 46;
+      h = 56;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = 19;
+      y = floorHere - h;
+    } else if (kind === 'rift_hound') {
+      w = 54;
+      h = 46;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = 20;
+      y = floorHere - h;
+    } else if (
+      kind === 'cinder_marksman' ||
+      kind === 'nightshade_archer' ||
+      kind === 'spore_spitter'
+    ) {
+      w = 44;
+      h = 56;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = kind === 'cinder_marksman' ? 19 : 18;
+      y = floorHere - h;
+    } else if (kind === 'hex_weaver' || kind === 'pyre_channeler') {
+      w = 46;
+      h = 58;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = 21;
+      y = floorHere - h;
+    } else if (
+      kind === 'abyssal_bomber' ||
+      kind === 'goblin_sapper' ||
+      kind === 'blight_grenadier'
+    ) {
+      w = kind === 'goblin_sapper' ? 44 : 50;
+      h = kind === 'goblin_sapper' ? 52 : 62;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = kind === 'goblin_sapper' ? 20 : 23;
+      y = floorHere - h;
+    } else if (kind === 'crimson_cultist') {
+      w = 48;
+      h = 62;
+      hp = NORMAL_MONSTER_BASE_HP;
+      baseAtk = 16;
       y = floorHere - h;
     } else if (kind === 'boss_bat') {
       w = 72;
@@ -1710,6 +1774,7 @@ export class DungeonEngine {
     this.auraOverdriveTimer = Math.max(0, this.auraOverdriveTimer - dt);
     this.abyssalShieldTimer = Math.max(0, this.abyssalShieldTimer - dt);
     this.darkCloakTimer = Math.max(0, this.darkCloakTimer - dt);
+    this.lunaFrenzyTimer = Math.max(0, this.lunaFrenzyTimer - dt);
     this.comboChain = tickComboChain(this.comboChain, dt, this.ambientTime);
     if (this.auraOverdriveTimer > 0 && Math.random() < 0.35) {
       const wVfx = getWeaponSkillVfxPalette(this.save);
@@ -1817,6 +1882,19 @@ export class DungeonEngine {
     this.auraOverdriveTimer = Math.max(0, this.auraOverdriveTimer - dt);
     this.abyssalShieldTimer = Math.max(0, this.abyssalShieldTimer - dt);
     this.darkCloakTimer = Math.max(0, this.darkCloakTimer - dt);
+    this.lunaFrenzyTimer = Math.max(0, this.lunaFrenzyTimer - dt);
+    if (this.save.selectedCharacter === 'lyria') {
+      this.runicShieldCooldown -= dt;
+      if (this.runicShieldCooldown <= 0) {
+        this.runicShieldCooldown = 15.0;
+        const shieldGrant = Math.max(10, Math.round(this.stats.maxHp * 0.15));
+        this.runicShieldHp = Math.max(this.runicShieldHp, shieldGrant);
+        const cx = this.px + this.pw * 0.5;
+        const cy = this.py + this.ph * 0.5;
+        this.pool.spawnBurst(cx, cy, 12, ['#A78BFA', '#38BDF8', '#E0F2FE'], 50, 150, 3, true);
+        this.pool.spawnText(cx, this.py - 18, `RUNIC SHIELD +${shieldGrant}`, '#A78BFA', 0.95, 'chain');
+      }
+    }
     if (this.portalReady && this.portalSpawnProgress < 1) {
       this.portalSpawnProgress = Math.min(1, this.portalSpawnProgress + dt / 1.4);
     }
@@ -2528,9 +2606,10 @@ export class DungeonEngine {
     const isLyria = this.save.selectedCharacter === 'lyria';
     const isRen = this.save.selectedCharacter === 'ren';
     const wVfx = getWeaponSkillVfxPalette(this.save);
-    const overdriveAtkMult = this.auraOverdriveTimer > 0 ? 1.12 : 1.0;
+    const overdriveAtkMult = this.auraOverdriveTimer > 0 ? 1.12 : this.lunaFrenzyTimer > 0 ? 1.15 : 1.0;
     const chainSpeedMult = 1 + this.comboChain.atkSpeedBonus;
-    const chainDmgMult = 1 + this.comboChain.damageBonus;
+    const lunaSoulMult = isLuna ? 1 + Math.min(0.3, this.lunaSoulStacks * 0.015) : 1;
+    const chainDmgMult = (1 + this.comboChain.damageBonus) * lunaSoulMult;
 
     if (this.dashBuffer > 0 && this.dashCooldown <= 0) {
       this.dashBuffer = 0;
@@ -2948,6 +3027,8 @@ export class DungeonEngine {
         }
       }
       if (hits > 0) {
+        // Luna Soul Collector passive: max Soul Essence stacks = 10 + 10 = 20
+        this.lunaSoulStacks = Math.min(20, this.lunaSoulStacks + hits);
         const heal = Math.max(8, Math.round(this.stats.maxHp * 0.04));
         this.hp = Math.min(this.stats.maxHp, this.hp + heal);
         this.skillVfx.spawn({
@@ -2967,7 +3048,7 @@ export class DungeonEngine {
           followPlayer: true,
           trackTargetToPlayer: false,
         });
-        this.pool.spawnText(cx, this.py - 16, `+${heal} HP`, '#4ADE80', 1.1, 'heal');
+        this.pool.spawnText(cx, this.py - 16, `+${heal} HP · SOUL ${this.lunaSoulStacks}/20`, '#4ADE80', 1.05, 'heal');
       }
     } else if (skillId === 'luna_umbral_rush') {
       // Shadow Dash-Slash: crisp directional launch flash + bolder origin afterimage before dashing
@@ -3883,17 +3964,18 @@ export class DungeonEngine {
         });
       }
     } else if (skillId === 'luna_abyssal_execution') {
-      // Dark Cloak: shroud Luna in a crimson dark cloak (5s -40% incoming damage) + heavy scythe AoE burst
+      // Dark Cloak & Reaper's Frenzy: Reaper's Grace passive adds +2s duration (5s -> 7s)
       this.comboStep = 3;
       this.trauma = Math.min(1, this.trauma + 0.52);
-      this.darkCloakTimer = 5.0;
+      this.darkCloakTimer = 7.0;
+      this.lunaFrenzyTimer = 7.0;
       this.lunaCastFx = { kind: 'eclipse', timer: 0.3, maxTimer: 0.3 };
       const strikeX = cx + this.facing * 68;
       const strikeY = cy - 6;
       this.pool.spawnText(
         cx,
         this.py - 28,
-        this.save.language === 'en' ? 'DARK CLOAK (-40% DMG)' : 'DARK CLOAK (-40% DMG)',
+        this.save.language === 'en' ? "REAPER'S FRENZY 7s (-40% DMG)" : "REAPER'S FRENZY 7s (-40% DMG)",
         '#FDA4AF',
         1.05,
         'crit'
@@ -5429,6 +5511,13 @@ export class DungeonEngine {
       this.hp = Math.min(this.stats.maxHp, this.hp + heal);
     }
 
+    // Velvera Innate Passive 2: Bloodthirst — attacks against Boss restore 1% Max HP
+    if (enemy.kind === 'boss' && this.save.selectedCharacter === 'velvera') {
+      const btHeal = Math.max(1, Math.round(this.stats.maxHp * 0.01));
+      this.hp = Math.min(this.stats.maxHp, this.hp + btHeal);
+      this.pool.spawnText(this.px + this.pw * 0.5, this.py - 22, `+${btHeal} HP`, '#EF4444', 0.85, 'heal');
+    }
+
     const prevCombo = this.comboHits;
     this.comboHits++;
     this.comboDecayTimer = COMBO_DECAY_WINDOW_SEC;
@@ -5547,6 +5636,9 @@ export class DungeonEngine {
     if (this.stats.killHeal > 0 && this.save.selectedCharacter !== 'ren') {
       this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.killHeal);
     }
+    if (this.save.selectedCharacter === 'luna') {
+      this.lunaSoulStacks = Math.min(20, this.lunaSoulStacks + 1);
+    }
     if (enemy.kind !== 'boss' && enemy.kind !== 'boss_bat') {
       this.callbacks.onMonsterKilled(enemy.kind);
     }
@@ -5588,16 +5680,32 @@ export class DungeonEngine {
   private damagePlayer(amount: number): void {
     if (this.invulnTimer > 0 || this.mode !== 'playing') return;
     const shieldUp = this.abyssalShieldTimer > 0 || this.darkCloakTimer > 0;
-    const finalDmg = applyAbyssalShieldMitigation(amount, shieldUp);
+    let finalDmg = applyAbyssalShieldMitigation(amount, shieldUp);
+    // Lyra Iron Body DEF +10% permanent damage reduction
+    if ((this.stats.damageReductionPct ?? 0) > 0) {
+      finalDmg = Math.max(1, Math.round(finalDmg * (1 - (this.stats.damageReductionPct ?? 0))));
+    }
+    // Lyria Runic Shielding buffer absorbs damage before HP
+    let absorbedByRunic = false;
+    if (this.runicShieldHp > 0 && this.save.selectedCharacter !== 'ren') {
+      absorbedByRunic = true;
+      if (this.runicShieldHp >= finalDmg) {
+        this.runicShieldHp -= finalDmg;
+        finalDmg = 0;
+      } else {
+        finalDmg -= this.runicShieldHp;
+        this.runicShieldHp = 0;
+      }
+    }
     this.hp = Math.max(0, this.hp - finalDmg);
-    this.trauma = Math.min(1, this.trauma + (shieldUp ? 0.24 : 0.42));
-    this.hitstopTimer = shieldUp ? 0.02 : 0.04;
+    this.trauma = Math.min(1, this.trauma + (shieldUp || absorbedByRunic ? 0.22 : 0.42));
+    this.hitstopTimer = shieldUp || absorbedByRunic ? 0.02 : 0.04;
     gameAudio.playPlayerHurt();
     this.pool.spawnBurst(
       this.px + this.pw * 0.5,
       this.py + this.ph * 0.5,
       12,
-      shieldUp ? ['#C084FC', '#F5D0FE'] : ['#EF4444', '#FCA5A5'],
+      absorbedByRunic ? ['#A78BFA', '#38BDF8'] : shieldUp ? ['#C084FC', '#F5D0FE'] : ['#EF4444', '#FCA5A5'],
       60,
       210,
       4
@@ -5605,8 +5713,12 @@ export class DungeonEngine {
     this.pool.spawnText(
       this.px + this.pw * 0.5,
       this.py - 10,
-      shieldUp ? `-${finalDmg} (SHIELD)` : `-${finalDmg}`,
-      shieldUp ? '#D8B4FE' : '#F87171',
+      absorbedByRunic && finalDmg === 0
+        ? 'RUNIC BLOCK!'
+        : shieldUp
+          ? `-${finalDmg} (SHIELD)`
+          : `-${finalDmg}`,
+      absorbedByRunic ? '#A78BFA' : shieldUp ? '#D8B4FE' : '#F87171',
       1.15,
       'hurt',
       '',
@@ -5635,6 +5747,9 @@ export class DungeonEngine {
         p.active = false;
         continue;
       }
+      if (p.gravityScale && p.gravityScale > 0) {
+        p.vy += GRAVITY * p.gravityScale * dt;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       if (p.x < -60 || p.x > this.currentLayout.worldW + 60 || p.y > this.currentLayout.worldH - 40) {
@@ -5642,11 +5757,46 @@ export class DungeonEngine {
         continue;
       }
 
+      if (!p.fromPlayer && p.kind === 'bomb') {
+        const floorHere = this.getTerrainYAt(p.x);
+        if (Math.random() < 0.5) {
+          this.pool.spawnParticle(p.x, p.y - 6, (Math.random() - 0.5) * 35, -35, 3, 0.2, p.color, 0, true);
+        }
+        if (p.y >= floorHere - 6) {
+          const blastR = p.blastRadius ?? 76;
+          this.pool.spawnBurst(p.x, floorHere - 10, 16, [p.color, p.coreColor, '#FACC15'], 75, 220, 4, true);
+          this.skillVfx.spawn({
+            kind: 'boss_shockwave',
+            x: p.x,
+            y: floorHere,
+            tx: p.x,
+            ty: floorHere,
+            facing: 1,
+            radius: blastR,
+            angle: 0,
+            maxLife: 0.36,
+            color: p.blastColor ?? p.color,
+            coreColor: p.coreColor,
+            accentColor: p.color,
+            orbitCount: 3,
+            followPlayer: false,
+            trackTargetToPlayer: false,
+          });
+          const pcx = this.px + this.pw * 0.5;
+          const pcy = this.py + this.ph * 0.5;
+          if (Math.hypot(pcx - p.x, pcy - (floorHere - 18)) <= blastR) {
+            this.damagePlayer(p.damage);
+          }
+          p.active = false;
+          continue;
+        }
+      }
+
       if ((p.kind === 'fireball' || p.kind === 'meteor') && Math.random() < 0.65) {
         this.pool.spawnParticle(p.x, p.y, -p.vx * 0.15, (Math.random() - 0.5) * 40, 4, 0.25, '#F97316', 0, true);
       } else if (p.kind === 'ice_arrow' && Math.random() < 0.5) {
         this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 28, 3, 0.22, '#BAE6FD', 0, true);
-      } else if ((p.kind === 'witch_bolt' || p.kind === 'magic_wave' || p.kind === 'kunai') && Math.random() < 0.5) {
+      } else if ((p.kind === 'witch_bolt' || p.kind === 'magic_wave' || p.kind === 'kunai' || p.kind === 'hex' || p.kind === 'spore') && Math.random() < 0.5) {
         this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 24, 3, 0.22, p.color, 0, true);
       }
 
@@ -5971,8 +6121,8 @@ export class DungeonEngine {
             activeTokens++;
             e.vx = 0;
           }
-        } else if (e.kind === 'kelalawar' || e.kind === 'boss_bat') {
-          // Hover and keep ranged line-of-sight to fire laser!
+        } else if (e.kind === 'kelalawar' || e.kind === 'boss_bat' || e.kind === 'mana_leech') {
+          // Hover and keep line-of-sight to fire laser (kelalawar) or MP siphon tether (mana_leech)!
           e.hoverPhase += effDt * (e.kind === 'boss_bat' ? 4.0 : 3.2);
           const preferredY = Math.max(150, Math.min(620, pcy - 110)) + Math.sin(e.hoverPhase) * 38;
           const targetVx =
@@ -5980,9 +6130,9 @@ export class DungeonEngine {
             freezeFactor;
           e.vx += (targetVx - e.vx) * Math.min(1, dt * 5);
           e.vy += ((preferredY - e.y) * 2.5 - e.vy) * Math.min(1, dt * 6);
-          if (totalDist < 480 && e.attackCooldown <= 0 && activeTokens < 3) {
+          if (totalDist < (e.kind === 'mana_leech' ? 420 : 480) && e.attackCooldown <= 0 && activeTokens < 3) {
             e.state = 'windup';
-            e.stateTimer = 0.68;
+            e.stateTimer = e.kind === 'mana_leech' ? 0.56 : 0.68;
             e.aimX = pcx;
             e.aimY = pcy;
             e.laserHitApplied = false;
@@ -5993,6 +6143,71 @@ export class DungeonEngine {
             activeTokens++;
             e.vx = 0;
             e.vy = 0;
+          }
+        } else if (e.kind === 'crypt_stalker' || e.kind === 'rift_hound') {
+          const speed = (e.kind === 'crypt_stalker' ? 215 : 205) + this.stage * 8;
+          e.vx += (e.facing * speed * freezeFactor - e.vx) * Math.min(1, dt * 8);
+          if (dist < (e.kind === 'rift_hound' ? 185 : 155) && Math.abs(pcy - ecy) < 105 && e.attackCooldown <= 0 && activeTokens < 3) {
+            e.state = 'windup';
+            e.stateTimer = e.kind === 'crypt_stalker' ? 0.32 : 0.38;
+            e.hasToken = true;
+            activeTokens++;
+            e.vx = 0;
+          }
+        } else if (
+          e.kind === 'cinder_marksman' ||
+          e.kind === 'nightshade_archer' ||
+          e.kind === 'spore_spitter' ||
+          e.kind === 'hex_weaver' ||
+          e.kind === 'pyre_channeler'
+        ) {
+          const minR = e.kind === 'spore_spitter' ? 165 : 205;
+          const maxR = e.kind === 'pyre_channeler' ? 460 : 410;
+          const desired = (dist < minR ? -e.facing * 130 : dist > maxR ? e.facing * 130 : 0) * freezeFactor;
+          e.vx += (desired - e.vx) * Math.min(1, dt * 6);
+          if (totalDist < 540 && e.attackCooldown <= 0 && activeTokens < 3) {
+            e.state = 'windup';
+            e.stateTimer = e.kind === 'pyre_channeler' ? 0.65 : 0.56;
+            e.aimX = pcx;
+            e.aimY = pcy;
+            if (e.kind === 'pyre_channeler') {
+              this.spawnBossDangerZone(pcx, this.getTerrainYAt(pcx) - 20, 72, 0.96, e.atk, '#F97316');
+            }
+            e.hasToken = true;
+            activeTokens++;
+            e.vx = 0;
+          }
+        } else if (
+          e.kind === 'abyssal_bomber' ||
+          e.kind === 'goblin_sapper' ||
+          e.kind === 'blight_grenadier'
+        ) {
+          const speed = e.kind === 'goblin_sapper' ? 145 : 112;
+          const desired = (dist < 175 ? -e.facing * speed : dist > 380 ? e.facing * speed : 0) * freezeFactor;
+          e.vx += (desired - e.vx) * Math.min(1, dt * 6);
+          if (totalDist < 480 && e.attackCooldown <= 0 && activeTokens < 3) {
+            e.state = 'windup';
+            e.stateTimer = 0.58;
+            e.aimX = pcx;
+            e.aimY = this.getTerrainYAt(pcx) - 18;
+            const zoneCol =
+              e.kind === 'blight_grenadier' ? '#22C55E' : e.kind === 'abyssal_bomber' ? '#A855F7' : '#F97316';
+            this.spawnBossDangerZone(e.aimX, e.aimY, 68, 0.95, Math.round(e.atk * 0.9), zoneCol);
+            e.hasToken = true;
+            activeTokens++;
+            e.vx = 0;
+          }
+        } else if (e.kind === 'crimson_cultist') {
+          const desired = (dist < 220 ? -e.facing * 120 : dist > 440 ? e.facing * 110 : 0) * freezeFactor;
+          e.vx += (desired - e.vx) * Math.min(1, dt * 5);
+          if (e.attackCooldown <= 0 && activeTokens < 3) {
+            e.state = 'windup';
+            e.stateTimer = 0.62;
+            e.aimX = pcx;
+            e.aimY = pcy;
+            e.hasToken = true;
+            activeTokens++;
+            e.vx = 0;
           }
         } else if (e.kind === 'zombie_knight') {
           const speed = (102 + this.stage * 4) * freezeFactor;
@@ -6067,7 +6282,16 @@ export class DungeonEngine {
       } else if (e.state === 'windup') {
         e.stateTimer -= effDt;
         e.vx *= 0.85;
-        if ((e.kind === 'skeleton' || e.kind === 'kelalawar' || e.kind === 'boss_bat') && e.stateTimer > 0.28) {
+        if (
+          (e.kind === 'skeleton' ||
+            e.kind === 'kelalawar' ||
+            e.kind === 'boss_bat' ||
+            e.kind === 'mana_leech' ||
+            e.kind === 'cinder_marksman' ||
+            e.kind === 'nightshade_archer' ||
+            e.kind === 'hex_weaver') &&
+          e.stateTimer > 0.25
+        ) {
           e.aimX = pcx;
           e.aimY = pcy;
         }
@@ -6077,6 +6301,32 @@ export class DungeonEngine {
             e.vx = e.facing * 410;
             e.vy = -260;
             e.stateTimer = 0.28;
+          } else if (e.kind === 'crypt_stalker') {
+            e.vx = e.facing * 475;
+            e.vy = -170;
+            e.stateTimer = 0.26;
+            this.skillVfx.spawn({
+              kind: 'cross_slash',
+              x: ecx + e.facing * 26,
+              y: ecy,
+              tx: ecx + e.facing * 60,
+              ty: ecy,
+              facing: e.facing,
+              radius: 54,
+              angle: 0.4 * e.facing,
+              maxLife: 0.22,
+              color: '#A855F7',
+              coreColor: '#F5D0FE',
+              accentColor: '#EF4444',
+              orbitCount: 2,
+              followPlayer: false,
+              trackTargetToPlayer: false,
+            });
+          } else if (e.kind === 'rift_hound') {
+            e.vx = e.facing * 460;
+            e.vy = -310;
+            e.stateTimer = 0.32;
+            this.pool.spawnBurst(ecx, ecy, 8, ['#38BDF8', '#C084FC'], 45, 140, 3, true);
           } else if (e.kind === 'skeleton') {
             const ang = Math.atan2(e.aimY - (ecy - 8), e.aimX - (ecx + e.facing * 18));
             this.spawnProjectile({
@@ -6095,8 +6345,172 @@ export class DungeonEngine {
               kind: 'bone',
             });
             e.stateTimer = 0.16;
+          } else if (e.kind === 'cinder_marksman' || e.kind === 'nightshade_archer') {
+            const ang = Math.atan2(e.aimY - (ecy - 6), e.aimX - (ecx + e.facing * 18));
+            const isCinder = e.kind === 'cinder_marksman';
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: ecx + e.facing * 18,
+              y: ecy - 6,
+              vx: Math.cos(ang) * 510,
+              vy: Math.sin(ang) * 510,
+              radius: 9,
+              damage: e.atk,
+              isCrit: false,
+              pierce: 1,
+              life: 1.9,
+              color: isCinder ? '#F97316' : '#4ADE80',
+              coreColor: isCinder ? '#FEF08A' : '#ECFCCB',
+              kind: 'bolt',
+            });
+            e.stateTimer = 0.18;
+          } else if (e.kind === 'spore_spitter') {
+            const flightT = 0.72;
+            const sx = ecx + e.facing * 14;
+            const sy = ecy - 6;
+            const vx = Math.max(-420, Math.min(420, (e.aimX - sx) / flightT));
+            const vy = (e.aimY - sy) / flightT - 0.5 * GRAVITY * 0.32 * flightT;
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: sx,
+              y: sy,
+              vx,
+              vy,
+              radius: 10,
+              damage: e.atk,
+              isCrit: false,
+              pierce: 1,
+              life: 1.6,
+              color: '#4ADE80',
+              coreColor: '#D9F99D',
+              kind: 'spore',
+              gravityScale: 0.32,
+            });
+            e.stateTimer = 0.22;
+          } else if (e.kind === 'hex_weaver') {
+            const ang = Math.atan2(e.aimY - (ecy - 10), e.aimX - (ecx + e.facing * 16));
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: ecx + e.facing * 16,
+              y: ecy - 10,
+              vx: Math.cos(ang) * 355,
+              vy: Math.sin(ang) * 355,
+              radius: 12,
+              damage: e.atk,
+              isCrit: false,
+              pierce: 1,
+              life: 2.3,
+              color: '#A855F7',
+              coreColor: '#F5D0FE',
+              kind: 'hex',
+            });
+            e.stateTimer = 0.24;
+          } else if (e.kind === 'pyre_channeler') {
+            this.pool.spawnBurst(ecx + e.facing * 18, ecy - 14, 12, ['#F97316', '#FEF08A', '#EF4444'], 50, 170, 4, true);
+            e.stateTimer = 0.26;
+          } else if (
+            e.kind === 'abyssal_bomber' ||
+            e.kind === 'goblin_sapper' ||
+            e.kind === 'blight_grenadier'
+          ) {
+            const sx = ecx + e.facing * 14;
+            const sy = ecy - 12;
+            const flightT = 0.68;
+            const vx = Math.max(-460, Math.min(460, (e.aimX - sx) / flightT));
+            const vy = (e.aimY - sy) / flightT - 0.5 * GRAVITY * 0.65 * flightT;
+            const isBlight = e.kind === 'blight_grenadier';
+            const isAbyss = e.kind === 'abyssal_bomber';
+            this.spawnProjectile({
+              fromPlayer: false,
+              x: sx,
+              y: sy,
+              vx,
+              vy,
+              radius: 11,
+              damage: e.atk,
+              isCrit: false,
+              pierce: 1,
+              life: 1.5,
+              color: isBlight ? '#22C55E' : isAbyss ? '#A855F7' : '#F97316',
+              coreColor: isBlight ? '#BBF7D0' : isAbyss ? '#F5D0FE' : '#FEF08A',
+              kind: 'bomb',
+              gravityScale: 0.65,
+              blastRadius: isAbyss ? 80 : 68,
+              blastColor: isBlight ? '#4ADE80' : isAbyss ? '#C084FC' : '#FB923C',
+            });
+            e.stateTimer = 0.24;
+          } else if (e.kind === 'crimson_cultist') {
+            // Support Healing Wave: heals up to 3 injured nearby allies for 12% Max HP
+            let healedCount = 0;
+            this.skillVfx.spawn({
+              kind: 'sustain_pulse',
+              x: ecx,
+              y: ecy,
+              tx: ecx,
+              ty: ecy,
+              facing: e.facing,
+              radius: 135,
+              angle: 0,
+              maxLife: 0.45,
+              color: '#DC2626',
+              coreColor: '#FFE4E6',
+              accentColor: '#FACC15',
+              orbitCount: 4,
+              followPlayer: false,
+              trackTargetToPlayer: false,
+            });
+            for (const ally of this.enemies) {
+              if (ally.state === 'ko' || ally === e || ally.hp >= ally.maxHp) continue;
+              const ax = ally.x + ally.w * 0.5;
+              const ay = ally.y + ally.h * 0.5;
+              if (Math.hypot(ax - ecx, ay - ecy) <= 440) {
+                const healAmt = Math.max(15, Math.round(ally.maxHp * 0.12));
+                ally.hp = Math.min(ally.maxHp, ally.hp + healAmt);
+                this.pool.spawnBurst(ax, ay, 8, ['#F43F5E', '#FACC15'], 40, 120, 3, true);
+                this.pool.spawnText(ax, ally.y - 20, `+${healAmt}`, '#4ADE80', 0.9, 'heal');
+                healedCount++;
+                if (healedCount >= 3) break;
+              }
+            }
+            if (healedCount === 0) {
+              const ang = Math.atan2(pcy - ecy, pcx - ecx);
+              this.spawnProjectile({
+                fromPlayer: false,
+                x: ecx + e.facing * 14,
+                y: ecy - 8,
+                vx: Math.cos(ang) * 340,
+                vy: Math.sin(ang) * 340,
+                radius: 9,
+                damage: e.atk,
+                isCrit: false,
+                pierce: 1,
+                life: 2.0,
+                color: '#EF4444',
+                coreColor: '#FFE4E6',
+                kind: 'hex',
+              });
+            }
+            e.stateTimer = 0.28;
+          } else if (e.kind === 'mana_leech') {
+            e.laserEndX = pcx;
+            e.laserEndY = pcy;
+            e.laserHitApplied = false;
+            e.vx = 0;
+            e.vy = 0;
+            e.stateTimer = 0.36;
+            if (totalDist <= 440) {
+              if (this.save.selectedCharacter === 'ren') {
+                this.pool.spawnText(pcx, this.py - 18, 'IMMUNE ∞ MP', '#38BDF8', 0.92, 'chain');
+              } else {
+                const drain = Math.min(this.mp, 12);
+                this.mp = Math.max(0, this.mp - drain);
+                if (drain > 0) {
+                  this.pool.spawnText(pcx, this.py - 18, `-${Math.round(drain)} MP`, '#38BDF8', 0.92, 'hurt');
+                }
+                this.damagePlayer(Math.max(4, Math.round(e.atk * 0.45)));
+              }
+            }
           } else if (e.kind === 'kelalawar' || e.kind === 'boss_bat') {
-            // Kelalawar fires an Abyssal Laser Beam toward locked aim coordinates!
             const ang = Math.atan2(e.aimY - ecy, e.aimX - ecx);
             const beamLen = e.kind === 'boss_bat' ? 760 : 620;
             e.laserEndX = ecx + Math.cos(ang) * beamLen;
@@ -6238,8 +6652,14 @@ export class DungeonEngine {
             e.laserHitApplied = true;
             this.damagePlayer(e.atk);
           }
+        } else if (e.kind === 'mana_leech') {
+          e.laserEndX = pcx;
+          e.laserEndY = pcy;
         } else if (
-          (e.kind === 'goblin' || (e.kind === 'boss' && e.bossPattern === 0)) &&
+          (e.kind === 'goblin' ||
+            e.kind === 'crypt_stalker' ||
+            e.kind === 'rift_hound' ||
+            (e.kind === 'boss' && e.bossPattern === 0)) &&
           aabbOverlap(e, playerBox)
         ) {
           this.damagePlayer(e.atk);
@@ -6259,7 +6679,7 @@ export class DungeonEngine {
         }
       }
 
-      if (e.kind !== 'kelalawar' && e.kind !== 'boss_bat') {
+      if (e.kind !== 'kelalawar' && e.kind !== 'boss_bat' && e.kind !== 'mana_leech') {
         e.vy += GRAVITY * dt;
       }
       const prevBottom = e.y + e.h;
@@ -6280,7 +6700,7 @@ export class DungeonEngine {
         }
       }
 
-      if (e.kind !== 'kelalawar' && e.kind !== 'boss_bat') {
+      if (e.kind !== 'kelalawar' && e.kind !== 'boss_bat' && e.kind !== 'mana_leech') {
         let onPlat = false;
         if (e.vy >= 0 && e.kind !== 'boss') {
           for (const plat of this.currentLayout.platforms) {
@@ -6751,9 +7171,13 @@ export class DungeonEngine {
             ? 104
             : e.kind === 'zombie_knight'
               ? 78
-              : e.kind === 'kelalawar'
+              : e.kind === 'kelalawar' || e.kind === 'mana_leech'
                 ? 72
-                : 62;
+                : e.kind === 'rift_hound'
+                  ? 76
+                  : e.kind === 'abyssal_bomber' || e.kind === 'blight_grenadier' || e.kind === 'crimson_cultist'
+                    ? 72
+                    : 64;
       const drawH =
         e.kind === 'boss'
           ? 184
@@ -6761,9 +7185,13 @@ export class DungeonEngine {
             ? 84
             : e.kind === 'zombie_knight'
               ? 90
-              : e.kind === 'kelalawar'
+              : e.kind === 'kelalawar' || e.kind === 'mana_leech'
                 ? 54
-                : 72;
+                : e.kind === 'rift_hound'
+                  ? 60
+                  : e.kind === 'abyssal_bomber' || e.kind === 'blight_grenadier' || e.kind === 'crimson_cultist'
+                    ? 80
+                    : 74;
       ctx.drawImage(spr, -drawW * 0.5, -drawH, drawW, drawH);
       ctx.restore();
 
@@ -6775,17 +7203,30 @@ export class DungeonEngine {
         }
       }
 
-      // Windup telegraphs (Skeleton bow aim line & Kelalawar laser sight)
+      // Windup telegraphs (Bow/Crossbow aim line, Kelalawar laser sight, Mana Leech tether lock & Support halo)
       if (e.state === 'windup') {
-        if (e.kind === 'skeleton') {
+        if (
+          e.kind === 'skeleton' ||
+          e.kind === 'cinder_marksman' ||
+          e.kind === 'nightshade_archer' ||
+          e.kind === 'hex_weaver'
+        ) {
           const startX = centerX + e.facing * 18;
           const startY = Math.round(e.y + e.h * 0.5 - 8);
           const ang = Math.atan2(e.aimY - startY, e.aimX - startX);
           const endX = Math.round(startX + Math.cos(ang) * 540);
           const endY = Math.round(startY + Math.sin(ang) * 540);
+          const aimCol =
+            e.kind === 'cinder_marksman'
+              ? '#F97316'
+              : e.kind === 'nightshade_archer'
+                ? '#4ADE80'
+                : e.kind === 'hex_weaver'
+                  ? '#C084FC'
+                  : '#EF4444';
 
           ctx.save();
-          ctx.strokeStyle = '#EF4444';
+          ctx.strokeStyle = aimCol;
           ctx.lineWidth = 2.5;
           ctx.setLineDash([10, 6]);
           ctx.beginPath();
@@ -6795,18 +7236,19 @@ export class DungeonEngine {
           ctx.setLineDash([]);
           ctx.beginPath();
           ctx.arc(Math.round(e.aimX), Math.round(e.aimY), 8, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+          ctx.fillStyle = `${aimCol}55`;
           ctx.fill();
           ctx.stroke();
           ctx.restore();
-        } else if (e.kind === 'kelalawar' || e.kind === 'boss_bat') {
+        } else if (e.kind === 'kelalawar' || e.kind === 'boss_bat' || e.kind === 'mana_leech') {
+          const isLeech = e.kind === 'mana_leech';
           const ang = Math.atan2(e.aimY - centerY, e.aimX - centerX);
-          const len = e.kind === 'boss_bat' ? 760 : 620;
+          const len = e.kind === 'boss_bat' ? 760 : isLeech ? 440 : 620;
           const endX = Math.round(centerX + Math.cos(ang) * len);
           const endY = Math.round(centerY + Math.sin(ang) * len);
 
           ctx.save();
-          ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+          ctx.strokeStyle = isLeech ? 'rgba(56, 189, 248, 0.85)' : 'rgba(244, 63, 94, 0.85)';
           ctx.lineWidth = 2;
           ctx.setLineDash([8, 6]);
           ctx.beginPath();
@@ -6815,17 +7257,28 @@ export class DungeonEngine {
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Charging crimson orb at bat eye
           const pulse = 6 + Math.sin(this.ambientTime * 28) * 3;
           ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.75)';
+          ctx.fillStyle = isLeech ? 'rgba(56, 189, 248, 0.72)' : 'rgba(244, 63, 94, 0.75)';
           ctx.beginPath();
           ctx.arc(centerX, centerY, pulse + 4, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#FFE4E6';
+          ctx.fillStyle = isLeech ? '#E0F2FE' : '#FFE4E6';
           ctx.beginPath();
           ctx.arc(centerX, centerY, Math.max(3, pulse - 2), 0, Math.PI * 2);
           ctx.fill();
+          ctx.restore();
+        } else if (e.kind === 'crimson_cultist') {
+          ctx.save();
+          ctx.strokeStyle = '#FACC15';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(centerX, centerY - 6, 36 + Math.sin(this.ambientTime * 16) * 4, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#FFE4E6';
+          ctx.font = '700 15px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('+', centerX, e.y - 12);
           ctx.restore();
         } else {
           ctx.save();
@@ -6849,26 +7302,27 @@ export class DungeonEngine {
         }
       }
 
-      // Active Kelalawar Laser Beam during attack state
-      if (e.state === 'attack' && (e.kind === 'kelalawar' || e.kind === 'boss_bat')) {
+      // Active Kelalawar Laser Beam / Mana Leech MP Siphon Tether during attack state
+      if (e.state === 'attack' && (e.kind === 'kelalawar' || e.kind === 'boss_bat' || e.kind === 'mana_leech')) {
+        const isLeech = e.kind === 'mana_leech';
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.42)';
+        ctx.strokeStyle = isLeech ? 'rgba(56, 189, 248, 0.42)' : 'rgba(239, 68, 68, 0.42)';
         ctx.lineWidth = e.kind === 'boss_bat' ? 20 : 14;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(Math.round(e.laserEndX), Math.round(e.laserEndY));
         ctx.stroke();
 
-        ctx.strokeStyle = '#F43F5E';
-        ctx.lineWidth = e.kind === 'boss_bat' ? 10 : 7;
+        ctx.strokeStyle = isLeech ? '#38BDF8' : '#F43F5E';
+        ctx.lineWidth = e.kind === 'boss_bat' ? 10 : 6.5;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
         ctx.lineTo(Math.round(e.laserEndX), Math.round(e.laserEndY));
         ctx.stroke();
 
-        ctx.strokeStyle = '#FFF1F2';
+        ctx.strokeStyle = isLeech ? '#E0F2FE' : '#FFF1F2';
         ctx.lineWidth = e.kind === 'boss_bat' ? 4 : 2.5;
         ctx.beginPath();
         ctx.moveTo(centerX, centerY);
@@ -7475,20 +7929,22 @@ export class DungeonEngine {
     } else {
       ctx.drawImage(pSpr, -68, -110, 136, 113);
     }
-    if (this.abyssalShieldTimer > 0) {
-      // Shaped multi-layered rune shield halo (Velvera Abyssal Shield, Seraphina Arcane Shield, Lyria Divine Shield, Lyra Iron Will)
+    if (this.abyssalShieldTimer > 0 || this.runicShieldHp > 0) {
+      // Shaped multi-layered rune shield halo (Velvera Abyssal Shield, Seraphina Arcane Shield, Lyria Divine/Runic Shielding, Lyra Iron Will)
       const wVfx = getWeaponSkillVfxPalette(this.save);
+      const shieldPrimary = this.abyssalShieldTimer > 0 ? wVfx.primary : '#A78BFA';
+      const shieldCore = this.abyssalShieldTimer > 0 ? wVfx.core : '#38BDF8';
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const pulse = 0.84 + Math.sin(this.ambientTime * 11) * 0.16;
-      ctx.strokeStyle = wVfx.primary;
+      ctx.strokeStyle = shieldPrimary;
       ctx.globalAlpha = 0.62 * pulse;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.ellipse(0, -52, 42 * pulse, 54 * pulse, 0, 0, Math.PI * 2);
       ctx.stroke();
 
-      ctx.strokeStyle = wVfx.core;
+      ctx.strokeStyle = shieldCore;
       ctx.globalAlpha = 0.42 * pulse;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -7761,6 +8217,43 @@ export class DungeonEngine {
         ctx.beginPath();
         ctx.arc(0, 0, p.radius * 0.65, this.ambientTime * 6, this.ambientTime * 6 + Math.PI * 1.4);
         ctx.stroke();
+      } else if (p.kind === 'bomb') {
+        // Spinning iron/abyssal/blight grenade bomb with glowing fuse spark
+        ctx.rotate(this.ambientTime * 8);
+        ctx.fillStyle = '#0F172A';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius + 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius - 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = p.coreColor;
+        ctx.fillRect(-3, -p.radius - 4, 6, 5);
+      } else if (p.kind === 'bolt') {
+        const ang = Math.atan2(p.vy, p.vx);
+        ctx.rotate(ang);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(-9, -5);
+        ctx.lineTo(-5, 0);
+        ctx.lineTo(-9, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = p.coreColor;
+        ctx.fillRect(-6, -1.5, 16, 3);
+      } else if (p.kind === 'spore' || p.kind === 'hex') {
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius + 6);
+        grad.addColorStop(0, p.coreColor);
+        grad.addColorStop(0.55, p.color);
+        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius + 6, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         ctx.fillStyle = p.color;
         ctx.fillRect(-p.radius, -p.radius, p.radius * 2, p.radius * 2);

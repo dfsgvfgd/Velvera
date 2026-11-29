@@ -6,7 +6,23 @@ export type LobbyRoomId = 'main' | 'enchant';
 
 export type CharacterId = 'luna' | 'velvera' | 'lyra' | 'witch' | 'lyria' | 'ren';
 
-export type MonsterType = 'goblin' | 'skeleton' | 'kelalawar' | 'zombie_knight';
+export type MonsterType =
+  | 'goblin'
+  | 'skeleton'
+  | 'kelalawar'
+  | 'zombie_knight'
+  | 'crypt_stalker'
+  | 'rift_hound'
+  | 'cinder_marksman'
+  | 'nightshade_archer'
+  | 'spore_spitter'
+  | 'hex_weaver'
+  | 'pyre_channeler'
+  | 'abyssal_bomber'
+  | 'goblin_sapper'
+  | 'blight_grenadier'
+  | 'crimson_cultist'
+  | 'mana_leech';
 
 export type BladeStyleId =
   | 'abyss_fang'

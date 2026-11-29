@@ -9,6 +9,7 @@ import type {
 } from './types';
 
 export const SAVE_STORAGE_KEY = 'velvera_abyssal_slasher_save_v1';
+export const MOBILE_CONTROLS_STORAGE_KEY = 'velvera_mobile_controls_v1';
 
 export const DEFAULT_KEYBINDINGS: Keybindings = {
   left: 'KeyA',
@@ -89,10 +90,10 @@ export function normalizeMobileControls(
     buttons[id] = {
       offsetX: resetInteractOffsets
         ? 0
-        : Math.max(-320, Math.min(320, Math.round(entry?.offsetX ?? 0))),
+        : Math.max(-440, Math.min(440, Math.round(entry?.offsetX ?? 0))),
       offsetY: resetInteractOffsets
         ? 0
-        : Math.max(-320, Math.min(320, Math.round(entry?.offsetY ?? 0))),
+        : Math.max(-360, Math.min(240, Math.round(entry?.offsetY ?? 0))),
       scale: Math.max(0.5, Math.min(2.0, Number((entry?.scale ?? 1).toFixed(2)))),
       opacity: Math.max(30, Math.min(100, Math.round(entry?.opacity ?? globalOpacity))),
     };
@@ -289,6 +290,18 @@ export function createInitialSaveData(): SaveData {
       skeleton: 0,
       kelalawar: 0,
       zombie_knight: 0,
+      crypt_stalker: 0,
+      rift_hound: 0,
+      cinder_marksman: 0,
+      nightshade_archer: 0,
+      spore_spitter: 0,
+      hex_weaver: 0,
+      pyre_channeler: 0,
+      abyssal_bomber: 0,
+      goblin_sapper: 0,
+      blight_grenadier: 0,
+      crimson_cultist: 0,
+      mana_leech: 0,
     },
     claimedBestiaryIds: [],
     highestStage: 1,
@@ -318,20 +331,71 @@ export function hasExistingSaveData(): boolean {
   }
 }
 
+export function loadSavedMobileControls(): MobileControlsSettings | null {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(MOBILE_CONTROLS_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MobileControlsSettings>;
+    return normalizeMobileControls(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function persistMobileControls(controls: MobileControlsSettings): MobileControlsSettings {
+  const normalized = normalizeMobileControls(controls);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(MOBILE_CONTROLS_STORAGE_KEY, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return normalized;
+}
+
+export function resetMobileControlsStorage(): MobileControlsSettings {
+  const defaults = normalizeMobileControls(DEFAULT_MOBILE_CONTROLS);
+  persistMobileControls(defaults);
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      const rawSave = window.localStorage.getItem(SAVE_STORAGE_KEY);
+      if (rawSave) {
+        const parsed = JSON.parse(rawSave) as Partial<SaveData>;
+        parsed.mobileControls = defaults;
+        window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(parsed));
+      }
+    } catch {
+      // Ignore storage parse/quota errors
+    }
+  }
+  return defaults;
+}
+
 export function resetSaveData(): SaveData {
+  const preservedMobileControls = loadSavedMobileControls();
   const fresh = createInitialSaveData();
+  if (preservedMobileControls) {
+    fresh.mobileControls = preservedMobileControls;
+  }
   persistSaveData(fresh);
   return fresh;
 }
 
 export function loadSaveData(): SaveData {
   const fallback = createInitialSaveData();
+  const savedControls = loadSavedMobileControls();
   if (typeof window === 'undefined' || !window.localStorage) {
     return fallback;
   }
   try {
     const raw = window.localStorage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) {
+      return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;
+    }
     const parsed = JSON.parse(raw) as Partial<SaveData>;
 
     const unlocks = {
@@ -408,7 +472,7 @@ export function loadSaveData(): SaveData {
       dailyQuests,
       bestiaryKills: { ...fallback.bestiaryKills, ...(parsed.bestiaryKills ?? {}) },
       audioSettings: { ...fallback.audioSettings, ...(parsed.audioSettings ?? {}) },
-      mobileControls: normalizeMobileControls(parsed.mobileControls),
+      mobileControls: normalizeMobileControls(parsed.mobileControls ?? savedControls),
       keybindings: { ...DEFAULT_KEYBINDINGS, ...(parsed.keybindings ?? {}) },
       claimedBestiaryIds: Array.isArray(parsed.claimedBestiaryIds)
         ? parsed.claimedBestiaryIds
@@ -459,7 +523,7 @@ export function loadSaveData(): SaveData {
         : [],
     };
   } catch {
-    return fallback;
+    return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;
   }
 }
 
@@ -471,6 +535,7 @@ export function persistSaveData(save: SaveData): void {
     delete cleanSave.equippedSubSkills;
     delete cleanSave.subSkillLevels;
     window.localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(cleanSave));
+    persistMobileControls(save.mobileControls);
   } catch {
     // Ignore storage quota errors
   }
