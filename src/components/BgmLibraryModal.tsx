@@ -132,8 +132,13 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
 
   const t = getUiStrings(language);
   const currentEntry = getBgmPlaylistEntry(snap.currentTrackId);
-  const duration = Math.max(1, snap.durationSec || currentEntry.durationSec);
-  const pct = Math.max(0, Math.min(100, (snap.currentTimeSec / duration) * 100));
+  const isCurrentMp3 = currentEntry.source === 'mp3' && Boolean(currentEntry.mp3Url);
+  const duration = isCurrentMp3 ? Math.max(1, snap.durationSec || currentEntry.durationSec) : 0;
+  const pct =
+    isCurrentMp3 && duration > 0
+      ? Math.max(0, Math.min(100, (snap.currentTimeSec / duration) * 100))
+      : 0;
+  const mp3Count = BGM_PLAYLIST.filter((tr) => tr.source === 'mp3' && Boolean(tr.mp3Url)).length;
 
   return (
     <div
@@ -183,12 +188,12 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
                 </span>
                 <span
                   className={`px-1.5 py-[1px] rounded-[2px] font-bold ${
-                    currentEntry.source === 'mp3'
+                    isCurrentMp3
                       ? 'bg-[#2B1740] border border-[#A855F7]/70 text-[#E9D5FF]'
-                      : 'bg-[#13192A] border border-[#38BDF8]/60 text-[#BAE6FD]'
+                      : 'bg-[#171923] border border-[#3B4058] text-[#94A3B8]'
                   }`}
                 >
-                  {currentEntry.source === 'mp3' ? 'MP3 OST' : 'ORCHESTRAL'}
+                  {isCurrentMp3 ? 'MP3 OST' : t.bgmEmptySlotBadge}
                 </span>
               </div>
               <div className="font-display text-base sm:text-lg [@media(max-height:520px)]:text-sm font-bold text-[#F8FAFC] truncate mt-0.5">
@@ -202,12 +207,18 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
             <div className="text-right shrink-0 font-mono-num">
               <span
                 className={`inline-block px-2 py-0.5 rounded-[3px] text-[10px] font-bold border ${
-                  snap.isPlaying
-                    ? 'bg-[#12261C] border-[#4ADE80]/60 text-[#86EFAC]'
-                    : 'bg-[#22191C] border-[#FACC15]/50 text-[#FDE047]'
+                  !isCurrentMp3
+                    ? 'bg-[#161824] border-[#3B4058] text-[#94A3B8]'
+                    : snap.isPlaying
+                      ? 'bg-[#12261C] border-[#4ADE80]/60 text-[#86EFAC]'
+                      : 'bg-[#22191C] border-[#FACC15]/50 text-[#FDE047]'
                 }`}
               >
-                {snap.isPlaying ? t.bgmPlayingStatus : t.bgmPausedStatus}
+                {!isCurrentMp3
+                  ? t.bgmSilentStatus
+                  : snap.isPlaying
+                    ? t.bgmPlayingStatus
+                    : t.bgmPausedStatus}
               </span>
             </div>
           </div>
@@ -218,12 +229,14 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
               type="button"
               data-testid="bgm-progress-bar"
               aria-label="Seek BGM"
+              disabled={!isCurrentMp3}
               onClick={(e) => {
+                if (!isCurrentMp3 || duration <= 0) return;
                 const rect = e.currentTarget.getBoundingClientRect();
                 const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
                 gameAudio.seekPlaylistTrack(ratio * duration);
               }}
-              className="w-full h-2.5 bg-[#07080D] border border-[#343850] rounded-[2px] overflow-hidden cursor-pointer block"
+              className="w-full h-2.5 bg-[#07080D] border border-[#343850] rounded-[2px] overflow-hidden cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 block"
             >
               <div
                 className="h-full transition-[width] duration-150"
@@ -234,8 +247,8 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
               />
             </button>
             <div className="flex items-center justify-between text-[10px] font-mono-num text-[#94A3B8]">
-              <span>{formatClockSec(snap.currentTimeSec)}</span>
-              <span>{formatClockSec(duration)}</span>
+              <span>{isCurrentMp3 ? formatClockSec(snap.currentTimeSec) : '--:--'}</span>
+              <span>{isCurrentMp3 ? formatClockSec(duration) : '--:--'}</span>
             </div>
           </div>
 
@@ -307,32 +320,40 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
           </div>
         </div>
 
-        {/* 10-Track Playlist */}
+        {/* 10-Slot Playlist (4 Real MP3 OST + 6 Silent Unassigned Slots) */}
         <div className="flex-1 overflow-y-auto abyss-scroll p-3 sm:p-4 space-y-1.5 bg-[#0A0B12]">
           <div className="flex items-center justify-between px-1 pb-1 text-[11px] font-mono-num text-[#94A3B8]">
             <span className="font-bold uppercase tracking-wider text-[#CBD5E1]">
               {t.bgmTrackListTitle}
             </span>
-            <span>{BGM_PLAYLIST.length} Tracks</span>
+            <span>
+              {mp3Count}/{BGM_PLAYLIST.length} MP3
+            </span>
           </div>
 
           {BGM_PLAYLIST.map((track) => {
+            const hasMp3 = track.source === 'mp3' && Boolean(track.mp3Url);
             const isActive = snap.currentTrackId === track.id;
-            const isRowPlaying = isActive && snap.isPlaying;
+            const isRowPlaying = isActive && snap.isPlaying && hasMp3;
             return (
               <div
                 key={track.id}
                 data-testid={`bgm-track-row-${track.id}`}
                 data-active={isActive ? 'true' : 'false'}
+                data-source={track.source}
                 className={`flex items-center justify-between gap-2.5 px-3 py-2 [@media(max-height:520px)]:py-1.5 rounded-[5px] border transition-colors ${
-                  isActive
-                    ? 'border-[#FACC15]/85 bg-gradient-to-r from-[#241638] via-[#171828] to-[#12131E]'
-                    : 'border-[#252838] bg-[#11131D] hover:border-[#4B506B]'
+                  !hasMp3
+                    ? 'border-[#1E202E] bg-[#0D0E16]/80 opacity-65'
+                    : isActive
+                      ? 'border-[#FACC15]/85 bg-gradient-to-r from-[#241638] via-[#171828] to-[#12131E]'
+                      : 'border-[#252838] bg-[#11131D] hover:border-[#4B506B]'
                 }`}
               >
                 <button
                   type="button"
+                  disabled={!hasMp3}
                   onClick={() => {
+                    if (!hasMp3) return;
                     gameAudio.playClick();
                     if (isActive) {
                       gameAudio.toggleBgmPlayPause();
@@ -340,13 +361,15 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
                       gameAudio.playPlaylistTrack(track.id, true);
                     }
                   }}
-                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                  className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer disabled:cursor-not-allowed"
                 >
                   <span
                     className={`w-7 h-7 rounded-[3px] border font-mono-num text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                      isActive
-                        ? 'border-[#FACC15] bg-[#30204A] text-[#FEF08A]'
-                        : 'border-[#33384D] bg-[#0B0C14] text-[#94A3B8]'
+                      !hasMp3
+                        ? 'border-[#26293A] bg-[#090A10] text-[#64748B]'
+                        : isActive
+                          ? 'border-[#FACC15] bg-[#30204A] text-[#FEF08A]'
+                          : 'border-[#33384D] bg-[#0B0C14] text-[#94A3B8]'
                     }`}
                   >
                     {track.numberLabel}
@@ -356,14 +379,22 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
                     <div className="flex items-center gap-1.5">
                       <span
                         className={`text-xs sm:text-sm font-bold truncate ${
-                          isActive ? 'text-[#FEF08A]' : 'text-[#F8FAFC]'
+                          !hasMp3
+                            ? 'text-[#94A3B8]'
+                            : isActive
+                              ? 'text-[#FEF08A]'
+                              : 'text-[#F8FAFC]'
                         }`}
                       >
                         {track.title}
                       </span>
-                      {track.source === 'mp3' && (
+                      {hasMp3 ? (
                         <span className="px-1 py-[1px] rounded-[2px] bg-[#2D1745] border border-[#A855F7]/60 text-[9px] font-mono-num font-bold text-[#E9D5FF] shrink-0">
                           MP3
+                        </span>
+                      ) : (
+                        <span className="px-1 py-[1px] rounded-[2px] bg-[#161824] border border-[#33384D] text-[9px] font-mono-num font-bold text-[#64748B] shrink-0">
+                          {t.bgmEmptySlotBadge}
                         </span>
                       )}
                     </div>
@@ -375,15 +406,15 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
 
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="hidden sm:inline font-mono-num text-[10.5px] text-[#94A3B8]">
-                    {formatClockSec(
-                      isActive ? duration : track.durationSec
-                    )}
+                    {hasMp3 ? formatClockSec(isActive ? duration : track.durationSec) : '--:--'}
                   </span>
                   <button
                     type="button"
+                    disabled={!hasMp3}
                     data-testid={`bgm-row-toggle-${track.id}`}
                     aria-label={`${isRowPlaying ? t.bgmPauseBtn : t.bgmPlayBtn} ${track.title}`}
                     onClick={() => {
+                      if (!hasMp3) return;
                       gameAudio.playClick();
                       if (isActive) {
                         gameAudio.toggleBgmPlayPause();
@@ -391,7 +422,7 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
                         gameAudio.playPlaylistTrack(track.id, true);
                       }
                     }}
-                    className={`w-8 h-8 rounded-[4px] border flex items-center justify-center cursor-pointer ${
+                    className={`w-8 h-8 rounded-[4px] border flex items-center justify-center cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
                       isRowPlaying
                         ? 'border-[#FACC15] bg-[#2D1D46]'
                         : 'border-[#3B4058] bg-[#161824] hover:border-[#C084FC]'
@@ -408,9 +439,10 @@ export const BgmLibraryModal: React.FC<BgmLibraryModalProps> = ({
         {/* Footer Hint */}
         <div className="px-4 py-2 bg-[#0D0E16] border-t border-[#252838] text-[10.5px] text-[#94A3B8] flex items-center justify-between shrink-0">
           <span>{t.bgmLoopAllHint}</span>
-          <span className="font-mono-num text-[#C084FC]">01 → 10 ∞</span>
+          <span className="font-mono-num text-[#C084FC]">MP3 OST ∞</span>
         </div>
       </div>
     </div>
   );
 };
+

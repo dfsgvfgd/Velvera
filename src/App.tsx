@@ -48,6 +48,7 @@ import {
   upgradeCharacterLevel,
 } from './game/progression';
 import {
+  clearSavedDungeonRun,
   getCharacterLevel,
   getTodayDateKey,
   hasExistingSaveData,
@@ -56,6 +57,7 @@ import {
   persistMobileControls,
   persistSaveData,
   resetSaveData,
+  saveActiveRunToSaveData,
 } from './game/storage';
 import type {
   ActiveSkillId,
@@ -181,7 +183,6 @@ export default function App() {
   const [sanctumOpen, setSanctumOpen] = useState(false);
   const [sanctumScope, setSanctumScope] = useState<SanctumScope>('character');
   const [sanctumTab, setSanctumTab] = useState<SanctumTab>('skills');
-  const [sanctumGachaBanner, setSanctumGachaBanner] = useState<CharacterId | undefined>(undefined);
   const [weaponShopOpen, setWeaponShopOpen] = useState(false);
   const [catShopOpen, setCatShopOpen] = useState(false);
   const [catOffers, setCatOffers] = useState<CatMerchantOffer[]>([]);
@@ -362,6 +363,7 @@ export default function App() {
         document.activeElement.blur();
       }
       tryLockLandscape();
+      updateSave((prev) => clearSavedDungeonRun(prev));
       setSanctumOpen(false);
       setWeaponShopOpen(false);
       setCatShopOpen(false);
@@ -381,7 +383,47 @@ export default function App() {
       engineRef.current?.startNewRun(stage, 1);
       canvasRef.current?.focus();
     },
-    [setGameScreen, tryLockLandscape]
+    [setGameScreen, tryLockLandscape, updateSave]
+  );
+
+  const resumeSavedDungeon = useCallback(() => {
+    const saved = saveRef.current.savedDungeonRun;
+    if (!saved || saved.hp <= 0) return;
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    tryLockLandscape();
+    setSanctumOpen(false);
+    setWeaponShopOpen(false);
+    setCatShopOpen(false);
+    setCatOffers([]);
+    setInventoryOpen(false);
+    setPendingDropItem(null);
+    setPendingSubSkill(null);
+    setSupplyChestOffer(null);
+    setSuspendedChestOffer(null);
+    setSettingsOpen(false);
+    setCatalogOpen(false);
+    setStageSelectOpen(false);
+    setChestReward(null);
+    setStageDraft(null);
+    setRunSummary(null);
+    setGameScreen('playing');
+    engineRef.current?.resumeSavedRun(saved);
+    canvasRef.current?.focus();
+  }, [setGameScreen, tryLockLandscape]);
+
+  const exitDungeonToLobby = useCallback(
+    (saveProgress: boolean) => {
+      if (saveProgress) {
+        const snapshot = engineRef.current?.exportSavedRunSnapshot() ?? null;
+        if (snapshot) {
+          updateSave((prev) => saveActiveRunToSaveData(prev, snapshot));
+        }
+      }
+      enterLobby('main');
+    },
+    [enterLobby, updateSave]
   );
 
   const handlePause = useCallback(() => {
@@ -393,14 +435,13 @@ export default function App() {
     }
   }, [setGameScreen]);
 
-  const openSanctum = useCallback((tab: SanctumTab, scope?: SanctumScope, bannerHero?: CharacterId) => {
+  const openSanctum = useCallback((tab: SanctumTab, scope?: SanctumScope) => {
     gameAudio.playClick();
     if (screenRef.current === 'playing') {
       engineRef.current?.setMode('paused');
       screenRef.current = 'paused';
       setScreen('paused');
     }
-    setSanctumGachaBanner(bannerHero);
     setSanctumScope(scope ?? getScopeForSanctumTab(tab));
     setSanctumTab(tab);
     setSanctumOpen(true);
@@ -409,7 +450,6 @@ export default function App() {
   const closeSanctum = useCallback(() => {
     gameAudio.playClick();
     setSanctumOpen(false);
-    setSanctumGachaBanner(undefined);
     canvasRef.current?.focus();
   }, []);
 
@@ -583,7 +623,19 @@ export default function App() {
       setCatShopOpen(true);
     },
     onLobbyInteract: (kind: LobbyInteractableKind) => {
-      if (kind === 'gacha_statue') {
+      if (kind === 'temple_exit') {
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setSanctumOpen(false);
+        setWeaponShopOpen(false);
+        setStageSelectOpen(false);
+        setSettingsOpen(false);
+        setCatalogOpen(false);
+        setPassivesOpen(false);
+        setBgmLibraryOpen(false);
+        setGameScreen('title');
+      } else if (kind === 'gacha_statue') {
         openSanctum('gacha', 'gacha');
       } else if (kind === 'enchant_altar') {
         openSanctum('weapon', 'weapon');
@@ -602,7 +654,7 @@ export default function App() {
       setSupplyChestOffer(null);
       setSuspendedChestOffer(null);
       updateSave((prev) => {
-        const base = {
+        const cleared = clearSavedDungeonRun({
           ...prev,
           gems: prev.gems + summary.gemsEarned,
           gold: prev.gold + summary.goldEarned,
@@ -610,10 +662,10 @@ export default function App() {
           skillEssence: prev.skillEssence + summary.essenceEarned,
           highestStage: Math.max(prev.highestStage, summary.stageReached),
           bestScore: Math.max(prev.bestScore, summary.score),
-        };
+        });
         return summary.outcome === 'victory'
-          ? trackDailyQuestProgress(base, 'stagesCleared', 1, getTodayDateKey())
-          : base;
+          ? trackDailyQuestProgress(cleared, 'stagesCleared', 1, getTodayDateKey())
+          : cleared;
       });
       setRunSummary(summary);
       screenRef.current = 'gameover';
@@ -827,9 +879,9 @@ export default function App() {
     [updateSave]
   );
 
-  const handlePullSingle = (bannerId: CharacterId) => {
+  const handlePullSingle = () => {
     try {
-      const res = performSinglePull(saveRef.current, { bannerId });
+      const res = performSinglePull(saveRef.current);
       gameAudio.playChestOrGacha(res.record.rarity === 'SSR');
       setLatestPulls([res.record]);
       updateSave(() => trackDailyQuestProgress(res.nextSave, 'pulls', 1, getTodayDateKey()));
@@ -838,9 +890,9 @@ export default function App() {
     }
   };
 
-  const handlePullTen = (bannerId: CharacterId) => {
+  const handlePullTen = () => {
     try {
-      const res = performTenPull(saveRef.current, { bannerId });
+      const res = performTenPull(saveRef.current);
       const hasSsr = res.records.some((r) => r.rarity === 'SSR');
       gameAudio.playChestOrGacha(hasSsr);
       setLatestPulls(res.records);
@@ -1113,7 +1165,7 @@ export default function App() {
           gameAudio.playClick();
           setSettingsOpen(false);
           if (settingsContext === 'playing') {
-            enterLobby('main');
+            exitDungeonToLobby(true);
           } else {
             canvasRef.current?.focus();
           }
@@ -1250,9 +1302,14 @@ export default function App() {
         open={stageSelectOpen}
         language={language}
         highestStage={save.highestStage}
+        savedRun={save.savedDungeonRun ?? null}
         onSelectStage={(stageNum) => {
           gameAudio.playPortal();
           startDungeon(stageNum);
+        }}
+        onResumeSavedRun={() => {
+          gameAudio.playPortal();
+          resumeSavedDungeon();
         }}
         onClose={() => {
           gameAudio.playClick();
@@ -1286,7 +1343,7 @@ export default function App() {
         onOpenSanctum={() => openSanctum('weapon', 'weapon')}
         onOpenSettings={openSettingsFromGameplay}
         onRestart={() => startDungeon(hud.stage)}
-        onExitLobby={() => enterLobby('main')}
+        onExitLobby={() => exitDungeonToLobby(true)}
         onExitTitle={() => {
           setGameScreen('title');
         }}
@@ -1329,13 +1386,12 @@ export default function App() {
         open={sanctumOpen}
         scope={sanctumScope}
         initialTab={sanctumTab}
-        initialGachaBanner={sanctumGachaBanner}
         language={language}
         save={save}
         latestPulls={latestPulls}
         onClose={closeSanctum}
         onSelectCharacter={handleSelectCharacter}
-        onOpenGachaForHero={(heroId) => openSanctum('gacha', 'gacha', heroId)}
+        onOpenGachaForHero={() => openSanctum('gacha', 'gacha')}
         onOpenPassives={() => {
           gameAudio.playClick();
           setPassivesOpen(true);

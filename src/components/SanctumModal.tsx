@@ -137,16 +137,15 @@ interface SanctumModalProps {
   open: boolean;
   scope?: SanctumScope;
   initialTab: SanctumTab;
-  initialGachaBanner?: CharacterId;
   language?: LanguageCode;
   save: SaveData;
   latestPulls: PullRecord[];
   onClose: () => void;
   onSelectCharacter: (id: CharacterId) => void;
-  onOpenGachaForHero?: (heroId: CharacterId) => void;
+  onOpenGachaForHero?: () => void;
   onOpenPassives?: () => void;
-  onPullSingle: (bannerId: CharacterId) => void;
-  onPullTen: (bannerId: CharacterId) => void;
+  onPullSingle: () => void;
+  onPullTen: () => void;
   onChangeLunaWeaponStyle: (style: ScytheWeaponId) => void;
   onChangeWeaponStyle: (style: BladeStyleId) => void;
   onChangeLyraWeaponStyle: (style: LyraWeaponId) => void;
@@ -169,7 +168,6 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   open,
   scope = 'character',
   initialTab,
-  initialGachaBanner,
   language = 'id',
   save,
   latestPulls,
@@ -197,9 +195,6 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onClaimEvent,
 }) => {
   const [tab, setTab] = useState<SanctumTab>(initialTab);
-  const [gachaBanner, setGachaBanner] = useState<CharacterId>(
-    initialGachaBanner ?? save.selectedCharacter ?? 'velvera'
-  );
   const [showHistory, setShowHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | GachaRarity>('ALL');
   const [selectedSkillSlot, setSelectedSkillSlot] = useState<0 | 1 | 2>(0);
@@ -212,10 +207,9 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
     setTab(initialTab);
     if (open) {
       setShowHistory(false);
-      setGachaBanner(initialGachaBanner ?? save.selectedCharacter ?? 'velvera');
       setInspectedHero(save.selectedCharacter ?? 'velvera');
     }
-  }, [initialTab, initialGachaBanner, open, save.selectedCharacter]);
+  }, [initialTab, open, save.selectedCharacter]);
 
   useEffect(() => {
     if (!open || tab !== 'weapon') return;
@@ -503,39 +497,17 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
 
         {/* Scrollable Content Body */}
         <div className="flex-1 overflow-y-auto abyss-scroll p-3.5 sm:p-5 md:p-6 [@media(max-height:520px)]:p-3">
-          {/* TAB 1: GACHA & HISTORI */}
-          {tab === 'gacha' && (() => {
-            const bannerMeta = getLocalizedCharacterMeta(gachaBanner, language);
-            return (
-            <div className="space-y-4 sm:space-y-6 [@media(max-height:520px)]:space-y-3">
+          {/* TAB 1: UNIFIED SUMMON GACHA & HISTORI */}
+          {tab === 'gacha' && (
+            <div
+              data-testid="unified-gacha-panel"
+              className="space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  <div className="flex flex-wrap items-center gap-1 p-1 bg-[#141621] rounded border border-[#252838]">
-                    {(['luna', 'velvera', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((bId) => {
-                      const active = gachaBanner === bId;
-                      return (
-                        <button
-                          key={bId}
-                          type="button"
-                          onClick={() => setGachaBanner(bId)}
-                          className={`px-2.5 sm:px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
-                            active
-                              ? 'text-[#09090E] font-bold'
-                              : 'text-[#94A3B8] hover:text-white'
-                          }`}
-                          style={
-                            active
-                              ? { backgroundColor: CHARACTER_ROSTER[bId].accentHex }
-                              : undefined
-                          }
-                        >
-                          {language === 'en'
-                            ? `${CHARACTER_ROSTER[bId].name} Banner`
-                            : `Banner ${CHARACTER_ROSTER[bId].name}`}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <span className="px-2.5 py-1 rounded bg-[#2B1740] border border-[#C084FC]/60 text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
+                    {language === 'en' ? 'Abyssal Summon Pool · All 6 SSR Heroes' : 'Pool Summon Abyssal · 6 Hero SSR'}
+                  </span>
                   <div className="text-xs text-[#B8C0D2] font-mono-num">
                     Pity SSR:{' '}
                     <strong className="text-[#C084FC]">
@@ -546,6 +518,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                 </div>
                 <button
                   type="button"
+                  data-testid="gacha-history-toggle"
                   onClick={() => setShowHistory((v) => !v)}
                   className="flex items-center gap-2 px-3 py-1.5 sm:py-2 text-xs font-semibold text-[#E8EEF5] bg-[#161824] hover:bg-[#212436] border border-[#8A7656]/55 rounded cursor-pointer whitespace-nowrap"
                 >
@@ -553,8 +526,8 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                   <span>
                     {showHistory
                       ? language === 'en'
-                        ? 'Back to Banner'
-                        : 'Kembali ke Banner'
+                        ? 'Back to Summon'
+                        : 'Kembali ke Summon'
                       : language === 'en'
                         ? `Pull History (${save.pullHistory.length})`
                         : `Histori Tarikan (${save.pullHistory.length})`}
@@ -563,66 +536,105 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
               </div>
 
               {!showHistory ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-stretch">
-                  {/* Featured Character Art Showcase */}
-                  <div className="lg:col-span-5 relative rounded-md overflow-hidden border border-[#8A7656]/50 bg-[#12131D] min-h-[240px] [@media(max-height:520px)]:min-h-[180px] flex items-center justify-center">
-                    <CleanPortrait
-                      src={bannerMeta.portraitPath}
-                      alt={`${bannerMeta.name} SSR Featured Banner`}
-                      className="w-full h-full max-h-[340px] [@media(max-height:520px)]:max-h-[190px] object-contain pt-3 pb-12 pixelated"
-                    />
-                    <div
-                      className="absolute inset-x-0 bottom-0 p-3 sm:p-4"
-                      style={{
-                        background:
-                          'linear-gradient(180deg, rgba(9,9,14,0) 0%, rgba(9,9,14,0.95) 58%, #09090E 100%)',
-                      }}
-                    >
-                      <div className="text-[11px] font-semibold text-[#FACC15] tracking-wider uppercase">
-                        SSR · {bannerMeta.weaponStyle}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+                  {/* Unified 6-Hero SSR Showcase */}
+                  <div className="lg:col-span-5 rounded-md overflow-hidden border border-[#8A7656]/60 bg-[#10121B] p-3 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-2">
+                        <span className="text-[11px] font-bold text-[#FACC15] tracking-wider uppercase">
+                          {language === 'en' ? 'Featured SSR Pool' : 'Daftar Hero SSR'}
+                        </span>
+                        <span className="text-[10.5px] font-mono-num text-[#94A3B8]">
+                          {language === 'en' ? 'Total Pulls' : 'Total Tarikan'}: {save.totalPulls}
+                        </span>
                       </div>
-                      <div className="font-display text-xl sm:text-2xl font-bold text-[#F8FAFC]">
-                        {bannerMeta.name}
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((hId) => {
+                          const hMeta = getLocalizedCharacterMeta(hId, language);
+                          const hUnlocked = isCharacterUnlocked(save, hId);
+                          const hAwk =
+                            hId === 'luna'
+                              ? save.lunaAwakening ?? 0
+                              : hId === 'witch'
+                                ? save.witchAwakening ?? 0
+                                : hId === 'lyria'
+                                  ? save.lyriaAwakening ?? 0
+                                  : hId === 'ren'
+                                    ? save.renAwakening ?? 0
+                                    : hId === 'lyra'
+                                      ? save.lyraAwakening
+                                      : save.velveraAwakening;
+
+                          return (
+                            <div
+                              key={hId}
+                              data-testid={`gacha-pool-hero-${hId}`}
+                              className="rounded border bg-[#0A0B12] overflow-hidden flex flex-col"
+                              style={{ borderColor: hUnlocked ? `${hMeta.accentHex}80` : '#252838' }}
+                            >
+                              <div
+                                className="relative aspect-[4/3] flex items-center justify-center overflow-hidden"
+                                style={{
+                                  background: `radial-gradient(circle at 50% 40%, ${hMeta.accentHex}2E 0%, #090A10 80%)`,
+                                }}
+                              >
+                                <CleanPortrait
+                                  src={hMeta.portraitPath}
+                                  alt={hMeta.name}
+                                  className={`w-full h-full object-contain pixelated ${
+                                    !hUnlocked ? 'grayscale opacity-75' : ''
+                                  }`}
+                                />
+                                <span
+                                  className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#09090E]/90 border font-mono-num text-[8.5px] font-bold leading-none"
+                                  style={{
+                                    color: hUnlocked ? hMeta.accentHex : '#FACC15',
+                                    borderColor: hUnlocked ? `${hMeta.accentHex}66` : '#8A7656',
+                                  }}
+                                >
+                                  {hUnlocked ? `A${hAwk}` : <Lock className="w-2.5 h-2.5 inline" />}
+                                </span>
+                              </div>
+                              <div className="px-1 py-1 text-center border-t border-[#1D2030]">
+                                <div className="text-[10.5px] font-bold text-[#F8FAFC] truncate">
+                                  {hMeta.name}
+                                </div>
+                                <div className="text-[9px] text-[#94A3B8] truncate">
+                                  {hUnlocked
+                                    ? language === 'en'
+                                      ? 'Unlocked'
+                                      : 'Terbuka'
+                                    : language === 'en'
+                                      ? 'Locked'
+                                      : 'Terkunci'}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div className="text-xs text-[#CBD5E1] font-mono-num mt-0.5">
-                        Awakening Lv.
-                        {gachaBanner === 'luna'
-                          ? save.lunaAwakening ?? 0
-                          : gachaBanner === 'witch'
-                            ? save.witchAwakening ?? 0
-                            : gachaBanner === 'lyria'
-                              ? save.lyriaAwakening ?? 0
-                              : gachaBanner === 'ren'
-                                ? save.renAwakening ?? 0
-                                : gachaBanner === 'lyra'
-                                  ? save.lyraAwakening
-                                  : save.velveraAwakening}
-                        /6 · {language === 'en' ? 'Total Pulls' : 'Total Tarikan'}: {save.totalPulls}
-                      </div>
+                    </div>
+
+                    <div className="px-2.5 py-2 rounded bg-[#0B0C14] border border-[#232638] text-[10.5px] text-[#CBD5E1]">
+                      {language === 'en'
+                        ? 'SSR drops recruit or awaken any of the 6 Abyssal Heroes (Velvera, Luna, Lyra, Seraphina, Lyria, Ren).'
+                        : 'Perolehan SSR membuka atau meningkatkan Awakening dari 6 Hero Abyssal (Velvera, Luna, Lyra, Seraphina, Lyria, Ren).'}
                     </div>
                   </div>
 
                   {/* Pull Controls & Latest Pull Results */}
                   <div className="lg:col-span-7 flex flex-col justify-between gap-4">
                     <div>
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#F8FAFC] mb-1.5 sm:mb-2">
-                        {gachaBanner === 'luna'
-                          ? 'Banner: Umbral Scythe Harvest'
-                          : gachaBanner === 'witch'
-                            ? 'Banner: Celestial Staff Starlight'
-                            : gachaBanner === 'lyria'
-                              ? 'Banner: Astral Grimoire Convergence'
-                              : gachaBanner === 'ren'
-                                ? 'Banner: Ember Blade One-Cut'
-                                : gachaBanner === 'lyra'
-                                  ? 'Banner: Crimson Martial Awakening'
-                                  : 'Banner: Crimson Eclipse Awakening'}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-[#B8C0D2] leading-relaxed mb-3 sm:mb-4">
-                        {bannerMeta.description}{' '}
+                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#F8FAFC] mb-1.5">
                         {language === 'en'
-                          ? 'Every pull increases the Pity counter toward a guaranteed SSR at pull 80. Duplicates upgrade Awakening up to Lv.6 and grant bonus Forge Shards.'
-                          : 'Setiap tarikan meningkatkan penghitung Pity menuju jaminan SSR pada tarikan ke-80. Duplikat meningkatkan Awakening hingga Lv.6 dan memberi bonus Forge Shards.'}
+                          ? 'Banner: Six Abyssal Heroes'
+                          : 'Banner: Enam Pahlawan Abyssal'}
+                      </h3>
+                      <p className="text-xs sm:text-sm text-[#B8C0D2] leading-relaxed mb-3.5">
+                        {language === 'en'
+                          ? 'One unified summon banner for all characters, weapon skins, and demon runes. Guaranteed SSR on pull 80 (Soft Pity from pull 65). Duplicates upgrade Awakening up to Lv.6 and award Forge Shards.'
+                          : 'Satu banner terpadu untuk seluruh karakter SSR, skin senjata, dan rune abyssal. Jaminan SSR pada tarikan ke-80 (Soft Pity mulai ke-65). Duplikat meningkatkan Awakening hingga Lv.6 dan memberi bonus Forge Shards.'}
                       </p>
 
                       {/* Pity Progress Bar */}
@@ -646,16 +658,18 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       <div className="flex flex-wrap gap-2.5 sm:gap-3">
                         <button
                           type="button"
+                          data-testid="gacha-pull-1x"
                           disabled={save.gems < GACHA_COST_SINGLE}
-                          onClick={() => onPullSingle(gachaBanner)}
+                          onClick={() => onPullSingle()}
                           className="px-4 sm:px-5 py-2.5 sm:py-3 [@media(max-height:520px)]:py-2 text-xs sm:text-sm font-bold rounded bg-[#1D1F2F] hover:bg-[#2A2D42] disabled:opacity-45 text-[#F8FAFC] border border-[#8A7656]/70 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {language === 'en' ? 'Pull 1x' : 'Tarik 1x'} · {GACHA_COST_SINGLE} Gems
                         </button>
                         <button
                           type="button"
+                          data-testid="gacha-pull-10x"
                           disabled={save.gems < GACHA_COST_TEN}
-                          onClick={() => onPullTen(gachaBanner)}
+                          onClick={() => onPullTen()}
                           className="px-5 sm:px-6 py-2.5 sm:py-3 [@media(max-height:520px)]:py-2 text-xs sm:text-sm font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] disabled:opacity-45 text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
                         >
                           {language === 'en' ? 'Pull 10x' : 'Tarik 10x'} · {GACHA_COST_TEN} Gems
@@ -796,8 +810,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                 </div>
               )}
             </div>
-            );
-          })()}
+          )}
 
           {/* TAB 2: WEAPON CUSTOMIZATION & FORGING */}
           {tab === 'weapon' && (
@@ -1266,8 +1279,8 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
           {/* TAB 3: CHARACTER SELECTION, UPGRADE + SKILL & MASTERY TREE */}
           {tab === 'skills' && (
             <div className="space-y-4 sm:space-y-6 [@media(max-height:520px)]:space-y-3">
-              {/* Fighting-Game Roster Grid Character Select (Only Velvera starts unlocked; others unlock via Gacha) */}
-              <div className="space-y-2.5 [@media(max-height:520px)]:space-y-2">
+              {/* Compact Fighting-Game Roster Grid Character Select (Only Velvera starts unlocked; others unlock via Gacha) */}
+              <div className="space-y-1.5 [@media(max-height:520px)]:space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#B09567]">
                     {language === 'en' ? 'Choose Your Fighter' : 'Pilih Karakter'}
@@ -1282,7 +1295,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
 
                 <div
                   data-testid="character-roster-grid"
-                  className="grid grid-cols-3 sm:grid-cols-6 gap-2 [@media(max-height:520px)]:gap-1.5"
+                  className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 max-w-[660px]"
                 >
                   {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((cId) => {
                     const charInfo = getLocalizedCharacterMeta(cId, language);
@@ -1309,7 +1322,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                         data-testid={`hero-card-${cId}`}
                         className={`relative rounded border-2 overflow-hidden transition-transform ${
                           active
-                            ? 'bg-[#1D1731] shadow-[0_0_16px_rgba(192,132,252,0.28)]'
+                            ? 'bg-[#1D1731] shadow-[0_0_12px_rgba(192,132,252,0.28)]'
                             : inspected
                               ? 'bg-[#18192A]'
                               : unlocked
@@ -1336,7 +1349,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                           className="w-full flex flex-col text-left cursor-pointer focus:outline-none"
                         >
                           <div
-                            className="relative w-full aspect-[4/3] [@media(max-height:520px)]:aspect-[16/10] overflow-hidden flex items-center justify-center"
+                            className="relative w-full h-[50px] sm:h-[56px] [@media(max-height:520px)]:h-[42px] overflow-hidden flex items-center justify-center"
                             style={{
                               background: `radial-gradient(circle at 50% 35%, ${charInfo.accentHex}38 0%, #090A10 78%)`,
                             }}
@@ -1352,7 +1365,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             {/* Top-left Level badge */}
                             <span
                               data-testid={`hero-level-badge-${cId}`}
-                              className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[#09090E]/85 border border-[#33384D] font-mono-num text-[9px] font-bold text-[#E9D5FF] leading-none"
+                              className="absolute top-0.5 left-0.5 px-1 py-px rounded bg-[#09090E]/85 border border-[#33384D] font-mono-num text-[8.5px] font-bold text-[#E9D5FF] leading-none"
                             >
                               Lv.{heroLv}
                             </span>
@@ -1360,7 +1373,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             {/* Top-right Active / Awakening or Lock */}
                             {unlocked ? (
                               <span
-                                className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#09090E]/85 border font-mono-num text-[9px] font-bold leading-none"
+                                className="absolute top-0.5 right-0.5 px-1 py-px rounded bg-[#09090E]/85 border font-mono-num text-[8.5px] font-bold leading-none"
                                 style={{
                                   color: active ? '#09090E' : charInfo.accentHex,
                                   backgroundColor: active ? charInfo.accentHex : 'rgba(9,9,14,0.85)',
@@ -1372,7 +1385,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             ) : (
                               <span
                                 data-testid={`hero-locked-${cId}`}
-                                className="absolute top-1 right-1 p-1 rounded bg-[#09090E]/90 border border-[#8A7656]/70 text-[#FACC15]"
+                                className="absolute top-0.5 right-0.5 p-0.5 rounded bg-[#09090E]/90 border border-[#8A7656]/70 text-[#FACC15]"
                               >
                                 <Lock className="w-2.5 h-2.5" />
                               </span>
@@ -1381,13 +1394,13 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
 
                           {/* Classic Fighting-Game Bottom Nameplate */}
                           <div
-                            className="px-1.5 py-1 text-center border-t"
+                            className="px-1 py-0.5 text-center border-t"
                             style={{
                               backgroundColor: active ? `${charInfo.accentHex}24` : '#090A10',
                               borderColor: active ? `${charInfo.accentHex}88` : '#232638',
                             }}
                           >
-                            <div className="font-display text-[11px] sm:text-xs font-extrabold uppercase tracking-wide text-[#F8FAFC] truncate">
+                            <div className="font-display text-[10px] font-extrabold uppercase tracking-wide text-[#F8FAFC] truncate leading-tight">
                               {charInfo.name}
                             </div>
                           </div>
@@ -1420,12 +1433,12 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                   return (
                     <div
                       data-testid="roster-detail-strip"
-                      className="px-3 py-2 rounded border bg-[#10111A] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                      className="px-2.5 py-1.5 rounded border bg-[#10111A] flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                       style={{ borderColor: `${focusMeta.accentHex}66` }}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div
-                          className="w-10 h-10 rounded border overflow-hidden shrink-0 bg-[#09090E]"
+                          className="w-8 h-8 rounded border overflow-hidden shrink-0 bg-[#09090E]"
                           style={{ borderColor: focusMeta.accentHex }}
                         >
                           <CleanPortrait
@@ -1438,7 +1451,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-display text-sm font-bold text-[#F8FAFC]">
+                            <span className="font-display text-xs sm:text-sm font-bold text-[#F8FAFC]">
                               {focusMeta.name}
                             </span>
                             <span className="text-[10px] font-semibold text-[#B09567]">
@@ -1454,7 +1467,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                         {focusUnlocked ? (
                           focusActive ? (
                             <span
@@ -1479,17 +1492,30 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             </button>
                           )
                         ) : (
-                          onOpenGachaForHero && (
-                            <button
-                              type="button"
-                              data-testid={`hero-unlock-gacha-${focusId}`}
-                              onClick={() => onOpenGachaForHero(focusId)}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold bg-[#7E22CE] hover:bg-[#9333EA] text-white cursor-pointer"
+                          <>
+                            <span
+                              data-testid="roster-locked-status"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold bg-[#241A11] border border-[#FACC15]/70 text-[#FACC15]"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
-                              <span>{t.heroUnlockGachaBtn}</span>
-                            </button>
-                          )
+                              <Lock className="w-3 h-3" />
+                              <span>
+                                {language === 'en'
+                                  ? 'Locked · Not Unlocked'
+                                  : 'Terkunci / Belum Terbuka'}
+                              </span>
+                            </span>
+                            {onOpenGachaForHero && (
+                              <button
+                                type="button"
+                                data-testid={`hero-unlock-gacha-${focusId}`}
+                                onClick={() => onOpenGachaForHero()}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold bg-[#7E22CE] hover:bg-[#9333EA] text-white cursor-pointer"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>{t.heroUnlockGachaBtn}</span>
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>
@@ -1580,15 +1606,30 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                   <div data-testid="skills-grid-section" data-hero={viewedHero}>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                       <div className="min-w-0">
-                        <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC] truncate">
-                          {viewedIsRen
-                            ? language === 'en'
-                              ? `Skills & Abilities · ${viewedMeta.name} (2×2 Grid)`
-                              : `Skill & Abilitas ${viewedMeta.name} (Grid 2×2)`
-                            : language === 'en'
-                              ? `Skills & Passives · ${viewedMeta.name} (${viewedActiveSkills.length} Active · ${viewedInnatePassives.length} Passive)`
-                              : `Skill & Pasif ${viewedMeta.name} (${viewedActiveSkills.length} Aktif · ${viewedInnatePassives.length} Pasif)`}
-                        </h3>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC] truncate">
+                            {viewedIsRen
+                              ? language === 'en'
+                                ? `Skills & Abilities · ${viewedMeta.name} (2×2 Grid)`
+                                : `Skill & Abilitas ${viewedMeta.name} (Grid 2×2)`
+                              : language === 'en'
+                                ? `Skills & Passives · ${viewedMeta.name} (${viewedActiveSkills.length} Active · ${viewedInnatePassives.length} Passive)`
+                                : `Skill & Pasif ${viewedMeta.name} (${viewedActiveSkills.length} Aktif · ${viewedInnatePassives.length} Pasif)`}
+                          </h3>
+                          {!viewedUnlocked && (
+                            <span
+                              data-testid="skills-preview-locked-badge"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#241A11] border border-[#FACC15]/70 font-mono-num text-[10px] font-bold text-[#FACC15] shrink-0"
+                            >
+                              <Lock className="w-3 h-3" />
+                              <span>
+                                {language === 'en'
+                                  ? 'Locked · Not Unlocked'
+                                  : 'Terkunci / Belum Terbuka'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
                         <p className="text-[11px] text-[#94A3B8] truncate">
                           {viewedIsRen
                             ? language === 'en'
@@ -1603,8 +1644,8 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                   ? `Previewing ${viewedMeta.name}. Select fighter above to upgrade or equip skills.`
                                   : `Pratinjau ${viewedMeta.name}. Gunakan karakter ini di atas untuk upgrade atau pasang skill.`
                                 : language === 'en'
-                                  ? `Previewing locked hero ${viewedMeta.name}. Unlock via Gacha Summon to activate.`
-                                  : `Pratinjau ${viewedMeta.name} (terkunci). Buka melalui Gacha Summon untuk memakai.`}
+                                  ? `Skill preview for ${viewedMeta.name} (not yet unlocked). Summon via Gacha to unlock.`
+                                  : `Pratinjau skill ${viewedMeta.name} (belum terbuka). Dapatkan lewat Summon Gacha untuk memakai.`}
                         </p>
                       </div>
 

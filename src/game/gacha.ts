@@ -1,5 +1,4 @@
 import type {
-  CharacterId,
   DailyQuestDef,
   DailyQuestId,
   DailyQuestMetric,
@@ -82,6 +81,15 @@ export const FEATURED_REN: GachaPoolItem = {
   atkBonus: 28,
   hpBonus: 0,
 };
+
+export const ALL_SSR_HERO_POOL: readonly GachaPoolItem[] = [
+  FEATURED_CHARACTER,
+  FEATURED_LUNA,
+  FEATURED_LYRA,
+  FEATURED_WITCH,
+  FEATURED_LYRIA,
+  FEATURED_REN,
+];
 
 export const GACHA_STANDARD_POOL: GachaPoolItem[] = [
   {
@@ -181,11 +189,10 @@ export function calculateSsrRate(currentPity: number): number {
 
 export function performSinglePull(
   save: SaveData,
-  options: { rng?: () => number; now?: number; guaranteeSr?: boolean; bannerId?: CharacterId } = {}
+  options: { rng?: () => number; now?: number; guaranteeSr?: boolean } = {}
 ): { nextSave: SaveData; record: PullRecord; item: GachaPoolItem } {
   const rng = options.rng ?? Math.random;
   const now = options.now ?? Date.now();
-  const bannerId = options.bannerId ?? 'velvera';
 
   if (save.gems < GACHA_COST_SINGLE) {
     throw new Error('Abyssal Gems tidak cukup untuk tarikan gacha.');
@@ -198,18 +205,7 @@ export function performSinglePull(
   let nextPity = save.pityCount + 1;
 
   if (roll < ssrRate) {
-    chosen =
-      bannerId === 'luna'
-        ? FEATURED_LUNA
-        : bannerId === 'witch'
-          ? FEATURED_WITCH
-          : bannerId === 'lyra'
-            ? FEATURED_LYRA
-            : bannerId === 'lyria'
-              ? FEATURED_LYRIA
-              : bannerId === 'ren'
-                ? FEATURED_REN
-                : FEATURED_CHARACTER;
+    chosen = ALL_SSR_HERO_POOL[Math.floor(rng() * ALL_SSR_HERO_POOL.length) % ALL_SSR_HERO_POOL.length];
     nextPity = 0;
   } else {
     const srPool = GACHA_STANDARD_POOL.filter((i) => i.rarity === 'SR');
@@ -323,7 +319,7 @@ export function performSinglePull(
 
 export function performTenPull(
   save: SaveData,
-  options: { rng?: () => number; now?: number; bannerId?: CharacterId } = {}
+  options: { rng?: () => number; now?: number } = {}
 ): { nextSave: SaveData; records: PullRecord[] } {
   const rng = options.rng ?? Math.random;
   const baseNow = options.now ?? Date.now();
@@ -342,7 +338,6 @@ export function performTenPull(
       rng,
       now: baseNow + i,
       guaranteeSr: forceSr,
-      bannerId: options.bannerId,
     });
     current = res.nextSave;
     records.push(res.record);

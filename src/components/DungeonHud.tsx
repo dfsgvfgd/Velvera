@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Footprints,
   Gem,
-  Pause,
   Settings,
   Sparkles,
   Volume2,
@@ -128,7 +127,9 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
   const [bgmPlaying, setBgmPlaying] = useState(() => gameAudio.getBgmPlayerState().isPlaying);
 
   useEffect(() => {
-    return gameAudio.subscribeBgmState((s) => setBgmPlaying(s.isPlaying));
+    return gameAudio.subscribeBgmState((s) => {
+      setBgmPlaying((prev) => (prev === s.isPlaying ? prev : s.isPlaying));
+    });
   }, []);
 
   const leftPointersRef = useRef<Set<number>>(new Set());
@@ -453,19 +454,6 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
         ) : (
           <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3" />
         )}
-      </button>
-
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={(e) => {
-          e.currentTarget.blur();
-          onPause();
-        }}
-        aria-label="Pause"
-        className="p-1.5 sm:p-2 [@media(max-height:520px)]:p-1 bg-[#141622] border-2 border-[#3C4157] hover:border-[#A855F7] rounded-[5px] text-[#E8EEF5] cursor-pointer shrink-0"
-      >
-        <Pause className="w-3.5 h-3.5 sm:w-4 sm:h-4 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3" />
       </button>
     </div>
   );

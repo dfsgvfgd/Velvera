@@ -71,17 +71,17 @@ export function getLobbyRoomProps(
 
   return [
     {
-      kind: 'gacha_statue',
-      x: 190,
+      kind: 'temple_exit',
+      x: 115,
       y: LOBBY_GROUND_Y,
-      label: getLobbyPropTitle('gacha_statue', lang),
+      label: getLobbyPropTitle('temple_exit', lang),
       subLabel: '',
-      accent: '#C084FC',
+      accent: '#FACC15',
       facing: 1,
     },
     {
       kind: 'training_dummy',
-      x: 560,
+      x: 600,
       y: LOBBY_GROUND_Y,
       label: getLobbyPropTitle('training_dummy', lang),
       subLabel: '',
@@ -90,7 +90,7 @@ export function getLobbyRoomProps(
     },
     {
       kind: 'stage_portal',
-      x: 840,
+      x: 960,
       y: LOBBY_GROUND_Y,
       label: getLobbyPropTitle('stage_portal', lang),
       subLabel: '',
@@ -99,11 +99,20 @@ export function getLobbyRoomProps(
     },
     {
       kind: 'enchant_portal',
-      x: 1720,
+      x: 1620,
       y: LOBBY_GROUND_Y,
       label: getLobbyPropTitle('enchant_portal', lang),
       subLabel: '',
       accent: '#38BDF8',
+      facing: 1,
+    },
+    {
+      kind: 'gacha_statue',
+      x: 1980,
+      y: LOBBY_GROUND_Y,
+      label: getLobbyPropTitle('gacha_statue', lang),
+      subLabel: '',
+      accent: '#C084FC',
       facing: 1,
     },
   ];

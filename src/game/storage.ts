@@ -5,7 +5,12 @@ import type {
   MobileButtonConfig,
   MobileControlButtonId,
   MobileControlsSettings,
+  RunInventoryEntry,
+  RunItemId,
+  RunSubSkillEntry,
   SaveData,
+  SavedDungeonRun,
+  SubSkillId,
 } from './types';
 
 export const SAVE_STORAGE_KEY = 'velvera_abyssal_slasher_save_v1';
@@ -172,6 +177,101 @@ export function getCharacterLevel(
   return 1;
 }
 
+export function sanitizeSavedDungeonRun(raw: unknown): SavedDungeonRun | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<SavedDungeonRun>;
+  const stage = Math.floor(Number(r.stage));
+  const subStage = Math.floor(Number(r.subStage));
+  const hp = Number(r.hp);
+  if (!Number.isFinite(stage) || stage < 1 || stage > 10) return null;
+  if (!Number.isFinite(subStage) || subStage < 1 || subStage > 5) return null;
+  if (!Number.isFinite(hp) || hp <= 0) return null;
+
+  const mp = Math.max(0, Number(r.mp ?? 0) || 0);
+  const characterId: CharacterId =
+    r.characterId === 'luna' ||
+    r.characterId === 'velvera' ||
+    r.characterId === 'lyra' ||
+    r.characterId === 'witch' ||
+    r.characterId === 'lyria' ||
+    r.characterId === 'ren'
+      ? r.characterId
+      : 'velvera';
+
+  const runSubSkills: RunSubSkillEntry[] = Array.isArray(r.runSubSkills)
+    ? r.runSubSkills
+        .filter(
+          (entry): entry is RunSubSkillEntry =>
+            Boolean(entry && typeof entry.id === 'string' && Number(entry.level) >= 1)
+        )
+        .slice(0, 4)
+        .map((entry) => ({
+          id: entry.id as SubSkillId,
+          level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
+        }))
+    : [];
+
+  const runInventory: RunInventoryEntry[] = Array.isArray(r.runInventory)
+    ? r.runInventory
+        .filter(
+          (entry): entry is RunInventoryEntry =>
+            Boolean(entry && typeof entry.id === 'string' && typeof entry.uid === 'string')
+        )
+        .slice(0, 5)
+        .map((entry) => ({
+          uid: entry.uid,
+          id: entry.id as RunItemId,
+          level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
+        }))
+    : [];
+
+  const tb = r.runTempBuffs;
+  return {
+    stage,
+    subStage,
+    characterId,
+    hp: Math.round(hp),
+    mp: Math.round(mp),
+    score: Math.max(0, Math.round(Number(r.score ?? 0) || 0)),
+    kills: Math.max(0, Math.floor(Number(r.kills ?? 0) || 0)),
+    elapsedSec: Math.max(0, Number(r.elapsedSec ?? 0) || 0),
+    silver: Math.max(0, Math.round(Number(r.silver ?? 0) || 0)),
+    gemsEarned: Math.max(0, Math.round(Number(r.gemsEarned ?? 0) || 0)),
+    goldEarned: Math.max(0, Math.round(Number(r.goldEarned ?? 0) || 0)),
+    shardsEarned: Math.max(0, Math.round(Number(r.shardsEarned ?? 0) || 0)),
+    essenceEarned: Math.max(0, Math.round(Number(r.essenceEarned ?? 0) || 0)),
+    runSubSkills,
+    runInventory,
+    runTempBuffs: {
+      atkPct: Math.max(0, Number(tb?.atkPct ?? 0) || 0),
+      speedPct: Math.max(0, Number(tb?.speedPct ?? 0) || 0),
+      critPct: Math.max(0, Number(tb?.critPct ?? 0) || 0),
+      maxHpFlat: Math.max(0, Number(tb?.maxHpFlat ?? 0) || 0),
+    },
+    savedAt: Math.max(0, Math.round(Number(r.savedAt ?? Date.now()) || Date.now())),
+  };
+}
+
+export function saveActiveRunToSaveData(
+  save: SaveData,
+  snapshot: SavedDungeonRun | null
+): SaveData {
+  const sanitized = sanitizeSavedDungeonRun(snapshot);
+  if (!sanitized) return save;
+  return {
+    ...save,
+    savedDungeonRun: sanitized,
+  };
+}
+
+export function clearSavedDungeonRun(save: SaveData): SaveData {
+  if (!save.savedDungeonRun) return save;
+  return {
+    ...save,
+    savedDungeonRun: null,
+  };
+}
+
 export function createInitialSaveData(): SaveData {
   const todayKey = getTodayDateKey();
   return {
@@ -317,6 +417,7 @@ export function createInitialSaveData(): SaveData {
     },
     mobileControls: normalizeMobileControls(DEFAULT_MOBILE_CONTROLS),
     keybindings: { ...DEFAULT_KEYBINDINGS },
+    savedDungeonRun: null,
   };
 }
 
@@ -521,6 +622,7 @@ export function loadSaveData(): SaveData {
       claimedEventRewardIds: Array.isArray(parsed.claimedEventRewardIds)
         ? parsed.claimedEventRewardIds
         : [],
+      savedDungeonRun: sanitizeSavedDungeonRun(parsed.savedDungeonRun),
     };
   } catch {
     return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;

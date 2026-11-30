@@ -68,6 +68,8 @@ function getLobbyPromptLabel(
 ): string {
   if (lang === 'en') {
     switch (kind) {
+      case 'temple_exit':
+        return `[${interactKey}] Leave Temple`;
       case 'stage_portal':
         return `[${interactKey}] Enter Stage Portal`;
       case 'gacha_statue':
@@ -85,6 +87,8 @@ function getLobbyPromptLabel(
     }
   }
   switch (kind) {
+    case 'temple_exit':
+      return `[${interactKey}] Keluar Kuil`;
     case 'stage_portal':
       return `[${interactKey}] Masuk Portal Stage`;
     case 'gacha_statue':
@@ -129,7 +133,9 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
   const [bgmPlaying, setBgmPlaying] = useState(() => gameAudio.getBgmPlayerState().isPlaying);
 
   useEffect(() => {
-    return gameAudio.subscribeBgmState((s) => setBgmPlaying(s.isPlaying));
+    return gameAudio.subscribeBgmState((s) => {
+      setBgmPlaying((prev) => (prev === s.isPlaying ? prev : s.isPlaying));
+    });
   }, []);
 
   const leftPointersRef = useRef<Set<number>>(new Set());
@@ -600,7 +606,11 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                   ? lang === 'en'
                     ? 'Merchant'
                     : 'Pedagang'
-                  : t.lobbyInteractBtn}
+                  : hud.nearLobbyObject === 'temple_exit'
+                    ? lang === 'en'
+                      ? 'Exit'
+                      : 'Keluar'
+                    : t.lobbyInteractBtn}
               </button>
             )}
 

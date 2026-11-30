@@ -37,7 +37,7 @@ export const CharacterPassivesModal: React.FC<CharacterPassivesModalProps> = ({
   return (
     <div
       data-testid="character-passives-modal"
-      className="fixed inset-0 z-50 bg-[#05060A]/85 backdrop-blur-xs flex items-center justify-center p-2 sm:p-5"
+      className="fixed inset-0 z-50 bg-[#05060A]/90 flex items-center justify-center p-2 sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="character-passives-title"

@@ -80,3 +80,46 @@ export function computeTargetCameraY(params: {
   const playerCenterY = playerY + playerH * 0.5;
   return Math.max(0, Math.min(maxCamY, playerCenterY - visibleWorldH * 0.52));
 }
+
+/**
+ * Adds screen-shake trauma with diminishing returns so rapid multi-hits
+ * stay responsive without pinning shake intensity to 1.0 indefinitely.
+ */
+export function addDampedTrauma(
+  currentTrauma: number,
+  impulse: number,
+  maxCap = 0.78
+): number {
+  const clampedCur = Math.max(0, Math.min(1, currentTrauma));
+  const clampedImpulse = Math.max(0, Math.min(1, impulse));
+  const effectiveCap = Math.max(clampedCur, Math.min(1, maxCap));
+  const next =
+    clampedCur >= clampedImpulse
+      ? clampedCur + clampedImpulse * 0.22
+      : clampedImpulse + clampedCur * 0.25;
+  return Math.min(effectiveCap, next);
+}
+
+/**
+ * Computes integer pixel-snapped screen-shake offsets with smooth multi-frequency
+ * oscillation (zero subpixel blur and zero per-frame allocations).
+ */
+export function computePixelScreenShake(
+  trauma: number,
+  timeSec: number,
+  maxDisplacementPx = 9
+): { x: number; y: number } {
+  if (trauma <= 0.04) {
+    return { x: 0, y: 0 };
+  }
+  const mag = trauma * trauma * maxDisplacementPx;
+  if (mag < 0.45) {
+    return { x: 0, y: 0 };
+  }
+  const rawX = Math.sin(timeSec * 52.0) * 0.65 + Math.cos(timeSec * 83.0) * 0.35;
+  const rawY = Math.cos(timeSec * 47.0) * 0.65 + Math.sin(timeSec * 71.0) * 0.35;
+  const x = Math.round(rawX * mag) || 0;
+  const y = Math.round(rawY * mag) || 0;
+  return { x, y };
+}
+

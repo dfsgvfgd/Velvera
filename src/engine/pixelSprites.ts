@@ -2804,11 +2804,206 @@ export function getWeaponNpcSprite(frame: 0 | 1): HTMLCanvasElement {
 }
 
 /**
- * Redesigned Monumental Dark-Fantasy Sanctuary Statue (Patung Dewi Penjaga Takdir) — 220x320 pixels.
- * Ancient carved obsidian-granite monument with ornate gold relief filigree, geometric astral halo,
- * layered sculpted wings & swirling violet-gold Wish Crystal core anchored cleanly to ground y=320.
+ * Monumental Dark-Fantasy Lady Justice Sanctuary Statue (Patung Dewi Keadilan)
+ * Loaded from image_ecc57947.png with 4-edge BFS white background removal & opaque bounding crop.
  */
+const GACHA_STATUE_IMAGE_PATH = './assets/aistudio/image_ecc57947.png';
+let gachaStatueImg: HTMLImageElement | null = null;
+let gachaStatueProcessed: HTMLCanvasElement | null = null;
+let gachaStatueStarted = false;
+const gachaStatueReadyListeners = new Set<() => void>();
+
+function notifyGachaStatueReady(): void {
+  for (const cb of gachaStatueReadyListeners) {
+    try {
+      cb();
+    } catch {
+      // Ignore disposed callback races
+    }
+  }
+}
+
+function buildCroppedLadyJusticeStatue(img: HTMLImageElement): HTMLCanvasElement {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const [rawCanvas, rawCtx] = makeOffscreen(w, h);
+  rawCtx.drawImage(img, 0, 0);
+  const imgData = rawCtx.getImageData(0, 0, w, h);
+  const data = imgData.data;
+
+  // 4-edge BFS flood-fill to strip solid/near-white background without harming bright gold/pearl interior pixels
+  const total = w * h;
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  const isBgCandidate = (idx: number): boolean => {
+    const p = idx * 4;
+    const a = data[p + 3];
+    if (a <= 12) return true;
+    const r = data[p];
+    const g = data[p + 1];
+    const b = data[p + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    return minC >= 228 && maxC - minC <= 22;
+  };
+
+  const enqueueIfBg = (x: number, y: number) => {
+    const idx = y * w + x;
+    if (visited[idx]) return;
+    if (!isBgCandidate(idx)) return;
+    visited[idx] = 1;
+    queue[tail++] = idx;
+  };
+
+  for (let x = 0; x < w; x++) {
+    enqueueIfBg(x, 0);
+    enqueueIfBg(x, h - 1);
+  }
+  for (let y = 1; y < h - 1; y++) {
+    enqueueIfBg(0, y);
+    enqueueIfBg(w - 1, y);
+  }
+
+  while (head < tail) {
+    const idx = queue[head++];
+    data[idx * 4 + 3] = 0;
+    const x = idx % w;
+    const y = (idx - x) / w;
+    if (x > 0) enqueueIfBg(x - 1, y);
+    if (x + 1 < w) enqueueIfBg(x + 1, y);
+    if (y > 0) enqueueIfBg(x, y - 1);
+    if (y + 1 < h) enqueueIfBg(x, y + 1);
+  }
+
+  // Also clear enclosed interior white background pockets (between scales, arms, robes, and sword)
+  const pocketVisited = new Uint8Array(total);
+  const compQueue = new Int32Array(total);
+  for (let startIdx = 0; startIdx < total; startIdx++) {
+    if (visited[startIdx] || pocketVisited[startIdx]) continue;
+    if (!isBgCandidate(startIdx)) continue;
+    let cHead = 0;
+    let cTail = 0;
+    pocketVisited[startIdx] = 1;
+    compQueue[cTail++] = startIdx;
+    while (cHead < cTail) {
+      const idx = compQueue[cHead++];
+      const x = idx % w;
+      const y = (idx - x) / w;
+      const neighbors = [
+        x > 0 ? idx - 1 : -1,
+        x + 1 < w ? idx + 1 : -1,
+        y > 0 ? idx - w : -1,
+        y + 1 < h ? idx + w : -1,
+      ];
+      for (let k = 0; k < 4; k++) {
+        const nIdx = neighbors[k];
+        if (nIdx >= 0 && !visited[nIdx] && !pocketVisited[nIdx] && isBgCandidate(nIdx)) {
+          pocketVisited[nIdx] = 1;
+          compQueue[cTail++] = nIdx;
+        }
+      }
+    }
+    if (cTail >= 8) {
+      for (let i = 0; i < cTail; i++) {
+        const pIdx = compQueue[i];
+        visited[pIdx] = 1;
+        data[pIdx * 4 + 3] = 0;
+      }
+    }
+  }
+
+  // Gentle 1px anti-halo fringe trim on opaque pixels bordering cleared background
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (visited[idx]) continue;
+      const touchesBg =
+        visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
+      if (!touchesBg) continue;
+      const p = idx * 4;
+      const r = data[p];
+      const g = data[p + 1];
+      const b = data[p + 2];
+      const minC = Math.min(r, g, b);
+      const maxC = Math.max(r, g, b);
+      if (minC >= 205 && maxC - minC <= 26) {
+        data[p + 3] = minC >= 222 ? 0 : 96;
+      }
+    }
+  }
+
+  rawCtx.putImageData(imgData, 0, 0);
+
+  // Scan tight opaque bounding box so the pedestal rests cleanly at bottom y = height
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const a = data[(y * w + x) * 4 + 3];
+      if (a > 16) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+
+  if (maxX < minX || maxY < minY) {
+    return rawCanvas;
+  }
+
+  const cropW = maxX - minX + 1;
+  const cropH = maxY - minY + 1;
+  const targetH = 310;
+  const targetW = Math.max(64, Math.round((cropW / cropH) * targetH));
+  const [outCanvas, outCtx] = makeOffscreen(targetW, targetH);
+  outCtx.imageSmoothingEnabled = false;
+  outCtx.drawImage(rawCanvas, minX, minY, cropW, cropH, 0, 0, targetW, targetH);
+  return outCanvas;
+}
+
+function preloadGachaStatueImage(): void {
+  if (gachaStatueStarted || typeof Image === 'undefined' || typeof document === 'undefined') return;
+  gachaStatueStarted = true;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      gachaStatueProcessed = buildCroppedLadyJusticeStatue(img);
+      notifyGachaStatueReady();
+    }
+  };
+  img.src = GACHA_STATUE_IMAGE_PATH;
+  gachaStatueImg = img;
+}
+
+export function subscribeGachaStatueReady(cb: () => void): () => void {
+  gachaStatueReadyListeners.add(cb);
+  preloadGachaStatueImage();
+  if (gachaStatueProcessed) {
+    cb();
+  }
+  return () => {
+    gachaStatueReadyListeners.delete(cb);
+  };
+}
+
 export function getGachaStatueSprite(frame: 0 | 1): HTMLCanvasElement {
+  preloadGachaStatueImage();
+  if (gachaStatueProcessed) {
+    return gachaStatueProcessed;
+  }
+  if (gachaStatueImg && gachaStatueImg.complete && gachaStatueImg.naturalWidth > 0) {
+    gachaStatueProcessed = buildCroppedLadyJusticeStatue(gachaStatueImg);
+    return gachaStatueProcessed;
+  }
+
   const key = `lobby_gacha_statue_goddess_v3:${frame}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
@@ -3253,6 +3448,105 @@ export function getPortalSprite(frame: 0 | 1): HTMLCanvasElement {
   px(ctx, 85, 95, 4, 8, '#F43F5E');
 
   applyPixelOutline(canvas, '#0A0712');
+  spriteCache.set(key, canvas);
+  return canvas;
+}
+
+/**
+ * Dark Fantasy 16-bit Carved Stone Temple Exit Archway leading out under twilight sky (108x160 pixels, anchored y=160)
+ */
+export function getTempleExitSprite(frame: 0 | 1): HTMLCanvasElement {
+  const key = `temple_exit_gate_v1:${frame}`;
+  const cached = spriteCache.get(key);
+  if (cached) return cached;
+
+  const [canvas, ctx] = makeOffscreen(108, 160);
+
+  // Exterior twilight sky & misty mountain/forest horizon seen beyond the temple exit
+  fillPoly(
+    ctx,
+    [
+      [20, 148],
+      [20, 48],
+      [34, 24],
+      [54, 14],
+      [74, 24],
+      [88, 48],
+      [88, 148],
+    ],
+    '#0B132B'
+  );
+  // Subtle moonlit sky gradient bands & distant twilight mist
+  px(ctx, 24, 34, 60, 32, '#162447');
+  px(ctx, 22, 66, 64, 36, '#1F3460');
+  px(ctx, 22, 102, 64, 42, '#2B4570');
+  // Distant crescent moon & stars outside the temple
+  fillOval(ctx, 64, 46, 9, 9, '#FEF9C3');
+  fillOval(ctx, 67, 44, 7, 7, '#162447');
+  px(ctx, 36, 38, 2, 2, '#E0F2FE');
+  px(ctx, 48, 52, 2, 2, '#FEF08A');
+  px(ctx, 73, 62, 2, 2, '#E0F2FE');
+  // Distant jagged pines/ruins silhouette & ground mist
+  fillPoly(ctx, [[22, 146], [22, 122], [32, 108], [42, 126], [56, 114], [70, 128], [86, 118], [86, 146]], '#0F172A');
+  px(ctx, 22, 136, 64, 10, '#334155');
+
+  // Heavy Carved Sandstone & Basalt Temple Gate Archway
+  fillPoly(
+    ctx,
+    [
+      [54, 4],
+      [79, 16],
+      [96, 44],
+      [100, 148],
+      [105, 152],
+      [105, 160],
+      [84, 160],
+      [84, 52],
+      [71, 28],
+      [54, 18],
+      [37, 28],
+      [24, 52],
+      [24, 160],
+      [3, 160],
+      [3, 152],
+      [8, 148],
+      [12, 44],
+      [29, 16],
+    ],
+    '#232033'
+  );
+  // Inner carved highlights & gilded rune trim
+  fillPoly(ctx, [[10, 148], [14, 46], [29, 20], [34, 24], [22, 50], [21, 148]], '#3D3759');
+  fillPoly(ctx, [[98, 148], [94, 46], [79, 20], [74, 24], [86, 50], [87, 148]], '#3D3759');
+  // Threshold stepped flagstones anchored at y=160
+  px(ctx, 18, 146, 72, 7, '#475569');
+  px(ctx, 10, 153, 88, 7, '#2E3448');
+  px(ctx, 24, 147, 60, 2, '#94A3B8');
+
+  // Open heavy iron-strapped timber temple doors swung outward inside jambs
+  px(ctx, 21, 56, 7, 90, '#3F2718');
+  px(ctx, 80, 56, 7, 90, '#3F2718');
+  px(ctx, 21, 72, 7, 4, '#B09567');
+  px(ctx, 21, 114, 7, 4, '#B09567');
+  px(ctx, 80, 72, 7, 4, '#B09567');
+  px(ctx, 80, 114, 7, 4, '#B09567');
+
+  // Keystone emblem & mossy weathered stones
+  fillPoly(ctx, [[54, 4], [61, 13], [54, 22], [47, 13]], '#D4AF37');
+  px(ctx, 52, 11, 4, 4, '#FEF08A');
+  px(ctx, 12, 142, 12, 4, '#1E3A2A');
+  px(ctx, 84, 138, 12, 4, '#1E3A2A');
+
+  // Warm iron wall lanterns flanking the exit arch
+  const glowR = frame === 1 ? '#FEF08A' : '#FACC15';
+  px(ctx, 8, 74, 8, 12, '#475569');
+  px(ctx, 10, 77, 4, 7, '#EA580C');
+  px(ctx, 11, 78, 2, 4, glowR);
+  px(ctx, 92, 74, 8, 12, '#475569');
+  px(ctx, 94, 77, 4, 7, '#EA580C');
+  px(ctx, 95, 78, 2, 4, glowR);
+
+  applyPixelOutline(canvas, '#090910');
   spriteCache.set(key, canvas);
   return canvas;
 }

@@ -70,6 +70,8 @@ export interface UiStrings {
   stageUnlocked: string;
   stageLocked: string;
   stageEnterBtn: string;
+  stageResumeBtn: string;
+  stageSavedBadge: string;
   draftTitle: string;
   draftSubtitle: string;
   draftSubSkillBadge: string;
@@ -120,6 +122,10 @@ export interface UiStrings {
   settingsKeysTitle: string;
   settingsResetKeys: string;
   settingsPressKey: string;
+  settingsTabGeneral: string;
+  settingsTabAudio: string;
+  settingsTabDisplay: string;
+  settingsTabControls: string;
   // Character / Weapon Modals
   sanctumTitle: string;
   sanctumTabCharacter: string;
@@ -187,6 +193,8 @@ export interface UiStrings {
   bgmShuffleOff: string;
   bgmTrackListTitle: string;
   bgmLoopAllHint: string;
+  bgmEmptySlotBadge: string;
+  bgmSilentStatus: string;
 }
 
 const ID_STRINGS: UiStrings = {
@@ -253,6 +261,8 @@ const ID_STRINGS: UiStrings = {
   stageUnlocked: 'Terbuka',
   stageLocked: 'Terkunci',
   stageEnterBtn: 'Masuk Stage',
+  stageResumeBtn: 'Lanjutkan',
+  stageSavedBadge: 'Tersimpan',
   draftTitle: 'PILIH BERKAH STAGE',
   draftSubtitle: 'Pilih 1 peningkatan untuk memperkuat pertarungan menuju ruangan berikutnya.',
   draftSubSkillBadge: 'Sub-Skill',
@@ -302,6 +312,10 @@ const ID_STRINGS: UiStrings = {
   settingsKeysTitle: 'Kontrol Keyboard',
   settingsResetKeys: 'Reset Tombol',
   settingsPressKey: 'Tekan Tombol...',
+  settingsTabGeneral: 'Umum',
+  settingsTabAudio: 'Audio',
+  settingsTabDisplay: 'Tampilan',
+  settingsTabControls: 'Kontrol',
   sanctumTitle: 'MENU KARAKTER & SANCTUM',
   sanctumTabCharacter: 'Karakter',
   sanctumTabSkills: 'Skill',
@@ -349,7 +363,7 @@ const ID_STRINGS: UiStrings = {
   bestiaryStageLootLabel: 'Drop Material',
   bestiaryDefeatedLabel: 'Dikalahkan',
   bgmLibraryTitle: 'PUSTAKA BGM',
-  bgmLibrarySubtitle: 'Koleksi 10 musik latar orkestra dark-fantasy & lagu resmi dungeon.',
+  bgmLibrarySubtitle: 'Pemutar OST MP3 dark-fantasy resmi (slot kosong tetap hening).',
   bgmMusicNoteBtn: 'Pustaka BGM',
   bgmPlayPauseBtn: 'Putar / Jeda BGM',
   bgmNowPlaying: 'Sedang Diputar',
@@ -362,8 +376,10 @@ const ID_STRINGS: UiStrings = {
   bgmShuffleBtn: 'Acak',
   bgmShuffleOn: 'Acak: ON',
   bgmShuffleOff: 'Acak: OFF',
-  bgmTrackListTitle: 'Daftar 10 Trek BGM',
-  bgmLoopAllHint: 'Putar berulang otomatis dari Trek 01 hingga Trek 10',
+  bgmTrackListTitle: 'Daftar 10 Slot BGM (MP3 OST)',
+  bgmLoopAllHint: 'Putar berulang otomatis lagu MP3 tersedia (melewati slot kosong)',
+  bgmEmptySlotBadge: 'SLOT KOSONG',
+  bgmSilentStatus: 'Hening',
 };
 
 const EN_STRINGS: UiStrings = {
@@ -430,6 +446,8 @@ const EN_STRINGS: UiStrings = {
   stageUnlocked: 'Unlocked',
   stageLocked: 'Locked',
   stageEnterBtn: 'Enter Stage',
+  stageResumeBtn: 'Continue',
+  stageSavedBadge: 'Saved',
   draftTitle: 'CHOOSE STAGE BLESSING',
   draftSubtitle: 'Pick 1 upgrade before advancing to the next chamber.',
   draftSubSkillBadge: 'Sub-Skill',
@@ -479,6 +497,10 @@ const EN_STRINGS: UiStrings = {
   settingsKeysTitle: 'Keyboard Controls',
   settingsResetKeys: 'Reset Keys',
   settingsPressKey: 'Press Key...',
+  settingsTabGeneral: 'General',
+  settingsTabAudio: 'Audio',
+  settingsTabDisplay: 'Display',
+  settingsTabControls: 'Controls',
   sanctumTitle: 'CHARACTER & SANCTUM',
   sanctumTabCharacter: 'Character',
   sanctumTabSkills: 'Skills',
@@ -526,7 +548,7 @@ const EN_STRINGS: UiStrings = {
   bestiaryStageLootLabel: 'Material Drops',
   bestiaryDefeatedLabel: 'Defeated',
   bgmLibraryTitle: 'BGM LIBRARY',
-  bgmLibrarySubtitle: 'Collection of 10 dark-fantasy sanctuary & dungeon soundtracks.',
+  bgmLibrarySubtitle: 'Official dark-fantasy MP3 OST player (empty slots remain silent).',
   bgmMusicNoteBtn: 'BGM Library',
   bgmPlayPauseBtn: 'Play / Pause BGM',
   bgmNowPlaying: 'Now Playing',
@@ -539,8 +561,10 @@ const EN_STRINGS: UiStrings = {
   bgmShuffleBtn: 'Shuffle',
   bgmShuffleOn: 'Shuffle: ON',
   bgmShuffleOff: 'Shuffle: OFF',
-  bgmTrackListTitle: '10 Soundtrack Tracks',
-  bgmLoopAllHint: 'Seamless loop from Track 01 through Track 10',
+  bgmTrackListTitle: '10 BGM Slots (MP3 OST)',
+  bgmLoopAllHint: 'Seamless loop across assigned MP3 tracks (skips empty slots)',
+  bgmEmptySlotBadge: 'EMPTY SLOT',
+  bgmSilentStatus: 'Silent',
 };
 
 export function getUiStrings(lang: LanguageCode = 'id'): UiStrings {
@@ -550,6 +574,8 @@ export function getUiStrings(lang: LanguageCode = 'id'): UiStrings {
 export function getLobbyPropTitle(kind: LobbyInteractableKind, lang: LanguageCode = 'id'): string {
   if (lang === 'en') {
     switch (kind) {
+      case 'temple_exit':
+        return 'Temple Exit';
       case 'gacha_statue':
         return 'Gacha';
       case 'training_dummy':
@@ -567,6 +593,8 @@ export function getLobbyPropTitle(kind: LobbyInteractableKind, lang: LanguageCod
     }
   }
   switch (kind) {
+    case 'temple_exit':
+      return 'Keluar Kuil';
     case 'gacha_statue':
       return 'Gacha';
     case 'training_dummy':

@@ -451,6 +451,31 @@ export type KeyActionId =
 
 export type Keybindings = Record<KeyActionId, string>;
 
+export interface SavedDungeonRun {
+  stage: number;
+  subStage: number;
+  characterId: CharacterId;
+  hp: number;
+  mp: number;
+  score: number;
+  kills: number;
+  elapsedSec: number;
+  silver: number;
+  gemsEarned: number;
+  goldEarned: number;
+  shardsEarned: number;
+  essenceEarned: number;
+  runSubSkills: RunSubSkillEntry[];
+  runInventory: RunInventoryEntry[];
+  runTempBuffs: {
+    atkPct: number;
+    speedPct: number;
+    critPct: number;
+    maxHpFlat: number;
+  };
+  savedAt: number;
+}
+
 export interface SaveData {
   gems: number; // Mata uang premium (untuk Gacha)
   gold: number; // Untuk Upgrade & Toko Senjata
@@ -511,6 +536,7 @@ export interface SaveData {
   audioSettings: AudioSettings;
   mobileControls: MobileControlsSettings;
   keybindings: Keybindings;
+  savedDungeonRun?: SavedDungeonRun | null;
 }
 
 export type StageWeatherType =
@@ -554,6 +580,7 @@ export interface MinimapSnapshot {
 }
 
 export type LobbyInteractableKind =
+  | 'temple_exit'
   | 'stage_portal'
   | 'gacha_statue'
   | 'weapon_shop'

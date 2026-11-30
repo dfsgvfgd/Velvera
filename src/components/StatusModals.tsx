@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Lock, Music, Settings, Skull, Swords, X } from 'lucide-react';
+import { Heart, Lock, Music, Play, Settings, Skull, Swords, X } from 'lucide-react';
 import { getUiStrings } from '../game/i18n';
 import {
   formatPctValue,
@@ -19,6 +19,7 @@ import type {
   ChestChoiceOption,
   LanguageCode,
   RunSummary,
+  SavedDungeonRun,
   SkillDraftOption,
   SubSkillId,
 } from '../game/types';
@@ -291,7 +292,9 @@ interface StageSelectModalProps {
   open: boolean;
   language?: LanguageCode;
   highestStage: number;
+  savedRun?: SavedDungeonRun | null;
   onSelectStage: (stage: number) => void;
+  onResumeSavedRun?: () => void;
   onClose: () => void;
 }
 
@@ -299,7 +302,9 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
   open,
   language = 'id',
   highestStage,
+  savedRun = null,
   onSelectStage,
+  onResumeSavedRun,
   onClose,
 }) => {
   if (!open) return null;
@@ -311,6 +316,7 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={t.stageSelectTitle}
+      data-testid="stage-select-modal"
     >
       <div className="df-modal-frame w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-lg overflow-hidden shadow-2xl">
         <div className="df-modal-header shrink-0 flex items-center justify-between px-5 py-4 [@media(max-height:520px)]:px-4 [@media(max-height:520px)]:py-2">
@@ -341,23 +347,23 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
           {Array.from({ length: 10 }, (_, idx) => {
             const stageNum = idx + 1;
             const unlocked = stageNum <= Math.max(1, highestStage);
+            const hasSavedHere = unlocked && Boolean(savedRun && savedRun.stage === stageNum && savedRun.hp > 0);
             const title = getLocalizedStageTitle(stageNum, language);
             const bossName = STAGE_BOSS_NAMES[idx] ?? `Boss ${stageNum}`;
             const bgmName = getLocalizedStageBgm(stageNum, language);
 
             return (
-              <button
+              <div
                 key={stageNum}
-                type="button"
-                disabled={!unlocked}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onSelectStage(stageNum);
-                }}
+                role="group"
+                aria-label={`Stage ${stageNum}: ${title}`}
+                data-testid={`stage-card-${stageNum}`}
                 className={`p-3.5 rounded-md border text-left flex items-center justify-between gap-3 ${
-                  unlocked
-                    ? 'bg-[#141622] hover:bg-[#1E1B32] border-[#383C54] hover:border-[#C084FC] cursor-pointer'
-                    : 'bg-[#0B0C12] border-[#1E2030] opacity-55 cursor-not-allowed'
+                  hasSavedHere
+                    ? 'bg-[#1B172C] border-[#FACC15]/85 shadow-[0_0_14px_rgba(250,204,21,0.16)]'
+                    : unlocked
+                      ? 'bg-[#141622] hover:bg-[#1E1B32] border-[#383C54] hover:border-[#C084FC]'
+                      : 'bg-[#0B0C12] border-[#1E2030] opacity-55'
                 }`}
               >
                 <div className="min-w-0">
@@ -367,6 +373,14 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
                     </span>
                     <span className="text-[#475569]">·</span>
                     <span className="text-[#F8FAFC]">{title}</span>
+                    {hasSavedHere && savedRun && (
+                      <span
+                        data-testid="stage-saved-badge"
+                        className="px-1.5 py-0.5 rounded bg-[#3B2A09] border border-[#FACC15]/70 text-[10px] font-mono-num font-bold text-[#FDE047]"
+                      >
+                        {t.stageSavedBadge}: {savedRun.stage}-{savedRun.subStage}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1.5 text-xs text-[#FECACA] mt-1">
@@ -380,12 +394,36 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
                   </div>
                 </div>
 
-                <div className="shrink-0">
+                <div className="shrink-0 flex flex-col items-end gap-1.5">
                   {unlocked ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#7E22CE] text-[#FFFFFF] text-xs font-bold">
-                      <Swords className="w-3.5 h-3.5" />
-                      <span>{t.stageEnterBtn}</span>
-                    </span>
+                    <>
+                      {hasSavedHere && onResumeSavedRun && (
+                        <button
+                          type="button"
+                          data-testid="stage-resume-btn"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            onResumeSavedRun();
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#FACC15] hover:bg-[#FDE047] text-[#09090E] text-xs font-bold cursor-pointer shadow"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>{t.stageResumeBtn}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid={`stage-enter-${stageNum}`}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onSelectStage(stageNum);
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#7E22CE] hover:bg-[#9333EA] text-[#FFFFFF] text-xs font-bold cursor-pointer"
+                      >
+                        <Swords className="w-3.5 h-3.5" />
+                        <span>{t.stageEnterBtn}</span>
+                      </button>
+                    </>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#181A24] text-[#64748B] text-[11px] font-semibold">
                       <Lock className="w-3.5 h-3.5" />
@@ -393,7 +431,7 @@ export const StageSelectModal: React.FC<StageSelectModalProps> = ({
                     </span>
                   )}
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>

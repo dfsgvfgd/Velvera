@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { SaveData } from './types';
 import {
   ALL_MOBILE_BUTTON_IDS,
+  clearSavedDungeonRun,
   createInitialSaveData,
   DEFAULT_KEYBINDINGS,
   DEFAULT_MOBILE_CONTROLS,
@@ -17,8 +18,11 @@ import {
   persistSaveData,
   resetMobileControlsStorage,
   resetSaveData,
+  sanitizeSavedDungeonRun,
+  saveActiveRunToSaveData,
 } from './storage';
 import {
+  ALL_SSR_HERO_POOL,
   calculateSsrRate,
   claimDailyQuestReward,
   claimDailyReward,
@@ -107,6 +111,7 @@ import {
   getNextBgmTrackId,
   getPrevBgmTrackId,
   mapContextBgmToPlaylistId,
+  PLAYABLE_BGM_TRACKS,
 } from '../engine/audio';
 import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
 import {
@@ -135,6 +140,7 @@ import {
 } from './comboChain';
 import {
   getLobbyRoomProps,
+  getLobbyRoomSpawnX,
   getLobbyRoomWidth,
   LOBBY_ENCHANT_W,
   LOBBY_GROUND_Y,
@@ -143,7 +149,6 @@ import {
 import { SkillVfxPool } from '../engine/skillVfx';
 import { getSanctumNavForScope, getScopeForSanctumTab } from './sanctumNav';
 import { getStageLayout, getTerrainYFromSegments, validateStageLayout } from './stageLayouts';
-import { ALL_BGM_TRACK_IDS, BGM_TRACKS, getBgmVoiceLevels } from '../engine/audio';
 import {
   getVelveraPoseKey,
   VELVERA_DUAL_BLADES_ART_PATH,
@@ -183,14 +188,26 @@ import {
   SERAPHINA_SKILL_ICON_PATHS,
   SERAPHINA_STAFF_ART_PATH,
 } from '../engine/heroSheetAssets';
-import { computeTargetCameraY, computeViewportCameraFit } from './cameraView';
+import {
+  addDampedTrauma,
+  computePixelScreenShake,
+  computeTargetCameraY,
+  computeViewportCameraFit,
+} from './cameraView';
 
-test('gacha hard pity guarantees SSR Velvera at pull 80 and resets pity to 0', () => {
+test('gacha hard pity guarantees SSR across unified 6-hero pool and resets pity to 0', () => {
   const base = createInitialSaveData();
   const nearPity = { ...base, gems: 1000, pityCount: HARD_PITY_LIMIT - 1 };
   assert.equal(calculateSsrRate(HARD_PITY_LIMIT - 1), 1);
+  assert.equal(ALL_SSR_HERO_POOL.length, 6);
 
-  const { nextSave, record } = performSinglePull(nearPity, { rng: () => 0.999, now: 1000 });
+  // First roll triggers pity (0.999 < 1), second roll 0.01 selects index 0 (Velvera)
+  let seq = 0;
+  const rolls = [0.999, 0.01];
+  const { nextSave, record } = performSinglePull(nearPity, {
+    rng: () => rolls[seq++] ?? 0.01,
+    now: 1000,
+  });
   assert.equal(record.rarity, 'SSR');
   assert.equal(record.itemId, 'char_velvera_ssr');
   assert.equal(nextSave.pityCount, 0);
@@ -512,11 +529,11 @@ test('Lyra character has faster martial stats, dedicated active skill pool, and 
     'lyra_phoenix_uppercut',
   ]);
 
+  // Roll index 2 (2.5 / 6 = 0.416) selects Lyra from unified ALL_SSR_HERO_POOL
   const nearPity = { ...lyraSave, gems: 1000, pityCount: HARD_PITY_LIMIT - 1 };
   const firstPull = performSinglePull(nearPity, {
-    rng: () => 0.999,
+    rng: () => 2.5 / 6,
     now: 2000,
-    bannerId: 'lyra',
   });
   assert.equal(firstPull.record.rarity, 'SSR');
   assert.equal(firstPull.record.itemId, 'char_lyra_ssr');
@@ -527,7 +544,7 @@ test('Lyra character has faster martial stats, dedicated active skill pool, and 
 
   const dupPull = performSinglePull(
     { ...firstPull.nextSave, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.999, now: 2100, bannerId: 'lyra' }
+    { rng: () => 2.5 / 6, now: 2100 }
   );
   assert.equal(dupPull.record.isDuplicate, true);
   assert.equal(dupPull.nextSave.lyraAwakening, 1);
@@ -617,12 +634,11 @@ test('Luna (hooded scythe) and Seraphina (witch) have 5 dedicated skills, weapon
   assert.equal(witchForged.witchWeapon.forgeLevel, 2);
   assert.ok(witchForged.unlockedWitchWeapons.includes('amethyst_lantern_rod'));
 
-  // Gacha SSR banner pulls unlock Luna & Witch first, then increment Awakening on duplicates
+  // Unified gacha SSR pool unlocks Luna (idx 1) and Witch/Seraphina (idx 3), then increments Awakening on duplicates
   const nearPityLuna = { ...rich, pityCount: HARD_PITY_LIMIT - 1 };
   const lunaPull = performSinglePull(nearPityLuna, {
-    rng: () => 0.999,
+    rng: () => 1.5 / 6,
     now: 3000,
-    bannerId: 'luna',
   });
   assert.equal(lunaPull.record.rarity, 'SSR');
   assert.equal(lunaPull.record.itemId, 'char_luna_ssr');
@@ -632,16 +648,15 @@ test('Luna (hooded scythe) and Seraphina (witch) have 5 dedicated skills, weapon
 
   const lunaDup = performSinglePull(
     { ...lunaPull.nextSave, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.999, now: 3100, bannerId: 'luna' }
+    { rng: () => 1.5 / 6, now: 3100 }
   );
   assert.equal(lunaDup.record.isDuplicate, true);
   assert.equal(lunaDup.nextSave.lunaAwakening, 1);
 
   const nearPityWitch = { ...rich, pityCount: HARD_PITY_LIMIT - 1 };
   const witchPull = performSinglePull(nearPityWitch, {
-    rng: () => 0.999,
+    rng: () => 3.5 / 6,
     now: 4000,
-    bannerId: 'witch',
   });
   assert.equal(witchPull.record.rarity, 'SSR');
   assert.equal(witchPull.record.itemId, 'char_witch_ssr');
@@ -980,10 +995,22 @@ test('combo timer percentage depletes proportionally and lobby/enchant rooms exp
 
   const mainProps = getLobbyRoomProps('main', 'id');
   assert.equal(mainProps.some((p) => p.kind === 'weapon_shop'), false);
+  assert.equal(mainProps.some((p) => p.kind === 'temple_exit'), true);
   assert.equal(mainProps.some((p) => p.kind === 'gacha_statue'), true);
   assert.equal(mainProps.some((p) => p.kind === 'training_dummy'), true);
   assert.equal(mainProps.some((p) => p.kind === 'stage_portal'), true);
   assert.equal(mainProps.some((p) => p.kind === 'enchant_portal'), true);
+
+  const templeExit = mainProps.find((p) => p.kind === 'temple_exit')!;
+  const gacha = mainProps.find((p) => p.kind === 'gacha_statue')!;
+  const enchantPortal = mainProps.find((p) => p.kind === 'enchant_portal')!;
+  const mainSpawnX = getLobbyRoomSpawnX('main');
+  // Temple exit stays on far-left corner clear of player spawn; Gacha sits on the right near Enchant portal with clear separation
+  assert.ok(templeExit.x < 180);
+  assert.ok(Math.abs(mainSpawnX - templeExit.x) >= 200);
+  assert.ok(enchantPortal.x > 1400);
+  assert.ok(gacha.x > enchantPortal.x);
+  assert.ok(gacha.x - enchantPortal.x >= 250);
 
   const enchantProps = getLobbyRoomProps('enchant', 'id');
   const merchant = enchantProps.find((p) => p.kind === 'weapon_shop');
@@ -1203,33 +1230,24 @@ test('ATK_PER_CHAR_LEVEL scales attack by +1 per level, Daily Quests track & res
   assert.equal(getClaimableDailyQuestCount(resetDay2, day2), 0);
 });
 
-test('all 13 BGM tracks, boosted volume balance, and stereo pan layout are valid and non-silent', () => {
-  assert.equal(ALL_BGM_TRACK_IDS.length, 13);
-  for (const id of ['title', 'lobby', 'enchant'] as const) {
-    assert.ok(ALL_BGM_TRACK_IDS.includes(id));
-    const spec = BGM_TRACKS[id];
-    assert.ok(spec.melody.some((f) => f > 0));
-    assert.equal(spec.drumPattern.replace(/\./g, '').length, 0);
+test('damped screen shake caps multi-hit trauma, snaps to integers <= 9px, and zeroes out at rest', () => {
+  // Multi-hit stacking diminishes instead of pinning immediately to 1.0
+  let trauma = 0;
+  for (let i = 0; i < 6; i++) {
+    trauma = addDampedTrauma(trauma, 0.25);
   }
-  for (let s = 1; s <= 10; s++) {
-    const id = `stage_${s}` as keyof typeof BGM_TRACKS;
-    const spec = BGM_TRACKS[id];
-    assert.ok(spec, `Missing ${id}`);
-    assert.ok(spec.melody.some((f) => f > 0));
-    assert.ok(spec.bass.some((f) => f > 0));
-    assert.ok(spec.stepMs >= 120 && spec.stepMs <= 300);
-  }
+  assert.ok(trauma > 0.25 && trauma <= 0.78, `Expected capped damped trauma, got ${trauma}`);
 
-  const sanctuaryLevels = getBgmVoiceLevels(true);
-  const stageLevels = getBgmVoiceLevels(false);
-  assert.ok(sanctuaryLevels.leadGain >= 0.12);
-  assert.ok(stageLevels.leadGain >= 0.13);
-  assert.ok(stageLevels.bassGain >= 0.14);
-  assert.ok(stageLevels.kickGain >= 0.2);
-  // Balanced L/R panning around center (bass centered at 0, harmony left, lead/hihat slightly right)
-  assert.equal(stageLevels.panBass, 0);
-  assert.ok(stageLevels.panHarmony < 0 && stageLevels.panLead > 0);
-  assert.ok(Math.abs(stageLevels.panHarmony) <= 0.35 && Math.abs(stageLevels.panHihat) <= 0.35);
+  // Resting or tiny trauma must produce exact zero offset (no idle micro-jitter)
+  assert.deepEqual(computePixelScreenShake(0, 1.25), { x: 0, y: 0 });
+  assert.deepEqual(computePixelScreenShake(0.03, 2.5), { x: 0, y: 0 });
+
+  // Active shake produces exact integer offsets within [-9, 9]
+  for (let i = 0; i < 25; i++) {
+    const offset = computePixelScreenShake(0.95, i * 0.13);
+    assert.ok(Number.isInteger(offset.x) && Number.isInteger(offset.y));
+    assert.ok(Math.abs(offset.x) <= 9 && Math.abs(offset.y) <= 9);
+  }
 });
 
 test('new 5 sub-skills, 5 run items, 2 combos, weapon skin VFX palettes, and mobile v1->v2 interact migration work', () => {
@@ -1587,30 +1605,30 @@ test('Seraphina, Lyra, Lyria, and Ren definitions, skills, gacha unlocks, weapon
     ['weakness_sight', 'endless_mp', 'one_hp']
   );
 
-  // Gacha unlocks + awakenings for Lyria and Ren via hard pity (unlock at A0, duplicate at A1)
+  // Gacha unlocks + awakenings for Lyria (idx 4 -> 4.5/6) and Ren (idx 5 -> 5.5/6) via hard pity
   const lyriaPityPull = performSinglePull(
     { ...fresh, gems: 500, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.5, now: 10000, bannerId: 'lyria' }
+    { rng: () => 4.5 / 6, now: 10000 }
   );
   assert.equal(lyriaPityPull.record.itemId, 'char_lyria_ssr');
   assert.equal(lyriaPityPull.nextSave.lyriaUnlocked, true);
   assert.equal(lyriaPityPull.nextSave.lyriaAwakening, 0);
   const lyriaDupPull = performSinglePull(
     { ...lyriaPityPull.nextSave, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.5, now: 11000, bannerId: 'lyria' }
+    { rng: () => 4.5 / 6, now: 11000 }
   );
   assert.equal(lyriaDupPull.nextSave.lyriaAwakening, 1);
 
   const renPityPull = performSinglePull(
     { ...fresh, gems: 500, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.5, now: 20000, bannerId: 'ren' }
+    { rng: () => 5.5 / 6, now: 20000 }
   );
   assert.equal(renPityPull.record.itemId, 'char_ren_ssr');
   assert.equal(renPityPull.nextSave.renUnlocked, true);
   assert.equal(renPityPull.nextSave.renAwakening, 0);
   const renDupPull = performSinglePull(
     { ...renPityPull.nextSave, pityCount: HARD_PITY_LIMIT - 1 },
-    { rng: () => 0.5, now: 21000, bannerId: 'ren' }
+    { rng: () => 5.5 / 6, now: 21000 }
   );
   assert.equal(renDupPull.nextSave.renAwakening, 1);
 
@@ -2122,44 +2140,153 @@ test('permanent character passives (PASIF KARAKTER) apply real gameplay stat bon
   assert.ok(velStats.critMultiplier >= 1.85 - 1e-9);
 });
 
-test('10-track BGM playlist covers uploaded MP3s, calm Sanctuary/Enchant tracks, and loops/shuffles cleanly', () => {
+test('10-slot BGM playlist contains strictly 4 uploaded MP3s + 6 empty silent slots and skips empty slots cleanly', () => {
   assert.equal(BGM_PLAYLIST.length, 10);
-  assert.equal(BGM_PLAYLIST[0].title, 'Glimmer of Hope');
-  assert.equal(BGM_PLAYLIST[4].title, "The Enchanter's Study");
+  assert.equal(PLAYABLE_BGM_TRACKS.length, 4);
 
   const mp3Entries = BGM_PLAYLIST.filter((t) => t.source === 'mp3');
+  const emptyEntries = BGM_PLAYLIST.filter((t) => t.source === 'empty');
+  assert.equal(mp3Entries.length, 4);
+  assert.equal(emptyEntries.length, 6);
+  for (const emptyTrack of emptyEntries) {
+    assert.equal(emptyTrack.mp3Url, null);
+    assert.equal(emptyTrack.durationSec, 0);
+  }
+
   assert.deepEqual(
-    mp3Entries.map((t) => ({ title: t.title, mp3Url: t.mp3Url })),
+    mp3Entries.map((t) => ({ id: t.id, title: t.title, mp3Url: t.mp3Url })),
     [
       {
+        id: 'track_02',
         title: 'In Limine Tenebrarum',
         mp3Url: './assets/aistudio/In_limine_tenebrarum_b2916203.mp3',
       },
       {
+        id: 'track_03',
         title: 'Labyrinthum Noctis',
         mp3Url: './assets/aistudio/Labyrinthum_Noctis_dab5b21a.mp3',
       },
       {
+        id: 'track_04',
         title: 'Janua Mortis',
         mp3Url: './assets/aistudio/Janua_Mortis_59b1db44.mp3',
       },
       {
+        id: 'track_06',
         title: 'Sanguis Antiquus',
         mp3Url: './assets/aistudio/Sanguis_Antiquus_77e4538d.mp3',
       },
     ]
   );
 
+  // Next/Prev/Shuffle must jump straight to playable MP3 tracks and skip empty slots
+  assert.equal(getNextBgmTrackId('track_01', false), 'track_02');
+  assert.equal(getNextBgmTrackId('track_06', false), 'track_02');
+  assert.equal(getPrevBgmTrackId('track_02'), 'track_06');
+  assert.equal(getPrevBgmTrackId('track_01'), 'track_06');
+
+  // Context BGM preserves slot mapping (unassigned slots stay silent, stage 1/2/5/6 map to MP3s)
   assert.equal(mapContextBgmToPlaylistId('lobby'), 'track_01');
   assert.equal(mapContextBgmToPlaylistId('enchant'), 'track_05');
-  assert.equal(getNextBgmTrackId('track_10', false), 'track_01');
-  assert.equal(getPrevBgmTrackId('track_01'), 'track_10');
+  assert.equal(mapContextBgmToPlaylistId('stage_1'), 'track_02');
+  assert.equal(mapContextBgmToPlaylistId('stage_2'), 'track_03');
+  assert.equal(mapContextBgmToPlaylistId('stage_5'), 'track_04');
+  assert.equal(mapContextBgmToPlaylistId('stage_6'), 'track_06');
 
   for (let i = 0; i < 10; i++) {
     const picked = getNextBgmTrackId('track_02', true, () => (i + 0.5) / 10);
-    assert.notEqual(picked, 'track_02', 'Shuffle should pick a different track');
+    assert.notEqual(picked, 'track_02', 'Shuffle should pick a different playable MP3 track');
+    const pickedEntry = BGM_PLAYLIST.find((t) => t.id === picked);
+    assert.equal(pickedEntry?.source, 'mp3');
   }
 });
+
+test('savedDungeonRun persists alive run across reloads, rejects dead runs, and clears on defeat', () => {
+  const store = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+  (globalThis as unknown as { window?: unknown }).window = {
+    localStorage: mockLocalStorage,
+  };
+
+  try {
+    const base = createInitialSaveData();
+    assert.equal(base.savedDungeonRun, null);
+
+    // Dead snapshots (hp <= 0) or invalid stage ranges must be ignored
+    assert.equal(
+      sanitizeSavedDungeonRun({
+        stage: 3,
+        subStage: 2,
+        characterId: 'velvera',
+        hp: 0,
+        mp: 50,
+      }),
+      null
+    );
+    assert.equal(
+      sanitizeSavedDungeonRun({
+        stage: 99,
+        subStage: 2,
+        characterId: 'velvera',
+        hp: 100,
+        mp: 50,
+      }),
+      null
+    );
+
+    const aliveSnapshot = {
+      stage: 3,
+      subStage: 4,
+      characterId: 'velvera' as const,
+      hp: 420,
+      mp: 95,
+      score: 1850,
+      kills: 24,
+      elapsedSec: 112.4,
+      silver: 140,
+      gemsEarned: 160,
+      goldEarned: 450,
+      shardsEarned: 6,
+      essenceEarned: 12,
+      runSubSkills: [{ id: 'sub_fireball' as const, level: 2 }],
+      runInventory: [{ uid: 'item-1', id: 'boots_swift' as const, level: 2 }],
+      runTempBuffs: { atkPct: 0.08, speedPct: 0.04, critPct: 0, maxHpFlat: 20 },
+      savedAt: 1700000000000,
+    };
+
+    const withSaved = saveActiveRunToSaveData(base, aliveSnapshot);
+    assert.equal(withSaved.savedDungeonRun?.stage, 3);
+    assert.equal(withSaved.savedDungeonRun?.subStage, 4);
+    assert.equal(withSaved.savedDungeonRun?.hp, 420);
+
+    persistSaveData(withSaved);
+    const reloaded = loadSaveData();
+    assert.equal(reloaded.savedDungeonRun?.stage, 3);
+    assert.equal(reloaded.savedDungeonRun?.subStage, 4);
+    assert.equal(reloaded.savedDungeonRun?.hp, 420);
+    assert.equal(reloaded.savedDungeonRun?.runSubSkills[0]?.id, 'sub_fireball');
+    assert.equal(reloaded.savedDungeonRun?.runInventory[0]?.id, 'boots_swift');
+
+    // Defeat clears saved run and persists null across reload
+    const afterDefeat = clearSavedDungeonRun(reloaded);
+    assert.equal(afterDefeat.savedDungeonRun, null);
+    persistSaveData(afterDefeat);
+    const reloadedAfterDefeat = loadSaveData();
+    assert.equal(reloadedAfterDefeat.savedDungeonRun, null);
+  } finally {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  }
+});
+
 
 
 

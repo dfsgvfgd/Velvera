@@ -89,9 +89,12 @@ import type {
   RunSummary,
   RunTempBuffId,
   SaveData,
+  SavedDungeonRun,
   SubSkillId,
 } from '../game/types';
 import {
+  addDampedTrauma,
+  computePixelScreenShake,
   computeTargetCameraY,
   computeViewportCameraFit,
 } from '../game/cameraView';
@@ -113,12 +116,14 @@ import {
   getOrangeChestSprite,
   getPortalSprite,
   getRenSprite,
+  getTempleExitSprite,
   getTombSprite,
   getTrainingDummySprite,
   getVelveraSprite,
   getWeaponNpcSprite,
   getWhiteCatNpcSprite,
   getWitchSprite,
+  subscribeGachaStatueReady,
   type EnemyAnimPose,
   type VelveraAnimFrame,
 } from './pixelSprites';
@@ -453,6 +458,7 @@ export class DungeonEngine {
   // Boss Red Danger Zones & Lobby Training Dummy
   private dangerZones: BossDangerZone[] = [];
   private nextDangerZoneId = 1;
+  private templeExitCooldown = 0;
   private dummyHitTimer = 0;
   private dummyLastHitAt = -999;
   private dummyIdleSec = 0;
@@ -489,6 +495,10 @@ export class DungeonEngine {
   private lobbyTorchY = 245;
   private pausedFrameRendered = false;
   private loopActive = false;
+  private cachedMinimapLayoutRef: StageLayout | null = null;
+  private cachedMinimapPlatforms: Array<{ x: number; y: number; w: number }> = [];
+  private cachedMinimapFloorSegments: StageLayout['floorSegments'] = [];
+  private unsubscribeStatueReady: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -548,9 +558,16 @@ export class DungeonEngine {
       this.pausedFrameRendered = false;
     };
     lobbyImg.src = './assets/aistudio/image_ab0f9618.png';
+    this.unsubscribeStatueReady = subscribeGachaStatueReady(() => {
+      this.pausedFrameRendered = false;
+    });
     this.setupListeners();
     this.handleResize();
     this.startLoop();
+  }
+
+  private addShakeTrauma(impulse: number, maxCap = 0.78): void {
+    this.trauma = addDampedTrauma(this.trauma, impulse, maxCap);
   }
 
   private getActiveSkillBar(): [ActiveSkillId, ActiveSkillId, ActiveSkillId] {
@@ -817,6 +834,7 @@ export class DungeonEngine {
     this.hp = this.stats.maxHp;
     this.mp = this.stats.maxMp;
     this.lobbyRoom = room;
+    this.templeExitCooldown = 0.6;
     this.mode = 'lobby';
     this.enemies = [];
     this.dangerZones = [];
@@ -886,6 +904,90 @@ export class DungeonEngine {
     gameAudio.setBgmTrack(room === 'enchant' ? 'enchant' : 'lobby');
     this.emitHud(true);
     this.ensureLoopRunning();
+  }
+
+  exportSavedRunSnapshot(): SavedDungeonRun | null {
+    if ((this.mode !== 'playing' && this.mode !== 'paused') || this.hp <= 0) {
+      return null;
+    }
+    return {
+      stage: Math.max(1, Math.min(10, this.stage)),
+      subStage: Math.max(1, Math.min(5, this.subStage)),
+      characterId: this.save.selectedCharacter,
+      hp: Math.max(1, Math.round(this.hp)),
+      mp: Math.max(0, Math.round(this.mp)),
+      score: Math.max(0, Math.round(this.score)),
+      kills: Math.max(0, Math.floor(this.kills)),
+      elapsedSec: Math.max(0, Number(this.elapsedSec.toFixed(1))),
+      silver: Math.max(0, Math.round(this.runSilver)),
+      gemsEarned: Math.max(0, Math.round(this.gemsEarned)),
+      goldEarned: Math.max(0, Math.round(this.goldEarned)),
+      shardsEarned: Math.max(0, Math.round(this.shardsEarned)),
+      essenceEarned: Math.max(0, Math.round(this.essenceEarned)),
+      runSubSkills: this.runSubSkills.map((s) => ({ id: s.id, level: s.level })),
+      runInventory: this.runInventory.map((item) => ({ uid: item.uid, id: item.id, level: item.level })),
+      runTempBuffs: { ...this.runTempBuffs },
+      savedAt: Date.now(),
+    };
+  }
+
+  resumeSavedRun(saved: SavedDungeonRun): void {
+    this.runSubSkills = saved.runSubSkills.map((s) => ({ id: s.id, level: s.level }));
+    this.runInventory = saved.runInventory.map((item) => ({ uid: item.uid, id: item.id, level: item.level }));
+    this.runTempBuffs = { ...saved.runTempBuffs };
+    this.runSilver = Math.max(0, saved.silver);
+    this.catMerchant = null;
+    this.catMerchantOffers = [];
+    this.bossDeathSpot = null;
+    this.portalScale = 1;
+    this.portalSpawnProgress = 1;
+    this.stats = computePlayerStats(this.save, this.runInventory, this.runTempBuffs, this.runSubSkills);
+    if (this.save.selectedCharacter === 'ren') {
+      this.stats.maxHp = 1;
+      this.hp = 1;
+      this.mp = this.stats.maxMp;
+    } else {
+      this.hp = Math.max(1, Math.min(this.stats.maxHp, saved.hp));
+      this.mp = Math.max(0, Math.min(this.stats.maxMp, saved.mp));
+    }
+    this.stage = Math.max(1, Math.min(10, saved.stage));
+    this.subStage = Math.max(1, Math.min(5, saved.subStage));
+    this.ensureLoopRunning();
+    this.score = Math.max(0, saved.score);
+    this.kills = Math.max(0, saved.kills);
+    this.comboHits = 0;
+    this.elapsedSec = Math.max(0, saved.elapsedSec);
+    this.gemsEarned = Math.max(0, saved.gemsEarned);
+    this.goldEarned = Math.max(0, saved.goldEarned);
+    this.shardsEarned = Math.max(0, saved.shardsEarned);
+    this.essenceEarned = Math.max(0, saved.essenceEarned);
+    this.auraOverdriveTimer = 0;
+    this.abyssalShieldTimer = 0;
+    this.darkCloakTimer = 0;
+    this.lunaSoulStacks = 0;
+    this.lunaFrenzyTimer = 0;
+    this.runicShieldCooldown = this.save.selectedCharacter === 'lyria' ? 15.0 : 0;
+    this.runicShieldHp = this.save.selectedCharacter === 'lyria' ? Math.round(this.stats.maxHp * 0.15) : 0;
+    this.playerHitFlash = 0;
+    this.hurtBlinkTimer = 0;
+    this.invulnTimer = 0;
+    this.skillCooldowns = [0, 0, 0];
+    this.subSkillCooldowns = [0, 0, 0, 0, 0, 0, 0, 0];
+    this.dashCooldown = 0;
+    this.comboChain = createInitialComboChainState();
+    this.dangerZones = [];
+    this.playerHazards = [];
+    this.pool.clear();
+    this.skillVfx.clear();
+    this.lunaCastFx = null;
+    this.delayedSkillEvents = [];
+    this.activeVortexes = [];
+    this.activeBoomerangs = [];
+    this.activeOrbitBlades = [];
+    this.clearHeldInputs();
+    this.mode = 'playing';
+    this.setupRoom(this.stage, this.subStage);
+    this.emitHud(true);
   }
 
   startNewRun(startStage = 1, startSubStage = 1): void {
@@ -1317,6 +1419,8 @@ export class DungeonEngine {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.resizeObserver?.disconnect();
+    this.unsubscribeStatueReady?.();
+    this.unsubscribeStatueReady = null;
   }
 
   clearHeldInputs(): void {
@@ -1334,9 +1438,9 @@ export class DungeonEngine {
     const customEv = ev as CustomEvent<{ intensity?: number }>;
     const intensity =
       typeof customEv.detail?.intensity === 'number'
-        ? Math.max(0.15, Math.min(1, customEv.detail.intensity))
-        : 0.5;
-    this.trauma = Math.min(1, Math.max(this.trauma, intensity));
+        ? Math.max(0.12, Math.min(0.75, customEv.detail.intensity))
+        : 0.42;
+    this.addShakeTrauma(intensity, 0.78);
   };
 
   private onVisibilityChange = (): void => {
@@ -1460,13 +1564,18 @@ export class DungeonEngine {
     if (this.mode !== 'lobby') return null;
     const pcx = this.px + this.pw * 0.5;
     const props = this.getLobbyProps();
+    let bestKind: LobbyInteractableKind | null = null;
+    let bestDist = Infinity;
     for (let i = 0; i < props.length; i++) {
       if (props[i].kind === 'training_dummy') continue;
-      if (Math.abs(pcx - props[i].x) < 92) {
-        return props[i].kind;
+      const d = Math.abs(pcx - props[i].x);
+      const maxRange = props[i].kind === 'gacha_statue' ? 108 : 92;
+      if (d < maxRange && d < bestDist) {
+        bestDist = d;
+        bestKind = props[i].kind;
       }
     }
-    return null;
+    return bestKind;
   }
 
   private getNearInteractable(): 'portal' | 'chest' | 'tomb' | 'supply' | 'cat_merchant' | null {
@@ -1768,7 +1877,7 @@ export class DungeonEngine {
   }
 
   private updateLobby(dt: number): void {
-    this.trauma = Math.max(0, this.trauma - dt * 2.4);
+    this.trauma = Math.max(0, this.trauma - dt * 3.0);
     this.roomBannerTimer = Math.max(0, this.roomBannerTimer - dt);
     this.dummyHitTimer = Math.max(0, this.dummyHitTimer - dt);
     this.auraOverdriveTimer = Math.max(0, this.auraOverdriveTimer - dt);
@@ -1838,8 +1947,23 @@ export class DungeonEngine {
     this.squashX += (1 - this.squashX) * Math.min(1, dt * 14);
     this.squashY += (1 - this.squashY) * Math.min(1, dt * 14);
 
+    this.templeExitCooldown = Math.max(0, this.templeExitCooldown - dt);
     this.updatePlayerMovement(dt);
     this.updateSmoothCharacterPose(dt);
+
+    // Allow walking all the way into the far-left corner temple exit doorway to leave the temple cleanly
+    if (this.lobbyRoom === 'main' && this.templeExitCooldown <= 0 && this.px <= 44) {
+      const kb = this.save.keybindings;
+      const movingLeft =
+        this.keysHeld.has(kb.left) || this.keysHeld.has('ArrowLeft') || this.touchMoveDir === -1;
+      if (movingLeft) {
+        this.templeExitCooldown = 1.0;
+        this.clearHeldInputs();
+        gameAudio.playPortal();
+        this.callbacks.onLobbyInteract('temple_exit');
+        return;
+      }
+    }
 
     const activeWorldW = this.getActiveWorldW();
     const targetCamX = Math.max(
@@ -1874,7 +1998,7 @@ export class DungeonEngine {
 
   private updatePlaying(dt: number): void {
     this.elapsedSec += dt;
-    this.trauma = Math.max(0, this.trauma - dt * 2.4);
+    this.trauma = Math.max(0, this.trauma - dt * 3.0);
     this.playerHitFlash = Math.max(0, this.playerHitFlash - dt);
     this.hurtBlinkTimer = Math.max(0, this.hurtBlinkTimer - dt);
     this.roomBannerTimer = Math.max(0, this.roomBannerTimer - dt);
@@ -2035,7 +2159,7 @@ export class DungeonEngine {
       const z = this.dangerZones[i];
       z.timer -= dt;
       if (z.timer <= 0) {
-        this.trauma = Math.min(1, this.trauma + 0.25);
+        this.addShakeTrauma(0.24);
         this.pool.spawnBurst(z.x, z.y, 18, [z.color, '#FACC15', '#FCA5A5'], 80, 260, 5, true);
         if (Math.hypot(pcx - z.x, pcy - z.y) <= z.radius + 18) {
           this.damagePlayer(z.damage);
@@ -2078,7 +2202,7 @@ export class DungeonEngine {
           }
         }
         if (triggered) {
-          this.trauma = Math.min(1, this.trauma + 0.2);
+          this.addShakeTrauma(0.18);
           gameAudio.playHit(true);
           this.skillVfx.spawn({
             kind: 'star_pillar',
@@ -2196,7 +2320,7 @@ export class DungeonEngine {
       }
 
       if (v.life <= 0) {
-        this.trauma = Math.min(1, this.trauma + 0.25);
+        this.addShakeTrauma(0.22);
         this.skillVfx.spawn({
           kind: 'curse_sigil',
           x: v.x,
@@ -2931,7 +3055,7 @@ export class DungeonEngine {
     if (skillId === 'luna_soul_harvest') {
       // Lifesteal Cast Activation: crimson-violet reaping scythe crescent + inward shadow blades + blood drain tendrils
       this.comboStep = 3;
-      this.trauma = Math.min(1, this.trauma + 0.36);
+      this.addShakeTrauma(0.3);
       this.lunaCastFx = { kind: 'lifesteal', timer: 0.3, maxTimer: 0.3 };
       this.skillVfx.spawn({
         kind: 'inward_motes',
@@ -3153,7 +3277,7 @@ export class DungeonEngine {
     } else if (skillId === 'luna_lunar_eclipse') {
       // Crescent Eclipse Dome AoE: brief lunar corona ring + crescent arc on cast before dome blooms
       this.comboStep = 2;
-      this.trauma = Math.min(1, this.trauma + 0.44);
+      this.addShakeTrauma(0.36);
       this.lunaCastFx = { kind: 'eclipse', timer: 0.26, maxTimer: 0.26 };
       const domeX = cx + this.facing * 34;
       const domeY = cy - 8;
@@ -3244,7 +3368,7 @@ export class DungeonEngine {
       this.delayedSkillEvents.push({
         delay: 0.42,
         run: () => {
-          this.trauma = Math.min(1, this.trauma + 0.28);
+          this.addShakeTrauma(0.24);
           this.pool.spawnBurst(domeX, domeY, 22, ['#E0F2FE', '#818CF8', lunaStyle.bladeGlow], 100, 320, 5, true);
           strikeDome(0.75, true);
         },
@@ -3312,7 +3436,7 @@ export class DungeonEngine {
       this.comboStep = 2;
       this.pvy = -410;
       this.grounded = false;
-      this.trauma = Math.min(1, this.trauma + 0.3);
+      this.addShakeTrauma(0.26);
       this.skillVfx.spawn({
         kind: 'tornado_column',
         x: cx,
@@ -3351,7 +3475,7 @@ export class DungeonEngine {
       this.comboStep = 3;
       this.auraOverdriveTimer = 5.0;
       this.abyssalShieldTimer = 5.0;
-      this.trauma = Math.min(1, this.trauma + 0.4);
+      this.addShakeTrauma(0.32);
       this.skillVfx.spawn({
         kind: 'arcane_rune_shield',
         x: cx,
@@ -3404,7 +3528,7 @@ export class DungeonEngine {
       }
     } else if (skillId === 'void_tempest') {
       // Vortex: swirling purple pixel singularity vortex pulling non-boss targets inward
-      this.trauma = Math.min(1, this.trauma + 0.35);
+      this.addShakeTrauma(0.3);
       this.skillVfx.spawn({
         kind: 'singularity',
         x: cx,
@@ -3612,7 +3736,7 @@ export class DungeonEngine {
       }
     } else if (skillId === 'demon_eclipse') {
       // Dark Surge: ground eruption shadow spikes + Abyssal Demon Wings + 5 violet demon lances
-      this.trauma = Math.min(1, this.trauma + 0.45);
+      this.addShakeTrauma(0.38);
       const groundY = this.getTerrainYAt(cx + this.facing * 36);
       this.skillVfx.spawn({
         kind: 'floor_shadow_spikes',
@@ -3828,7 +3952,7 @@ export class DungeonEngine {
       }
     } else if (skillId === 'witch_starfall_meteor') {
       // Rotating Astral Star Crystals that detonate into Vertical Starlight Pillars on impact
-      this.trauma = Math.min(1, this.trauma + 0.42);
+      this.addShakeTrauma(0.34);
       this.skillVfx.spawn({
         kind: 'curse_sigil',
         x: cx + this.facing * 120,
@@ -3966,7 +4090,7 @@ export class DungeonEngine {
     } else if (skillId === 'luna_abyssal_execution') {
       // Dark Cloak & Reaper's Frenzy: Reaper's Grace passive adds +2s duration (5s -> 7s)
       this.comboStep = 3;
-      this.trauma = Math.min(1, this.trauma + 0.52);
+      this.addShakeTrauma(0.42);
       this.darkCloakTimer = 7.0;
       this.lunaFrenzyTimer = 7.0;
       this.lunaCastFx = { kind: 'eclipse', timer: 0.3, maxTimer: 0.3 };
@@ -4040,7 +4164,7 @@ export class DungeonEngine {
       // Heavy gauntlet ground-shatter slam with crimson shockwave ring
       this.comboStep = 3;
       this.pvy = Math.max(this.pvy, 280);
-      this.trauma = Math.min(1, this.trauma + 0.5);
+      this.addShakeTrauma(0.4);
       const slamX = cx + this.facing * 24;
       const groundY = this.mode === 'lobby' ? LOBBY_GROUND_Y : this.getTerrainYAt(slamX);
       this.skillVfx.spawn({
@@ -4099,7 +4223,7 @@ export class DungeonEngine {
       this.pvy = -445;
       this.pvx = this.facing * 240;
       this.grounded = false;
-      this.trauma = Math.min(1, this.trauma + 0.34);
+      this.addShakeTrauma(0.28);
       const upperX = cx + this.facing * 32;
       this.skillVfx.spawn({
         kind: 'tornado_column',
@@ -4153,7 +4277,7 @@ export class DungeonEngine {
       }
     } else if (skillId === 'witch_arcane_lightning') {
       // Seraphina Arcane Shield: 5s violet-pink magic barrier (-40% DMG taken) + starlight thunder strikes
-      this.trauma = Math.min(1, this.trauma + 0.36);
+      this.addShakeTrauma(0.3);
       this.abyssalShieldTimer = 5.0;
       this.pool.spawnText(cx, this.py - 24, 'ARCANE SHIELD (-40% DMG)', '#F5D0FE', 1.05, 'chain');
       this.skillVfx.spawn({
@@ -4253,7 +4377,7 @@ export class DungeonEngine {
     } else if (skillId === 'witch_chrono_nova') {
       // Seraphina Celestial Nova: Grand Celestial Staff dual-sweep sharp violet-pink wave + 4% Max HP heal
       this.comboStep = 3;
-      this.trauma = Math.min(1, this.trauma + 0.36);
+      this.addShakeTrauma(0.3);
       this.invulnTimer = Math.max(this.invulnTimer, 0.35);
       for (const dir of [-1, 1] as const) {
         this.skillVfx.spawn({
@@ -4434,7 +4558,7 @@ export class DungeonEngine {
       }
     } else if (skillId === 'lyria_astral_vortex') {
       // Lyria Skill 3: Astral Vortex swirling blue-gold galaxy spiral pulling monsters inward
-      this.trauma = Math.min(1, this.trauma + 0.35);
+      this.addShakeTrauma(0.28);
       const vortexX = cx + this.facing * 145;
       const vortexY = cy;
       const { damage, isCrit } = calculateSkillDamage(this.stats, skillId, skillLevel, Math.random, chainDmgMult);
@@ -4468,7 +4592,7 @@ export class DungeonEngine {
     } else if (skillId === 'lyria_dark_tome') {
       // Lyria Skill 4: Dark Tome turquoise rune seal pulsing wide AoE starlight shockwaves
       this.comboStep = 3;
-      this.trauma = Math.min(1, this.trauma + 0.38);
+      this.addShakeTrauma(0.32);
       const sealX = cx + this.facing * 42;
       this.skillVfx.spawn({
         kind: 'dark_tome_aura',
@@ -5588,7 +5712,7 @@ export class DungeonEngine {
     );
 
     if (hitCriticalCombo) {
-      this.trauma = Math.min(1, this.trauma + 0.55);
+      this.addShakeTrauma(0.45);
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.055);
       this.pool.spawnBurst(
         this.px + this.pw * 0.5,
@@ -5612,7 +5736,7 @@ export class DungeonEngine {
       this.emitHud(true);
     } else if (isCrit || this.comboStep === 3) {
       this.hitstopTimer = Math.max(this.hitstopTimer, isCrit ? 0.045 : 0.032);
-      this.trauma = Math.min(1, this.trauma + (isCrit ? 0.28 : 0.18));
+      this.addShakeTrauma(isCrit ? 0.22 : 0.14);
     }
 
     if (enemy.hp <= 0) {
@@ -5643,7 +5767,7 @@ export class DungeonEngine {
       this.callbacks.onMonsterKilled(enemy.kind);
     }
     this.hitstopTimer = Math.max(this.hitstopTimer, enemy.kind === 'boss' ? 0.08 : 0.04);
-    this.trauma = Math.min(1, this.trauma + (enemy.kind === 'boss' ? 0.65 : 0.25));
+    this.addShakeTrauma(enemy.kind === 'boss' ? 0.58 : 0.2, enemy.kind === 'boss' ? 0.85 : 0.78);
     gameAudio.playKill();
     const cx = enemy.x + enemy.w * 0.5;
     const cy = enemy.y + enemy.h * 0.5;
@@ -5698,7 +5822,7 @@ export class DungeonEngine {
       }
     }
     this.hp = Math.max(0, this.hp - finalDmg);
-    this.trauma = Math.min(1, this.trauma + (shieldUp || absorbedByRunic ? 0.22 : 0.42));
+    this.addShakeTrauma(shieldUp || absorbedByRunic ? 0.18 : 0.34);
     this.hitstopTimer = shieldUp || absorbedByRunic ? 0.02 : 0.04;
     gameAudio.playPlayerHurt();
     this.pool.spawnBurst(
@@ -5803,7 +5927,7 @@ export class DungeonEngine {
       if (p.kind === 'meteor' && p.fromPlayer) {
         const floorHere = this.mode === 'lobby' ? LOBBY_GROUND_Y : this.getTerrainYAt(p.x);
         if (p.y >= floorHere - 8) {
-          this.trauma = Math.min(1, this.trauma + 0.22);
+          this.addShakeTrauma(0.18);
           this.skillVfx.spawn({
             kind: 'star_pillar',
             x: p.x,
@@ -6610,7 +6734,7 @@ export class DungeonEngine {
               });
               e.stateTimer = 0.25;
             } else {
-              this.trauma = Math.min(1, this.trauma + 0.35);
+              this.addShakeTrauma(0.3);
               this.skillVfx.spawn({
                 kind: 'boss_shockwave',
                 x: ecx,
@@ -6840,6 +6964,16 @@ export class DungeonEngine {
     const activeSynergies = computeRunItemBonuses(this.runInventory).activeSynergies;
     const activeItemSubCombos = computeItemSubSkillCombos(this.runInventory, this.runSubSkills);
 
+    if (this.cachedMinimapLayoutRef !== this.currentLayout) {
+      this.cachedMinimapLayoutRef = this.currentLayout;
+      this.cachedMinimapPlatforms = this.currentLayout.platforms.map((p) => ({
+        x: p.x,
+        y: p.y,
+        w: p.w,
+      }));
+      this.cachedMinimapFloorSegments = this.currentLayout.floorSegments;
+    }
+
     this.callbacks.onHudUpdate({
       characterId: this.save.selectedCharacter,
       lobbyRoom: this.lobbyRoom,
@@ -6911,8 +7045,8 @@ export class DungeonEngine {
             ? { x: this.catMerchant.x, y: this.catMerchant.y }
             : null,
         supplyChests: this.supplyChests.map((s) => ({ x: s.x, y: s.y, opened: s.opened })),
-        platforms: this.currentLayout.platforms.map((p) => ({ x: p.x, y: p.y, w: p.w })),
-        floorSegments: this.currentLayout.floorSegments,
+        platforms: this.cachedMinimapPlatforms,
+        floorSegments: this.cachedMinimapFloorSegments,
       },
     });
   }
@@ -6923,11 +7057,9 @@ export class DungeonEngine {
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     ctx.save();
-    const shakeMag = this.trauma * this.trauma * 14;
-    const shakeX = shakeMag > 0.2 ? (Math.random() * 2 - 1) * shakeMag : 0;
-    const shakeY = shakeMag > 0.2 ? (Math.random() * 2 - 1) * shakeMag : 0;
+    const shake = computePixelScreenShake(this.trauma, this.ambientTime, 9);
 
-    ctx.translate(this.offsetX + shakeX, this.offsetY + shakeY);
+    ctx.translate(Math.round(this.offsetX) + shake.x, Math.round(this.offsetY) + shake.y);
     ctx.scale(this.scale, this.scale);
     const activeCamX = this.mode === 'title' ? 0 : Math.round(this.camX);
     const activeCamY = this.mode === 'title' ? 0 : Math.round(this.camY);
@@ -7531,13 +7663,20 @@ export class DungeonEngine {
     const pFrame: 0 | 1 = Math.floor(this.ambientTime * 5) % 2 === 0 ? 0 : 1;
     const nearKind = this.getNearLobbyObject();
 
+    const statueSprite = getGachaStatueSprite(pFrame);
+    const statueW = statueSprite.width;
+    const statueH = statueSprite.height;
+
     for (let i = 0; i < props.length; i++) {
       const prop = props[i];
       // Crisp floor contact shadow right along ground baseline so bases anchor cleanly
       const shadowHalfW =
         prop.kind === 'gacha_statue'
-          ? 96
-          : prop.kind === 'stage_portal' || prop.kind === 'enchant_portal' || prop.kind === 'return_portal'
+          ? Math.round(statueW * 0.42)
+          : prop.kind === 'temple_exit' ||
+              prop.kind === 'stage_portal' ||
+              prop.kind === 'enchant_portal' ||
+              prop.kind === 'return_portal'
             ? 46
             : prop.kind === 'weapon_shop'
               ? 40
@@ -7551,17 +7690,29 @@ export class DungeonEngine {
       ctx.fill();
       ctx.restore();
 
-      if (prop.kind === 'gacha_statue') {
-        // Soft divine sanctuary light bloom behind the monumental praying Goddess Statue
+      if (prop.kind === 'temple_exit') {
+        const spr = getTempleExitSprite(pFrame);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.drawImage(this.warmGlowCanvas, Math.round(prop.x - 110), Math.round(prop.y - 115 - 110), 220, 220);
+        ctx.restore();
+        ctx.drawImage(spr, Math.round(prop.x - 54), prop.y - 160, 108, 160);
+      } else if (prop.kind === 'gacha_statue') {
+        // Soft divine sanctuary light bloom behind the Lady Justice statue
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const divinePulse = 0.92 + Math.sin(this.ambientTime * 2.4) * 0.08;
-        const r = 138 * divinePulse;
-        ctx.drawImage(this.divineGlowCanvas, Math.round(prop.x - r), Math.round(prop.y - 196 - r), r * 2, r * 2);
+        const r = 134 * divinePulse;
+        ctx.drawImage(this.divineGlowCanvas, Math.round(prop.x - r), Math.round(prop.y - statueH * 0.62 - r), r * 2, r * 2);
         ctx.restore();
 
-        const spr = getGachaStatueSprite(pFrame);
-        ctx.drawImage(spr, Math.round(prop.x - 110), prop.y - 320, 220, 320);
+        ctx.drawImage(
+          statueSprite,
+          Math.round(prop.x - statueW * 0.5),
+          prop.y - statueH,
+          statueW,
+          statueH
+        );
       } else if (prop.kind === 'weapon_shop') {
         const spr = getWeaponNpcSprite(pFrame);
         ctx.save();
@@ -7596,17 +7747,19 @@ export class DungeonEngine {
       }
 
       ctx.save();
-      ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+      ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
       const labelY =
         prop.kind === 'gacha_statue'
-          ? prop.y - 332
-          : prop.kind === 'stage_portal' || prop.kind === 'enchant_portal' || prop.kind === 'return_portal'
-            ? prop.y - 170
-            : prop.kind === 'weapon_shop'
-              ? prop.y - 134
-              : prop.kind === 'enchant_altar'
-                ? prop.y - 114
-                : prop.y - 114;
+          ? prop.y - statueH - 12
+          : prop.kind === 'temple_exit'
+            ? prop.y - 178
+            : prop.kind === 'stage_portal' || prop.kind === 'enchant_portal' || prop.kind === 'return_portal'
+              ? prop.y - 170
+              : prop.kind === 'weapon_shop'
+                ? prop.y - 134
+                : prop.kind === 'enchant_altar'
+                  ? prop.y - 114
+                  : prop.y - 114;
       const w = ctx.measureText(prop.label).width + 20;
       ctx.fillStyle = 'rgba(11, 10, 18, 0.86)';
       ctx.fillRect(Math.round(prop.x - w * 0.5), labelY - 12, Math.round(w), 22);
@@ -7634,23 +7787,27 @@ export class DungeonEngine {
         const iKey = formatKeyCodeLabel(this.save.keybindings.interact);
         const isEn = this.save.language === 'en';
         const actionLabel =
-          nearKind === 'gacha_statue'
-            ? `[${iKey}] ${isEn ? 'Open Gacha' : 'Buka Gacha'}`
-            : nearKind === 'weapon_shop'
-              ? `[${iKey}] ${isEn ? 'Weapon Shop' : 'Toko Senjata'}`
-              : nearKind === 'stage_portal'
-                ? `[${iKey}] ${isEn ? 'Select Stage' : 'Pilih Stage'}`
-                : nearKind === 'enchant_portal'
-                  ? `[${iKey}] ${isEn ? 'Enchant Room ->' : 'Ruang Enchant ->'}`
-                  : nearKind === 'return_portal'
-                    ? `[${iKey}] ${isEn ? '<- Main Lobby' : '<- Lobi Utama'}`
-                    : `[${iKey}] ${isEn ? 'Enchant Altar' : 'Altar Enchant'}`;
+          nearKind === 'temple_exit'
+            ? `[${iKey}] ${isEn ? '<- Leave Temple' : '<- Keluar Kuil'}`
+            : nearKind === 'gacha_statue'
+              ? `[${iKey}] ${isEn ? 'Open Gacha' : 'Buka Gacha'}`
+              : nearKind === 'weapon_shop'
+                ? `[${iKey}] ${isEn ? 'Weapon Shop' : 'Toko Senjata'}`
+                : nearKind === 'stage_portal'
+                  ? `[${iKey}] ${isEn ? 'Select Stage' : 'Pilih Stage'}`
+                  : nearKind === 'enchant_portal'
+                    ? `[${iKey}] ${isEn ? 'Enchant Room ->' : 'Ruang Enchant ->'}`
+                    : nearKind === 'return_portal'
+                      ? `[${iKey}] ${isEn ? '<- Main Lobby' : '<- Lobi Utama'}`
+                      : `[${iKey}] ${isEn ? 'Enchant Altar' : 'Altar Enchant'}`;
         const promptY =
           nearKind === 'gacha_statue'
-            ? prop.y - 372
-            : nearKind === 'stage_portal' || nearKind === 'enchant_portal' || nearKind === 'return_portal'
-              ? prop.y - 212
-              : prop.y - 178;
+            ? prop.y - statueH - 52
+            : nearKind === 'temple_exit'
+              ? prop.y - 220
+              : nearKind === 'stage_portal' || nearKind === 'enchant_portal' || nearKind === 'return_portal'
+                ? prop.y - 212
+                : prop.y - 178;
         this.drawWorldPrompt(ctx, prop.x, promptY, actionLabel, prop.accent);
       }
     }
@@ -7664,7 +7821,7 @@ export class DungeonEngine {
     borderCol: string
   ): void {
     ctx.save();
-    ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
+    ctx.font = '700 12px system-ui, -apple-system, "Segoe UI", sans-serif';
     const w = ctx.measureText(label).width + 20;
     ctx.fillStyle = 'rgba(13, 12, 20, 0.92)';
     ctx.fillRect(Math.round(targetX - w * 0.5), promptY, Math.round(w), 26);
@@ -8264,6 +8421,101 @@ export class DungeonEngine {
     }
   }
 
+  private paintFantasyTempleAccents(
+    octx: CanvasRenderingContext2D,
+    totalW: number,
+    includeWallBays: boolean
+  ): void {
+    // 1. Ornate 16-bit Fantasy Temple Upper Cornice, Corbels & Mossy Frieze
+    octx.fillStyle = 'rgba(13, 11, 24, 0.56)';
+    octx.fillRect(0, 0, totalW, 38);
+    octx.fillStyle = '#2B2440';
+    octx.fillRect(0, 34, totalW, 6);
+    octx.fillStyle = '#9C7E54';
+    octx.fillRect(0, 40, totalW, 2);
+
+    // Carved stone dentil / corbel trim & hanging moss along top frieze (stays above windows/torches)
+    for (let x = 28; x < totalW; x += 48) {
+      octx.fillStyle = '#1D192D';
+      octx.fillRect(x, 42, 16, 6);
+      octx.fillStyle = '#383052';
+      octx.fillRect(x + 2, 42, 12, 2);
+      if ((x / 48) % 5 === 0) {
+        octx.fillStyle = '#143326';
+        octx.fillRect(x - 6, 42, 18, 7);
+        octx.fillStyle = '#1E4D38';
+        octx.fillRect(x - 2, 49, 8, 7);
+      }
+    }
+
+    // Far-left exterior twilight mist blending gently into the Temple Exit gate
+    const exitMist = octx.createLinearGradient(0, 0, 210, 0);
+    exitMist.addColorStop(0, 'rgba(30, 58, 138, 0.24)');
+    exitMist.addColorStop(0.55, 'rgba(56, 189, 248, 0.08)');
+    exitMist.addColorStop(1, 'rgba(13, 12, 22, 0)');
+    octx.fillStyle = exitMist;
+    octx.fillRect(0, 42, 210, LOBBY_GROUND_Y - 42);
+
+    // Right-side divine sanctuary aura hint behind Enchant Portal & Lady Justice statue
+    const rightSanctum = octx.createLinearGradient(totalW - 760, 0, totalW, 0);
+    rightSanctum.addColorStop(0, 'rgba(13, 12, 22, 0)');
+    rightSanctum.addColorStop(0.55, 'rgba(126, 34, 206, 0.09)');
+    rightSanctum.addColorStop(1, 'rgba(212, 175, 55, 0.12)');
+    octx.fillStyle = rightSanctum;
+    octx.fillRect(totalW - 760, 42, 760, LOBBY_GROUND_Y - 42);
+
+    // 2. Stained-Glass Arcane Temple Lancets & Censers (ONLY on procedural fallback so baked image windows/torches remain unobstructed)
+    if (includeWallBays) {
+      for (let x = 220; x < totalW - 120; x += 360) {
+        octx.fillStyle = 'rgba(12, 10, 26, 0.55)';
+        octx.beginPath();
+        octx.arc(x + 48, 140, 44, Math.PI, 0);
+        octx.lineTo(x + 92, 340);
+        octx.lineTo(x + 4, 340);
+        octx.closePath();
+        octx.fill();
+
+        octx.strokeStyle = 'rgba(138, 111, 77, 0.42)';
+        octx.lineWidth = 4;
+        octx.stroke();
+
+        octx.fillStyle = 'rgba(126, 34, 206, 0.16)';
+        octx.fillRect(x + 14, 140, 68, 188);
+        octx.fillStyle = 'rgba(192, 132, 252, 0.22)';
+        octx.beginPath();
+        octx.arc(x + 48, 140, 22, 0, Math.PI * 2);
+        octx.fill();
+        octx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+        octx.fillRect(x + 46, 106, 4, 220);
+        octx.fillRect(x + 14, 198, 68, 4);
+
+        const cx = x + 48;
+        octx.fillStyle = '#475569';
+        octx.fillRect(cx - 1, 42, 2, 34);
+        octx.fillStyle = '#D4AF37';
+        octx.fillRect(cx - 7, 74, 14, 4);
+        octx.fillStyle = '#9333EA';
+        octx.fillRect(cx - 5, 78, 10, 12);
+        octx.fillStyle = '#F3E8FF';
+        octx.fillRect(cx - 2, 81, 4, 6);
+        octx.fillStyle = '#D4AF37';
+        octx.fillRect(cx - 4, 90, 8, 3);
+      }
+    }
+
+    // 3. Temple Sanctuary Floor & Gold/Arcane Trim Curb
+    octx.fillStyle = '#1E1A2E';
+    octx.fillRect(0, LOBBY_GROUND_Y, totalW, 8);
+    octx.fillStyle = '#9C7E54';
+    octx.fillRect(0, LOBBY_GROUND_Y, totalW, 3);
+    for (let x = 40; x < totalW; x += 240) {
+      octx.fillStyle = 'rgba(212, 175, 55, 0.28)';
+      octx.fillRect(x, LOBBY_GROUND_Y + 2, 18, 4);
+      octx.fillStyle = 'rgba(168, 85, 247, 0.2)';
+      octx.fillRect(x + 110, LOBBY_GROUND_Y + 3, 28, 3);
+    }
+  }
+
   private buildLobbyBackdrop(): HTMLCanvasElement {
     const off = document.createElement('canvas');
     off.width = LOBBY_MAIN_W;
@@ -8271,81 +8523,55 @@ export class DungeonEngine {
     const octx = off.getContext('2d')!;
     octx.imageSmoothingEnabled = false;
 
-    // Deep underground cavern & vaulted masonry gradient (dim so characters/NPCs pop)
+    // Deep underground cavern & ancient fantasy temple gradient
     const sky = octx.createLinearGradient(0, 0, 0, LOBBY_H - 110);
-    sky.addColorStop(0, '#090812');
-    sky.addColorStop(0.55, '#131121');
-    sky.addColorStop(1, '#0D0C16');
+    sky.addColorStop(0, '#090814');
+    sky.addColorStop(0.55, '#151226');
+    sky.addColorStop(1, '#0D0C18');
     octx.fillStyle = sky;
     octx.fillRect(0, 0, LOBBY_MAIN_W, LOBBY_H);
 
-    // Subtle cavern ashlar stone wall courses across background (muted contrast)
-    for (let y = 24; y < LOBBY_GROUND_Y; y += 28) {
+    // Temple ashlar masonry stone courses
+    for (let y = 40; y < LOBBY_GROUND_Y; y += 28) {
       const rowOffset = ((y / 28) % 2) * 32;
       for (let x = -32 + rowOffset; x < LOBBY_MAIN_W; x += 64) {
         const shade = ((x * 7 + y * 13) % 5);
-        octx.fillStyle = shade === 0 ? '#181526' : shade === 1 ? '#141220' : '#100E1B';
+        octx.fillStyle = shade === 0 ? '#1A172B' : shade === 1 ? '#151324' : '#110F1D';
         octx.fillRect(x + 1, y + 1, 61, 25);
       }
     }
 
-    // Recessed Gothic Vaulted Alcoves / Arched Windows
-    for (let wx = 130; wx < LOBBY_MAIN_W; wx += 360) {
-      octx.fillStyle = '#090812';
-      octx.beginPath();
-      octx.arc(wx + 60, 145, 58, Math.PI, 0);
-      octx.lineTo(wx + 118, 390);
-      octx.lineTo(wx + 2, 390);
-      octx.closePath();
-      octx.fill();
-
-      octx.strokeStyle = '#2A253F';
-      octx.lineWidth = 6;
-      octx.stroke();
-
-      // Muted stained glass glow inside gothic arch
-      octx.fillStyle = 'rgba(88, 28, 135, 0.24)';
-      octx.fillRect(wx + 20, 145, 80, 230);
-      octx.fillStyle = '#1E1A33';
-      octx.fillRect(wx + 57, 102, 6, 280);
-      octx.fillRect(wx + 16, 210, 88, 6);
+    // Carved temple pillars with gilded rune bands & moss plinths
+    const pillarH = LOBBY_GROUND_Y - 40;
+    for (let px = 190; px < LOBBY_MAIN_W; px += 360) {
+      octx.fillStyle = '#1B182C';
+      octx.fillRect(px, 40, 56, pillarH);
+      octx.fillStyle = '#28233E';
+      octx.fillRect(px + 6, 40, 12, pillarH);
+      octx.fillStyle = '#0F0D1A';
+      octx.fillRect(px + 40, 40, 10, pillarH);
+      octx.fillStyle = '#363052';
+      octx.fillRect(px - 6, 38, 68, 16);
+      octx.fillRect(px - 6, LOBBY_GROUND_Y - 22, 68, 22);
+      octx.fillStyle = '#9C7E54';
+      octx.fillRect(px - 4, 54, 64, 3);
+      octx.fillRect(px - 4, LOBBY_GROUND_Y - 25, 64, 3);
+      // Carved glowing temple runes on columns
+      octx.fillStyle = 'rgba(192, 132, 252, 0.35)';
+      octx.fillRect(px + 24, 150, 6, 12);
+      octx.fillRect(px + 24, 240, 6, 12);
     }
 
-    // Carved Ribbed Stone Pillars with Caps & Plinths
-    const pillarH = LOBBY_GROUND_Y - 28;
-    for (let px = 56; px < LOBBY_MAIN_W; px += 310) {
-      octx.fillStyle = '#191728';
-      octx.fillRect(px, 28, 64, pillarH);
-      octx.fillStyle = '#252238';
-      octx.fillRect(px + 8, 28, 14, pillarH);
-      octx.fillStyle = '#0E0C18';
-      octx.fillRect(px + 44, 28, 12, pillarH);
-      // Stone bands & bronze brackets
-      octx.fillStyle = '#332E4A';
-      octx.fillRect(px - 8, 26, 80, 18);
-      octx.fillRect(px - 6, LOBBY_GROUND_Y - 22, 76, 22);
-      octx.fillStyle = '#8A6F4D';
-      octx.fillRect(px - 4, 44, 72, 4);
-      octx.fillRect(px - 4, LOBBY_GROUND_Y - 26, 72, 4);
-      for (let py = 86; py < LOBBY_GROUND_Y - 40; py += 46) {
-        octx.fillStyle = '#0E0C18';
-        octx.fillRect(px, py, 64, 2);
-      }
-    }
-
-    // Underground Sanctuary Floor Masonry with Warm Rim Top
+    // Underground Sanctuary Floor Masonry
     octx.fillStyle = '#0D0C16';
     octx.fillRect(0, LOBBY_GROUND_Y, LOBBY_MAIN_W, LOBBY_H - LOBBY_GROUND_Y);
-    octx.fillStyle = '#2A263F';
-    octx.fillRect(0, LOBBY_GROUND_Y + 5, LOBBY_MAIN_W, 10);
-    octx.fillStyle = '#9C7E54';
-    octx.fillRect(0, LOBBY_GROUND_Y, LOBBY_MAIN_W, 4);
     for (let x = 0; x < LOBBY_MAIN_W; x += 68) {
       octx.fillStyle = '#1A182B';
       octx.fillRect(x + 3, LOBBY_GROUND_Y + 18, 60, 14);
       octx.fillRect(x + 24, LOBBY_GROUND_Y + 38, 52, 12);
     }
 
+    this.paintFantasyTempleAccents(octx, LOBBY_MAIN_W, true);
     return off;
   }
 
@@ -8381,20 +8607,22 @@ export class DungeonEngine {
       octx.drawImage(img, t * tileW, 0, tileW, tileH);
     }
 
-    // Subtle atmospheric veil preserving warm torch stone ambiance
-    octx.fillStyle = 'rgba(7, 8, 15, 0.16)';
+    // Subtle atmospheric veil + 16-bit dark-fantasy temple cornice, stained-glass lancets & censers
+    octx.fillStyle = 'rgba(7, 8, 16, 0.24)';
     octx.fillRect(0, 0, LOBBY_MAIN_W, LOBBY_H);
 
-    // Seamless soft vertical masonry blend across background tile edges (no protruding pillar with orange square)
+    // Seamless soft vertical masonry blend across background tile edges
     for (let t = 1; t < totalTiles; t++) {
       const seamX = t * tileW;
       const blend = octx.createLinearGradient(seamX - 18, 0, seamX + 18, 0);
       blend.addColorStop(0, 'rgba(13, 12, 22, 0)');
-      blend.addColorStop(0.5, 'rgba(13, 12, 22, 0.32)');
+      blend.addColorStop(0.5, 'rgba(13, 12, 22, 0.34)');
       blend.addColorStop(1, 'rgba(13, 12, 22, 0)');
       octx.fillStyle = blend;
       octx.fillRect(seamX - 18, 0, 36, LOBBY_GROUND_Y);
     }
+
+    this.paintFantasyTempleAccents(octx, LOBBY_MAIN_W, false);
 
     // Static warm bounce reflection pools along stone flagstones
     const torchNormXs = [26 / 1024, 282 / 1024, 550 / 1024, 800 / 1024];
