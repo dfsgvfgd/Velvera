@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Skull, Sparkles, X } from 'lucide-react';
-import { getMonsterSprite } from '../engine/pixelSprites';
+import { type EnemyAnimPose, getMonsterSprite } from '../engine/pixelSprites';
 import {
   getItemCategoryLabel,
   getSubSkillElementLabel,
@@ -31,6 +31,8 @@ interface SubSkillItemCatalogModalProps {
 
 type CatalogFilterTab = 'all' | 'subskills' | 'items' | 'bestiary';
 
+const CATALOG_POSES: EnemyAnimPose[] = ['idle', 'idle', 'walk', 'windup', 'attack', 'recover'];
+
 const CatalogMonsterSpriteCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterType }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
@@ -38,20 +40,31 @@ const CatalogMonsterSpriteCanvas: React.FC<{ monsterType: MonsterType }> = ({ mo
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    const spr = getMonsterSprite(monsterType, 0, 1, false);
-    const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
-    const dw = Math.round(spr.width * scale);
-    const dh = Math.round(spr.height * scale);
-    ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+    let tick = 0;
+    const renderFrame = () => {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, c.width, c.height);
+      const frame = tick % 4;
+      const pose = CATALOG_POSES[Math.floor(tick / 4) % CATALOG_POSES.length];
+      const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
+      const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
+      const dw = Math.round(spr.width * scale);
+      const dh = Math.round(spr.height * scale);
+      ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+    };
+    renderFrame();
+    const timer = window.setInterval(() => {
+      tick = (tick + 1) % (CATALOG_POSES.length * 4);
+      renderFrame();
+    }, 160);
+    return () => window.clearInterval(timer);
   }, [monsterType]);
 
   return (
     <canvas
       ref={ref}
-      width={56}
-      height={56}
+      width={60}
+      height={60}
       className="pixelated shrink-0 bg-[#0A0B12] border border-[#2C3042] rounded"
     />
   );

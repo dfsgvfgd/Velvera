@@ -1,4 +1,7 @@
 import type {
+  AchievementDef,
+  AchievementId,
+  CharacterId,
   DailyQuestDef,
   DailyQuestId,
   DailyQuestMetric,
@@ -9,7 +12,7 @@ import type {
   PullRecord,
   SaveData,
 } from './types';
-import { createInitialDailyQuestsState } from './storage';
+import { createInitialDailyQuestsState, isCharacterUnlocked } from './storage';
 
 export const GACHA_COST_SINGLE = 160;
 export const GACHA_COST_TEN = 1600;
@@ -218,31 +221,48 @@ export function performSinglePull(
     }
   }
 
+  const existingRuneCounts: Record<string, number> = {
+    ...(save.gachaRuneCounts ?? {}),
+  };
+  const existingOwnedRunes: string[] = Array.isArray(save.ownedGachaRunes)
+    ? [...save.ownedGachaRunes]
+    : [];
+
+  const isRuneItem = chosen.category === 'Demon Rune';
   const isDuplicate =
     chosen.id === FEATURED_LUNA.id
-      ? save.lunaUnlocked
+      ? Boolean(save.lunaUnlocked)
       : chosen.id === FEATURED_CHARACTER.id
-        ? save.velveraUnlocked
+        ? Boolean(save.velveraUnlocked)
         : chosen.id === FEATURED_LYRA.id
-          ? save.lyraUnlocked
+          ? Boolean(save.lyraUnlocked)
           : chosen.id === FEATURED_WITCH.id
-            ? save.witchUnlocked
+            ? Boolean(save.witchUnlocked)
             : chosen.id === FEATURED_LYRIA.id
-              ? save.lyriaUnlocked
+              ? Boolean(save.lyriaUnlocked)
               : chosen.id === FEATURED_REN.id
-                ? save.renUnlocked
+                ? Boolean(save.renUnlocked)
                 : chosen.id === 'skin_amethyst_crescent'
-                  ? save.unlockedBladeStyles.includes('amethyst_crescent')
+                  ? (save.unlockedBladeStyles ?? []).includes('amethyst_crescent')
                   : chosen.id === 'skin_eclipse_edge'
-                    ? save.unlockedBladeStyles.includes('eclipse_edge')
-                    : false;
+                    ? (save.unlockedBladeStyles ?? []).includes('eclipse_edge')
+                    : isRuneItem
+                      ? existingOwnedRunes.includes(chosen.id) || (existingRuneCounts[chosen.id] ?? 0) > 0
+                      : false;
 
-  let nextUnlockedStyles = [...save.unlockedBladeStyles];
+  const nextUnlockedStyles = [...(save.unlockedBladeStyles ?? ['abyss_fang'])];
   if (chosen.id === 'skin_amethyst_crescent' && !nextUnlockedStyles.includes('amethyst_crescent')) {
     nextUnlockedStyles.push('amethyst_crescent');
   }
   if (chosen.id === 'skin_eclipse_edge' && !nextUnlockedStyles.includes('eclipse_edge')) {
     nextUnlockedStyles.push('eclipse_edge');
+  }
+
+  if (isRuneItem) {
+    if (!existingOwnedRunes.includes(chosen.id)) {
+      existingOwnedRunes.push(chosen.id);
+    }
+    existingRuneCounts[chosen.id] = (existingRuneCounts[chosen.id] ?? 0) + 1;
   }
 
   const nextLunaAwakening =
@@ -252,13 +272,13 @@ export function performSinglePull(
 
   const nextVelveraAwakening =
     chosen.id === FEATURED_CHARACTER.id && isDuplicate
-      ? Math.min(6, save.velveraAwakening + 1)
-      : save.velveraAwakening;
+      ? Math.min(6, (save.velveraAwakening ?? 0) + 1)
+      : (save.velveraAwakening ?? 0);
 
   const nextLyraAwakening =
     chosen.id === FEATURED_LYRA.id && isDuplicate
-      ? Math.min(6, save.lyraAwakening + 1)
-      : save.lyraAwakening;
+      ? Math.min(6, (save.lyraAwakening ?? 0) + 1)
+      : (save.lyraAwakening ?? 0);
 
   const nextWitchAwakening =
     chosen.id === FEATURED_WITCH.id && isDuplicate
@@ -278,7 +298,7 @@ export function performSinglePull(
   const bonusShards = isDuplicate ? (chosen.rarity === 'SSR' ? 40 : chosen.rarity === 'SR' ? 12 : 4) : 0;
   const bonusEssence = chosen.rarity === 'R' ? 8 : chosen.rarity === 'SR' ? 18 : 40;
 
-  const pullIndex = save.totalPulls + 1;
+  const pullIndex = (save.totalPulls ?? 0) + 1;
   const record: PullRecord = {
     id: `pull_${now}_${pullIndex}`,
     pullIndex,
@@ -291,6 +311,8 @@ export function performSinglePull(
     timestamp: now,
   };
 
+  const prevHistory = Array.isArray(save.pullHistory) ? save.pullHistory : [];
+
   const nextSave: SaveData = {
     ...save,
     gems: save.gems - GACHA_COST_SINGLE,
@@ -298,9 +320,9 @@ export function performSinglePull(
     skillEssence: save.skillEssence + bonusEssence,
     lunaUnlocked: Boolean(save.lunaUnlocked) || chosen.id === FEATURED_LUNA.id,
     lunaAwakening: nextLunaAwakening,
-    velveraUnlocked: save.velveraUnlocked || chosen.id === FEATURED_CHARACTER.id,
+    velveraUnlocked: Boolean(save.velveraUnlocked) || chosen.id === FEATURED_CHARACTER.id,
     velveraAwakening: nextVelveraAwakening,
-    lyraUnlocked: save.lyraUnlocked || chosen.id === FEATURED_LYRA.id,
+    lyraUnlocked: Boolean(save.lyraUnlocked) || chosen.id === FEATURED_LYRA.id,
     lyraAwakening: nextLyraAwakening,
     witchUnlocked: Boolean(save.witchUnlocked) || chosen.id === FEATURED_WITCH.id,
     witchAwakening: nextWitchAwakening,
@@ -311,7 +333,9 @@ export function performSinglePull(
     pityCount: nextPity,
     totalPulls: pullIndex,
     unlockedBladeStyles: nextUnlockedStyles,
-    pullHistory: [record, ...save.pullHistory].slice(0, 200),
+    ownedGachaRunes: existingOwnedRunes,
+    gachaRuneCounts: existingRuneCounts,
+    pullHistory: [record, ...prevHistory].slice(0, 200),
   };
 
   return { nextSave, record, item: chosen };
@@ -529,6 +553,185 @@ export function getClaimableDailyQuestCount(save: SaveData, todayKey: string): n
       !synced.dailyQuests.claimedIds.includes(q.id) &&
       (synced.dailyQuests.progress[q.metric] ?? 0) >= q.target
   ).length;
+}
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  {
+    id: 'ach_first_blood',
+    titleId: 'Pemburu Pemula',
+    titleEn: 'First Slayers',
+    descId: 'Kalahkan total 15 monster di seluruh dungeon.',
+    descEn: 'Defeat 15 total monsters across all dungeon runs.',
+    target: 15,
+    rewardGems: 140,
+    rewardGold: 450,
+    rewardShards: 4,
+    rewardEssence: 10,
+    accentHex: '#FB7185',
+  },
+  {
+    id: 'ach_abyss_slayer',
+    titleId: 'Pembantai Jurang',
+    titleEn: 'Abyssal Executioner',
+    descId: 'Kalahkan total 100 monster di dalam dungeon.',
+    descEn: 'Defeat 100 total monsters inside the dungeon.',
+    target: 100,
+    rewardGems: 360,
+    rewardGold: 1200,
+    rewardShards: 12,
+    rewardEssence: 28,
+    accentHex: '#F43F5E',
+  },
+  {
+    id: 'ach_dungeon_explorer',
+    titleId: 'Penjelajah Katedral',
+    titleEn: 'Cathedral Explorer',
+    descId: 'Capai hingga Stage 3 atau lebih tinggi.',
+    descEn: 'Reach Stage 3 or higher in the dungeon.',
+    target: 3,
+    rewardGems: 260,
+    rewardGold: 850,
+    rewardShards: 8,
+    rewardEssence: 18,
+    accentHex: '#38BDF8',
+  },
+  {
+    id: 'ach_abyss_conqueror',
+    titleId: 'Penakluk Takhta',
+    titleEn: 'Throne Conqueror',
+    descId: 'Capai hingga Stage 10 untuk menantang sang GOD.',
+    descEn: 'Reach Stage 10 to confront the final throne.',
+    target: 10,
+    rewardGems: 800,
+    rewardGold: 3000,
+    rewardShards: 30,
+    rewardEssence: 60,
+    accentHex: '#FACC15',
+  },
+  {
+    id: 'ach_high_score',
+    titleId: 'Rekor Abyssal',
+    titleEn: 'Abyssal High Score',
+    descId: 'Raih Best Score minimal 5.000 poin dalam satu run.',
+    descEn: 'Achieve a Best Score of at least 5,000 points.',
+    target: 5000,
+    rewardGems: 260,
+    rewardGold: 950,
+    rewardShards: 10,
+    rewardEssence: 20,
+    accentHex: '#C084FC',
+  },
+  {
+    id: 'ach_astral_summoner',
+    titleId: 'Pemuja Takdir',
+    titleEn: 'Astral Collector',
+    descId: 'Lakukan total 10 tarikan Summon Gacha.',
+    descEn: 'Perform 10 total Summon Gacha pulls.',
+    target: 10,
+    rewardGems: 320,
+    rewardGold: 1000,
+    rewardShards: 10,
+    rewardEssence: 24,
+    accentHex: '#E879F9',
+  },
+  {
+    id: 'ach_hero_collector',
+    titleId: 'Skuad Enam Pahlawan',
+    titleEn: 'Order of Heroes',
+    descId: 'Miliki minimal 3 karakter yang telah terbuka.',
+    descEn: 'Unlock at least 3 playable heroes in your roster.',
+    target: 3,
+    rewardGems: 420,
+    rewardGold: 1500,
+    rewardShards: 16,
+    rewardEssence: 32,
+    accentHex: '#2DD4BF',
+  },
+  {
+    id: 'ach_master_forger',
+    titleId: 'Ahli Tempa Senjata',
+    titleEn: 'Master Weaponsmith',
+    descId: 'Tempa salah satu senjata karakter hingga Lv.3.',
+    descEn: 'Forge any hero weapon to Lv.3 or higher.',
+    target: 3,
+    rewardGems: 280,
+    rewardGold: 1100,
+    rewardShards: 14,
+    rewardEssence: 24,
+    accentHex: '#FB923C',
+  },
+];
+
+export function getAchievementProgress(save: SaveData, def: AchievementDef): number {
+  switch (def.id) {
+    case 'ach_first_blood':
+    case 'ach_abyss_slayer': {
+      const kills = Object.values(save.bestiaryKills ?? {}).reduce(
+        (acc, v) => acc + (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, v) : 0),
+        0
+      );
+      return Math.min(def.target, kills);
+    }
+    case 'ach_dungeon_explorer':
+    case 'ach_abyss_conqueror':
+      return Math.min(def.target, Math.max(1, save.highestStage ?? 1));
+    case 'ach_high_score':
+      return Math.min(def.target, Math.max(0, save.bestScore ?? 0));
+    case 'ach_astral_summoner':
+      return Math.min(def.target, Math.max(0, save.totalPulls ?? 0));
+    case 'ach_hero_collector': {
+      const heroIds: CharacterId[] = ['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'];
+      const unlockedCount = heroIds.filter((id) => isCharacterUnlocked(save, id)).length;
+      return Math.min(def.target, unlockedCount);
+    }
+    case 'ach_master_forger': {
+      const maxForge = Math.max(
+        save.weapon?.forgeLevel ?? 0,
+        save.lunaWeapon?.forgeLevel ?? 0,
+        save.lyraWeapon?.forgeLevel ?? 0,
+        save.witchWeapon?.forgeLevel ?? 0,
+        save.lyriaWeapon?.forgeLevel ?? 0,
+        save.renWeapon?.forgeLevel ?? 0
+      );
+      return Math.min(def.target, maxForge);
+    }
+  }
+}
+
+export function getClaimableAchievementCount(save: SaveData): number {
+  const claimed = save.claimedAchievementIds ?? [];
+  return ACHIEVEMENTS.filter(
+    (def) => !claimed.includes(def.id) && getAchievementProgress(save, def) >= def.target
+  ).length;
+}
+
+export function claimAchievementReward(
+  save: SaveData,
+  achievementId: AchievementId
+): { nextSave: SaveData; achievement: AchievementDef } {
+  const achievement = ACHIEVEMENTS.find((a) => a.id === achievementId);
+  if (!achievement) {
+    throw new Error('Pencapaian tidak ditemukan.');
+  }
+  const claimed = save.claimedAchievementIds ?? [];
+  if (claimed.includes(achievementId)) {
+    throw new Error('Hadiah pencapaian sudah diklaim.');
+  }
+  const progress = getAchievementProgress(save, achievement);
+  if (progress < achievement.target) {
+    throw new Error('Syarat pencapaian belum terpenuhi.');
+  }
+  return {
+    achievement,
+    nextSave: {
+      ...save,
+      gems: save.gems + achievement.rewardGems,
+      gold: save.gold + achievement.rewardGold,
+      forgeShards: save.forgeShards + achievement.rewardShards,
+      skillEssence: save.skillEssence + achievement.rewardEssence,
+      claimedAchievementIds: [...claimed, achievementId],
+    },
+  };
 }
 
 const GACHA_ITEM_EN_DESC: Record<string, string> = {

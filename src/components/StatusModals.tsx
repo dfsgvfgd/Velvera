@@ -1,5 +1,5 @@
 import React from 'react';
-import { Heart, Lock, Music, Play, Settings, Skull, Swords, X } from 'lucide-react';
+import { Heart, Lock, Music, Play, Settings, Skull, Sparkles, Swords, X } from 'lucide-react';
 import { getUiStrings } from '../game/i18n';
 import {
   formatPctValue,
@@ -31,6 +31,7 @@ interface SupplyChestOfferModalProps {
     options: ChestChoiceOption[];
   } | null;
   language?: LanguageCode;
+  itemsSubSkillsLocked?: boolean;
   onPickOption: (option: ChestChoiceOption) => void;
   onSkip: () => void;
 }
@@ -38,6 +39,7 @@ interface SupplyChestOfferModalProps {
 export const SupplyChestOfferModal: React.FC<SupplyChestOfferModalProps> = ({
   offer,
   language = 'id',
+  itemsSubSkillsLocked = false,
   onPickOption,
   onSkip,
 }) => {
@@ -75,31 +77,48 @@ export const SupplyChestOfferModal: React.FC<SupplyChestOfferModalProps> = ({
           </button>
         </div>
 
+        {itemsSubSkillsLocked && (
+          <div
+            data-testid="ren-chest-locked-note"
+            className="mx-2.5 sm:mx-3 mt-2 px-2.5 py-1.5 rounded border border-[#F59E0B]/60 bg-[#251218]/90 flex items-center gap-2 text-[11px] font-semibold text-[#FEF08A]"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+            <span>{t.renChestLockedNote}</span>
+          </div>
+        )}
+
         <div className="flex-1 min-h-0 overflow-y-auto abyss-scroll p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 grid grid-cols-2 sm:grid-cols-4 gap-2.5 [@media(max-height:520px)]:gap-2">
           {offer.options.map((opt, idx) => {
             const isHeal = opt.kind === 'heal';
+            const isBuff = opt.kind === 'buff';
             const pctLabel = opt.healPct ? formatPctValue(opt.healPct) : '10';
-            const lItem = !isHeal && opt.itemDef ? getLocalizedItem(opt.itemDef.id, language) : null;
+            const lItem = !isHeal && !isBuff && opt.itemDef ? getLocalizedItem(opt.itemDef.id, language) : null;
             const titleText =
               isHeal && language === 'en'
                 ? `Elixir (${pctLabel}%)`
                 : isHeal
                   ? `Ramuan (${pctLabel}%)`
-                  : (lItem?.name ?? opt.title);
+                  : isBuff
+                    ? opt.title
+                    : (lItem?.name ?? opt.title);
             const curLv = opt.currentLevel ?? 0;
             const nextLv = opt.nextLevel ?? 1;
             const lvTag = isHeal
               ? `+${pctLabel}%`
-              : opt.isMaxed
-                ? 'MAX'
-                : opt.isUpgrade
-                  ? `Lv.${curLv}→${nextLv}`
-                  : `Lv.1`;
+              : isBuff
+                ? t.draftBuffBadge
+                : opt.isMaxed
+                  ? 'MAX'
+                  : opt.isUpgrade
+                    ? `Lv.${curLv}→${nextLv}`
+                    : `Lv.1`;
             const statLine = isHeal
-              ? `+${opt.healAmount ?? 0} HP`
-              : lItem
-                ? formatRunItemStatSummary(lItem.id, opt.isUpgrade ? nextLv : 1, language)
-                : (opt.statSummary ?? '');
+              ? opt.statSummary ?? `+${opt.healAmount ?? 0} HP`
+              : isBuff
+                ? (opt.statSummary ?? opt.subtitle)
+                : lItem
+                  ? formatRunItemStatSummary(lItem.id, opt.isUpgrade ? nextLv : 1, language)
+                  : (opt.statSummary ?? '');
 
             return (
               <button
@@ -121,6 +140,8 @@ export const SupplyChestOfferModal: React.FC<SupplyChestOfferModalProps> = ({
                     >
                       {isHeal ? (
                         <Heart className="w-4 h-4 text-[#4ADE80]" />
+                      ) : isBuff ? (
+                        <Sparkles className="w-4 h-4" style={{ color: opt.accentHex }} />
                       ) : opt.itemDef ? (
                         <RunItemIcon
                           itemId={opt.itemDef.id}
@@ -136,9 +157,11 @@ export const SupplyChestOfferModal: React.FC<SupplyChestOfferModalProps> = ({
                       className={`text-[10px] font-mono-num font-bold px-1.5 py-0.5 rounded ${
                         opt.isUpgrade
                           ? 'bg-[#3B2609] text-[#FACC15]'
-                          : opt.isMaxed
-                            ? 'bg-[#292038] text-[#C084FC]'
-                            : 'bg-[#09090E] text-[#CBD5E1]'
+                          : isBuff
+                            ? 'bg-[#292038] text-[#FDE047]'
+                            : opt.isMaxed
+                              ? 'bg-[#292038] text-[#C084FC]'
+                              : 'bg-[#09090E] text-[#CBD5E1]'
                       }`}
                     >
                       {lvTag}
@@ -448,6 +471,9 @@ interface ChestModalProps {
     autoEquipped: boolean;
     isSubSkill?: boolean;
     source?: 'boss' | 'tomb';
+    renLocked?: boolean;
+    bonusGold?: number;
+    bonusEssence?: number;
   } | null;
   language?: LanguageCode;
   onClose: () => void;
@@ -460,13 +486,16 @@ export const ChestRewardModal: React.FC<ChestModalProps> = ({
 }) => {
   if (!reward) return null;
   const t = getUiStrings(language);
-  const isSub = isSubSkillId(reward.skillId);
+  const isRenLocked = Boolean(reward.renLocked);
+  const isSub = !isRenLocked && isSubSkillId(reward.skillId);
   const localizedSub = isSub ? getLocalizedSubSkill(reward.skillId as SubSkillId, language) : null;
   const skill = localizedSub ?? getSkillDef(reward.skillId);
   const isTomb = reward.source === 'tomb';
-  const statSummary = isSub
-    ? formatSubSkillStatSummary(reward.skillId as SubSkillId, reward.newLevel, language)
-    : skill.roleLabel;
+  const statSummary = isRenLocked
+    ? t.renBagLockedDesc
+    : isSub
+      ? formatSubSkillStatSummary(reward.skillId as SubSkillId, reward.newLevel, language)
+      : skill.roleLabel;
   const isMax = reward.newLevel >= MAX_SUB_SKILL_LEVEL;
 
   return (
@@ -492,36 +521,50 @@ export const ChestRewardModal: React.FC<ChestModalProps> = ({
             : `${t.bossChestModalTitle} · ${reward.stage}-5`}
         </div>
 
-        {isSub && (
-          <div
-            className="mx-auto mt-2.5 w-11 h-11 rounded bg-[#0A0B12] border flex items-center justify-center"
-            style={{ borderColor: skill.accentHex }}
-          >
-            <SubSkillIcon
-              skillId={reward.skillId as SubSkillId}
-              color={skill.accentHex}
-              className="w-6 h-6"
-            />
+        {isRenLocked ? (
+          <div className="mx-auto mt-2.5 w-11 h-11 rounded bg-[#0A0B12] border border-[#F59E0B]/70 flex items-center justify-center">
+            <Lock className="w-5 h-5 text-[#FBBF24]" />
           </div>
+        ) : (
+          isSub && (
+            <div
+              className="mx-auto mt-2.5 w-11 h-11 rounded bg-[#0A0B12] border flex items-center justify-center"
+              style={{ borderColor: skill.accentHex }}
+            >
+              <SubSkillIcon
+                skillId={reward.skillId as SubSkillId}
+                color={skill.accentHex}
+                className="w-6 h-6"
+              />
+            </div>
+          )
         )}
 
         <h2 className="font-display text-lg font-bold text-[#F8FAFC] mt-2">
-          {skill.name}
+          {isRenLocked ? t.renBagLockedTitle : skill.name}
         </h2>
 
-        <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono-num text-[11px] font-bold">
-          <span
-            className="px-2 py-0.5 rounded bg-[#141622] border border-[#2C3044]"
-            style={{ color: skill.accentHex }}
-          >
-            Lv.{reward.newLevel}/{MAX_SUB_SKILL_LEVEL}
-            {isMax ? ' MAX' : ''}
-          </span>
-        </div>
+        {!isRenLocked && (
+          <div className="mt-1.5 flex items-center justify-center gap-1.5 font-mono-num text-[11px] font-bold">
+            <span
+              className="px-2 py-0.5 rounded bg-[#141622] border border-[#2C3044]"
+              style={{ color: skill.accentHex }}
+            >
+              Lv.{reward.newLevel}/{MAX_SUB_SKILL_LEVEL}
+              {isMax ? ' MAX' : ''}
+            </span>
+          </div>
+        )}
 
         <div className="mt-2 font-mono-num text-xs font-semibold text-[#CBD5E1]">
           {statSummary}
         </div>
+
+        {isTomb && isRenLocked && (
+          <div className="mt-2.5 py-1.5 px-2.5 bg-[#141622] rounded font-mono-num text-[11px] text-[#FDE047]">
+            +{reward.bonusGold ?? 220} Gold · +{reward.bonusEssence ?? 14} Essence
+          </div>
+        )}
 
         {!isTomb && (
           <div className="mt-2.5 py-1.5 px-2.5 bg-[#141622] rounded font-mono-num text-[11px] text-[#FDE047]">

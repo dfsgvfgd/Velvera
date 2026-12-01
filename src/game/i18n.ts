@@ -195,6 +195,25 @@ export interface UiStrings {
   bgmLoopAllHint: string;
   bgmEmptySlotBadge: string;
   bgmSilentStatus: string;
+  bgmAddMp3Btn: string;
+  bgmDeleteTrackBtn: string;
+  bgmRestoreDefaultsBtn: string;
+  bgmEmptyPlaylistTitle: string;
+  bgmEmptyPlaylistHint: string;
+  // Achievements & Ren Item/Sub-Skill Lock
+  dailySubTabDaily: string;
+  dailySubTabAchievements: string;
+  achievementsTitle: string;
+  achievementsSubtitle: string;
+  achievementInProgressBadge: string;
+  renBagLockedTitle: string;
+  renBagLockedDesc: string;
+  renCatShopLockedBanner: string;
+  renShopLockedBtn: string;
+  renChestLockedNote: string;
+  weaknessSightHudLabel: string;
+  weaknessSight50HudBadge: string;
+  weaknessSightDrainTag: string;
 }
 
 const ID_STRINGS: UiStrings = {
@@ -363,7 +382,7 @@ const ID_STRINGS: UiStrings = {
   bestiaryStageLootLabel: 'Drop Material',
   bestiaryDefeatedLabel: 'Dikalahkan',
   bgmLibraryTitle: 'PUSTAKA BGM',
-  bgmLibrarySubtitle: 'Pemutar OST MP3 dark-fantasy resmi (slot kosong tetap hening).',
+  bgmLibrarySubtitle: 'Pemutar OST MP3 dinamis — hapus lagu merapatkan daftar otomatis tanpa slot kosong.',
   bgmMusicNoteBtn: 'Pustaka BGM',
   bgmPlayPauseBtn: 'Putar / Jeda BGM',
   bgmNowPlaying: 'Sedang Diputar',
@@ -376,10 +395,28 @@ const ID_STRINGS: UiStrings = {
   bgmShuffleBtn: 'Acak',
   bgmShuffleOn: 'Acak: ON',
   bgmShuffleOff: 'Acak: OFF',
-  bgmTrackListTitle: 'Daftar 10 Slot BGM (MP3 OST)',
-  bgmLoopAllHint: 'Putar berulang otomatis lagu MP3 tersedia (melewati slot kosong)',
-  bgmEmptySlotBadge: 'SLOT KOSONG',
+  bgmTrackListTitle: 'Daftar Putar MP3 Aktif',
+  bgmLoopAllHint: 'Putar berurutan & ulang otomatis seluruh lagu aktif tanpa celah kosong',
+  bgmEmptySlotBadge: 'KOSONG',
   bgmSilentStatus: 'Hening',
+  bgmAddMp3Btn: '+ Tambah MP3',
+  bgmDeleteTrackBtn: 'Hapus Lagu',
+  bgmRestoreDefaultsBtn: 'Pulihkan Bawaan',
+  bgmEmptyPlaylistTitle: 'Daftar putar BGM kosong',
+  bgmEmptyPlaylistHint: 'Tambahkan file MP3 dari perangkat atau pulihkan soundtrack bawaan.',
+  dailySubTabDaily: 'Harian',
+  dailySubTabAchievements: 'Pencapaian',
+  achievementsTitle: 'Pencapaian Abadi',
+  achievementsSubtitle: 'Selesaikan target jangka panjang sekali untuk klaim Gems, Gold, Shard & Essence permanen.',
+  achievementInProgressBadge: 'Berjalan',
+  renBagLockedTitle: 'Ren: Item & Sub-Skill Terkunci',
+  renBagLockedDesc: 'Ren bertarung murni dengan Katana, Blink, dan Weakness Sight (1/1 HP). Seluruh slot Item & Sub-Skill dinonaktifkan permanen.',
+  renCatShopLockedBanner: 'Pedagang Kucing Putih: Seluruh Item & Sub-Skill terkunci permanen untuk Ren.',
+  renShopLockedBtn: 'Terkunci (Ren)',
+  renChestLockedNote: 'Item Peti Oranye terkunci untuk Ren · Hanya pemulihan & berkah non-item yang tersedia.',
+  weaknessSightHudLabel: 'Weakness Sight',
+  weaknessSight50HudBadge: '+50% CRIT AKTIF',
+  weaknessSightDrainTag: '3-Hit 5% Drain',
 };
 
 const EN_STRINGS: UiStrings = {
@@ -548,7 +585,7 @@ const EN_STRINGS: UiStrings = {
   bestiaryStageLootLabel: 'Material Drops',
   bestiaryDefeatedLabel: 'Defeated',
   bgmLibraryTitle: 'BGM LIBRARY',
-  bgmLibrarySubtitle: 'Official dark-fantasy MP3 OST player (empty slots remain silent).',
+  bgmLibrarySubtitle: 'Dynamic MP3 OST player — deleting a track compacts the playlist with zero empty slots.',
   bgmMusicNoteBtn: 'BGM Library',
   bgmPlayPauseBtn: 'Play / Pause BGM',
   bgmNowPlaying: 'Now Playing',
@@ -561,10 +598,28 @@ const EN_STRINGS: UiStrings = {
   bgmShuffleBtn: 'Shuffle',
   bgmShuffleOn: 'Shuffle: ON',
   bgmShuffleOff: 'Shuffle: OFF',
-  bgmTrackListTitle: '10 BGM Slots (MP3 OST)',
-  bgmLoopAllHint: 'Seamless loop across assigned MP3 tracks (skips empty slots)',
-  bgmEmptySlotBadge: 'EMPTY SLOT',
+  bgmTrackListTitle: 'Active MP3 Playlist',
+  bgmLoopAllHint: 'Seamless loop & shuffle across all remaining active MP3 tracks',
+  bgmEmptySlotBadge: 'EMPTY',
   bgmSilentStatus: 'Silent',
+  bgmAddMp3Btn: '+ Add MP3',
+  bgmDeleteTrackBtn: 'Delete Track',
+  bgmRestoreDefaultsBtn: 'Restore Defaults',
+  bgmEmptyPlaylistTitle: 'BGM playlist is empty',
+  bgmEmptyPlaylistHint: 'Upload MP3 files from your device or restore the default soundtrack.',
+  dailySubTabDaily: 'Daily',
+  dailySubTabAchievements: 'Achievements',
+  achievementsTitle: 'Permanent Achievements',
+  achievementsSubtitle: 'Reach lifetime milestones once to claim permanent Gems, Gold, Shards & Skill Essence.',
+  achievementInProgressBadge: 'In Progress',
+  renBagLockedTitle: 'Ren: Items & Sub-Skills Locked',
+  renBagLockedDesc: 'Ren relies purely on his Katana, Blink, and Weakness Sight (1/1 HP). All Run Item & Sub-Skill slots are permanently disabled.',
+  renCatShopLockedBanner: 'White Cat Shop: All Run Items & Sub-Skills are permanently locked for Ren.',
+  renShopLockedBtn: 'Locked (Ren)',
+  renChestLockedNote: 'Orange Chest Items locked for Ren · Only recovery & non-item blessings are offered.',
+  weaknessSightHudLabel: 'Weakness Sight',
+  weaknessSight50HudBadge: '+50% CRIT ACTIVE',
+  weaknessSightDrainTag: '3-Hit 5% Drain',
 };
 
 export function getUiStrings(lang: LanguageCode = 'id'): UiStrings {

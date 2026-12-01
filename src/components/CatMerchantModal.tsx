@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, Lock, RefreshCw, Sparkles, X } from 'lucide-react';
 import { getWhiteCatNpcSprite } from '../engine/pixelSprites';
 import { getItemCategoryLabel, getSubSkillElementLabel, getUiStrings } from '../game/i18n';
 import {
@@ -27,6 +27,7 @@ interface CatMerchantModalProps {
   offers: CatMerchantOffer[];
   inventory: RunInventoryEntry[];
   runSubSkills: RunSubSkillEntry[];
+  itemsSubSkillsLocked?: boolean;
   onBuyOffer: (
     offerUid: string
   ) => { status: 'bought' | 'insufficient_silver' | 'bag_full' | 'skills_full' | 'invalid'; offer?: CatMerchantOffer };
@@ -42,6 +43,7 @@ export const CatMerchantModal: React.FC<CatMerchantModalProps> = ({
   offers,
   inventory,
   runSubSkills,
+  itemsSubSkillsLocked = false,
   onBuyOffer,
   onSwapItem,
   onSwapSubSkill,
@@ -159,6 +161,16 @@ export const CatMerchantModal: React.FC<CatMerchantModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto abyss-scroll p-4 sm:p-5 [@media(max-height:520px)]:p-2.5 space-y-4 [@media(max-height:520px)]:space-y-2.5">
+          {itemsSubSkillsLocked && (
+            <div
+              data-testid="ren-cat-shop-locked-banner"
+              className="px-3.5 py-2.5 rounded border border-[#F59E0B]/70 bg-[#251218]/90 flex items-center gap-2.5 text-xs font-semibold text-[#FEF08A]"
+            >
+              <Lock className="w-4 h-4 text-[#FBBF24] shrink-0" />
+              <span>{t.renCatShopLockedBanner}</span>
+            </div>
+          )}
+
           {feedback && (
             <div className="px-3.5 py-2 rounded border border-[#EF4444]/70 bg-[#2C1016] text-xs font-semibold text-[#FECACA]">
               {feedback}
@@ -368,24 +380,31 @@ export const CatMerchantModal: React.FC<CatMerchantModalProps> = ({
 
                     <button
                       type="button"
-                      disabled={offer.purchased || offer.isMaxed || !canAfford}
+                      disabled={itemsSubSkillsLocked || offer.purchased || offer.isMaxed || !canAfford}
                       onClick={(e) => handleBuyClick(e, offer)}
                       className={`w-full py-2 px-3 rounded text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
-                        offer.purchased
-                          ? 'bg-[#1A1C2A] text-[#4ADE80] border border-[#4ADE80]/40'
-                          : offer.isMaxed
-                            ? 'bg-[#1A1C2A] text-[#94A3B8]'
-                            : canAfford
-                              ? 'text-[#09090E] hover:brightness-110'
-                              : 'bg-[#191B28] text-[#64748B] border border-[#2C3044]'
+                        itemsSubSkillsLocked
+                          ? 'bg-[#191B28] text-[#94A3B8] border border-[#33384D]'
+                          : offer.purchased
+                            ? 'bg-[#1A1C2A] text-[#4ADE80] border border-[#4ADE80]/40'
+                            : offer.isMaxed
+                              ? 'bg-[#1A1C2A] text-[#94A3B8]'
+                              : canAfford
+                                ? 'text-[#09090E] hover:brightness-110'
+                                : 'bg-[#191B28] text-[#64748B] border border-[#2C3044]'
                       }`}
                       style={
-                        !offer.purchased && !offer.isMaxed && canAfford
+                        !itemsSubSkillsLocked && !offer.purchased && !offer.isMaxed && canAfford
                           ? { backgroundColor: accentHex }
                           : undefined
                       }
                     >
-                      {offer.purchased ? (
+                      {itemsSubSkillsLocked ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>{t.renShopLockedBtn}</span>
+                        </>
+                      ) : offer.purchased ? (
                         <>
                           <Check className="w-3.5 h-3.5" />
                           <span>{t.catShopSoldBadge}</span>

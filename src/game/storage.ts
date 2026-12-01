@@ -80,13 +80,28 @@ export const DEFAULT_MOBILE_CONTROLS: MobileControlsSettings = {
   buttons: createDefaultMobileButtons(88),
 };
 
+function safeFiniteInt(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+function safeFiniteFloat(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
 export function normalizeMobileControls(
   raw?: Partial<MobileControlsSettings> | null
 ): MobileControlsSettings {
-  const globalOpacity = Math.max(30, Math.min(100, Math.round(raw?.opacity ?? 88)));
+  const globalOpacity = safeFiniteInt(raw?.opacity, 88, 30, 100);
   const defaults = createDefaultMobileButtons(globalOpacity);
-  const rawButtons = raw?.buttons as Partial<Record<MobileControlButtonId, Partial<MobileButtonConfig>>> | undefined;
-  const rawVersion = typeof raw?.layoutVersion === 'number' ? raw.layoutVersion : 1;
+  const rawButtons =
+    raw?.buttons && typeof raw.buttons === 'object'
+      ? (raw.buttons as Partial<Record<MobileControlButtonId, Partial<MobileButtonConfig>>>)
+      : undefined;
+  const rawVersion = typeof raw?.layoutVersion === 'number' && Number.isFinite(raw.layoutVersion) ? raw.layoutVersion : 1;
   const shouldMigrateInteract = raw != null && rawVersion < MOBILE_CONTROLS_LAYOUT_VERSION;
   const buttons = { ...defaults };
   for (const id of ALL_MOBILE_BUTTON_IDS) {
@@ -95,23 +110,23 @@ export function normalizeMobileControls(
     buttons[id] = {
       offsetX: resetInteractOffsets
         ? 0
-        : Math.max(-440, Math.min(440, Math.round(entry?.offsetX ?? 0))),
+        : safeFiniteInt(entry?.offsetX, 0, -440, 440),
       offsetY: resetInteractOffsets
         ? 0
-        : Math.max(-360, Math.min(240, Math.round(entry?.offsetY ?? 0))),
-      scale: Math.max(0.5, Math.min(2.0, Number((entry?.scale ?? 1).toFixed(2)))),
-      opacity: Math.max(30, Math.min(100, Math.round(entry?.opacity ?? globalOpacity))),
+        : safeFiniteInt(entry?.offsetY, 0, -360, 240),
+      scale: Number(safeFiniteFloat(entry?.scale, 1, 0.5, 2.0).toFixed(2)),
+      opacity: safeFiniteInt(entry?.opacity, globalOpacity, 30, 100),
     };
   }
   return {
     layoutVersion: MOBILE_CONTROLS_LAYOUT_VERSION,
     opacity: globalOpacity,
-    dpadOffsetX: Math.max(-260, Math.min(260, Math.round(raw?.dpadOffsetX ?? 0))),
-    dpadOffsetY: Math.max(-260, Math.min(260, Math.round(raw?.dpadOffsetY ?? 0))),
-    actionOffsetX: Math.max(-260, Math.min(260, Math.round(raw?.actionOffsetX ?? 0))),
-    actionOffsetY: Math.max(-260, Math.min(260, Math.round(raw?.actionOffsetY ?? 0))),
-    skillsOffsetX: Math.max(-260, Math.min(260, Math.round(raw?.skillsOffsetX ?? 0))),
-    skillsOffsetY: Math.max(-260, Math.min(260, Math.round(raw?.skillsOffsetY ?? 0))),
+    dpadOffsetX: safeFiniteInt(raw?.dpadOffsetX, 0, -260, 260),
+    dpadOffsetY: safeFiniteInt(raw?.dpadOffsetY, 0, -260, 260),
+    actionOffsetX: safeFiniteInt(raw?.actionOffsetX, 0, -260, 260),
+    actionOffsetY: safeFiniteInt(raw?.actionOffsetY, 0, -260, 260),
+    skillsOffsetX: safeFiniteInt(raw?.skillsOffsetX, 0, -260, 260),
+    skillsOffsetY: safeFiniteInt(raw?.skillsOffsetY, 0, -260, 260),
     buttons,
   };
 }
@@ -198,32 +213,36 @@ export function sanitizeSavedDungeonRun(raw: unknown): SavedDungeonRun | null {
       ? r.characterId
       : 'velvera';
 
-  const runSubSkills: RunSubSkillEntry[] = Array.isArray(r.runSubSkills)
-    ? r.runSubSkills
-        .filter(
-          (entry): entry is RunSubSkillEntry =>
-            Boolean(entry && typeof entry.id === 'string' && Number(entry.level) >= 1)
-        )
-        .slice(0, 4)
-        .map((entry) => ({
-          id: entry.id as SubSkillId,
-          level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
-        }))
-    : [];
+  const isRen = characterId === 'ren';
 
-  const runInventory: RunInventoryEntry[] = Array.isArray(r.runInventory)
-    ? r.runInventory
-        .filter(
-          (entry): entry is RunInventoryEntry =>
-            Boolean(entry && typeof entry.id === 'string' && typeof entry.uid === 'string')
-        )
-        .slice(0, 5)
-        .map((entry) => ({
-          uid: entry.uid,
-          id: entry.id as RunItemId,
-          level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
-        }))
-    : [];
+  const runSubSkills: RunSubSkillEntry[] =
+    !isRen && Array.isArray(r.runSubSkills)
+      ? r.runSubSkills
+          .filter(
+            (entry): entry is RunSubSkillEntry =>
+              Boolean(entry && typeof entry.id === 'string' && Number(entry.level) >= 1)
+          )
+          .slice(0, 4)
+          .map((entry) => ({
+            id: entry.id as SubSkillId,
+            level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
+          }))
+      : [];
+
+  const runInventory: RunInventoryEntry[] =
+    !isRen && Array.isArray(r.runInventory)
+      ? r.runInventory
+          .filter(
+            (entry): entry is RunInventoryEntry =>
+              Boolean(entry && typeof entry.id === 'string' && typeof entry.uid === 'string')
+          )
+          .slice(0, 5)
+          .map((entry) => ({
+            uid: entry.uid,
+            id: entry.id as RunItemId,
+            level: Math.max(1, Math.min(3, Math.floor(Number(entry.level) || 1))),
+          }))
+      : [];
 
   const tb = r.runTempBuffs;
   return {
@@ -295,6 +314,8 @@ export function createInitialSaveData(): SaveData {
     pityCount: 0,
     totalPulls: 0,
     pullHistory: [],
+    ownedGachaRunes: [],
+    gachaRuneCounts: {},
     lunaWeapon: {
       style: 'umbral_crescent_scythe',
       forgeLevel: 0,
@@ -374,6 +395,7 @@ export function createInitialSaveData(): SaveData {
       lastClaimDate: null,
     },
     dailyQuests: createInitialDailyQuestsState(todayKey),
+    claimedAchievementIds: [],
     seenEventIds: [],
     claimedEventRewardIds: [],
     characterLevel: 1,
@@ -486,6 +508,35 @@ export function resetSaveData(): SaveData {
   return fresh;
 }
 
+function safeRecordObject<T extends object>(raw: unknown, fallback: T): T {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...fallback };
+  }
+  const out: Record<string, unknown> = { ...(fallback as unknown as Record<string, unknown>) };
+  for (const [k, defVal] of Object.entries(fallback as Record<string, unknown>)) {
+    const candidate = (raw as Record<string, unknown>)[k];
+    if (typeof defVal === 'number') {
+      const n = typeof candidate === 'number' ? candidate : Number(candidate);
+      out[k] = Number.isFinite(n) ? n : defVal;
+    } else if (typeof defVal === 'boolean') {
+      out[k] = typeof candidate === 'boolean' ? candidate : defVal;
+    } else if (typeof defVal === 'string') {
+      out[k] = typeof candidate === 'string' && candidate.length > 0 ? candidate : defVal;
+    } else if (Array.isArray(defVal)) {
+      out[k] = Array.isArray(candidate) ? candidate : defVal;
+    } else if (candidate !== undefined && candidate !== null) {
+      out[k] = candidate;
+    }
+  }
+  return out as T;
+}
+
+function safeStringList<T extends string>(raw: unknown, fallback: T[]): T[] {
+  if (!Array.isArray(raw)) return [...fallback];
+  const valid = raw.filter((v): v is T => typeof v === 'string' && v.length > 0);
+  return valid;
+}
+
 export function loadSaveData(): SaveData {
   const fallback = createInitialSaveData();
   const savedControls = loadSavedMobileControls();
@@ -497,11 +548,16 @@ export function loadSaveData(): SaveData {
     if (!raw) {
       return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;
     }
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
+    const rawParsed: unknown = JSON.parse(raw);
+    if (!rawParsed || typeof rawParsed !== 'object' || Array.isArray(rawParsed)) {
+      console.error('[storage] Invalid save payload shape; restoring safe defaults.');
+      return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;
+    }
+    const parsed = rawParsed as Partial<SaveData>;
 
     const unlocks = {
       lunaUnlocked: Boolean(parsed.lunaUnlocked),
-      velveraUnlocked: parsed.velveraUnlocked ?? true,
+      velveraUnlocked: typeof parsed.velveraUnlocked === 'boolean' ? parsed.velveraUnlocked : true,
       lyraUnlocked: Boolean(parsed.lyraUnlocked),
       witchUnlocked: Boolean(parsed.witchUnlocked),
       lyriaUnlocked: Boolean(parsed.lyriaUnlocked),
@@ -524,107 +580,177 @@ export function loadSaveData(): SaveData {
       ? candidateChar
       : 'velvera';
 
-    const legacyLv = Math.max(1, Math.min(50, Math.floor(Number(parsed.characterLevel ?? 1) || 1)));
-    const rawPerChar = parsed.characterLevels as Partial<Record<CharacterId, number>> | undefined;
+    const legacyLv = safeFiniteInt(parsed.characterLevel, 1, 1, 50);
+    const rawPerChar =
+      parsed.characterLevels && typeof parsed.characterLevels === 'object'
+        ? (parsed.characterLevels as Partial<Record<CharacterId, number>>)
+        : undefined;
     const characterLevels: Record<CharacterId, number> = {
-      luna: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.luna ?? (selectedCharacter === 'luna' ? legacyLv : 1)) || 1))),
-      velvera: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.velvera ?? (selectedCharacter === 'velvera' ? legacyLv : 1)) || 1))),
-      lyra: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.lyra ?? (selectedCharacter === 'lyra' ? legacyLv : 1)) || 1))),
-      witch: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.witch ?? (selectedCharacter === 'witch' ? legacyLv : 1)) || 1))),
-      lyria: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.lyria ?? (selectedCharacter === 'lyria' ? legacyLv : 1)) || 1))),
-      ren: Math.max(1, Math.min(50, Math.floor(Number(rawPerChar?.ren ?? (selectedCharacter === 'ren' ? legacyLv : 1)) || 1))),
+      luna: safeFiniteInt(rawPerChar?.luna, selectedCharacter === 'luna' ? legacyLv : 1, 1, 50),
+      velvera: safeFiniteInt(rawPerChar?.velvera, selectedCharacter === 'velvera' ? legacyLv : 1, 1, 50),
+      lyra: safeFiniteInt(rawPerChar?.lyra, selectedCharacter === 'lyra' ? legacyLv : 1, 1, 50),
+      witch: safeFiniteInt(rawPerChar?.witch, selectedCharacter === 'witch' ? legacyLv : 1, 1, 50),
+      lyria: safeFiniteInt(rawPerChar?.lyria, selectedCharacter === 'lyria' ? legacyLv : 1, 1, 50),
+      ren: safeFiniteInt(rawPerChar?.ren, selectedCharacter === 'ren' ? legacyLv : 1, 1, 50),
     };
 
     const todayKey = getTodayDateKey();
     const parsedQuests = parsed.dailyQuests;
     const dailyQuests: DailyQuestState =
-      parsedQuests && parsedQuests.dateKey === todayKey
+      parsedQuests && typeof parsedQuests === 'object' && parsedQuests.dateKey === todayKey
         ? {
             dateKey: todayKey,
             progress: {
-              kills: Math.max(0, Number(parsedQuests.progress?.kills ?? 0)),
-              stagesCleared: Math.max(0, Number(parsedQuests.progress?.stagesCleared ?? 0)),
-              pulls: Math.max(0, Number(parsedQuests.progress?.pulls ?? 0)),
-              chestsOpened: Math.max(0, Number(parsedQuests.progress?.chestsOpened ?? 0)),
+              kills: safeFiniteInt(parsedQuests.progress?.kills, 0, 0, 1_000_000),
+              stagesCleared: safeFiniteInt(parsedQuests.progress?.stagesCleared, 0, 0, 1_000_000),
+              pulls: safeFiniteInt(parsedQuests.progress?.pulls, 0, 0, 1_000_000),
+              chestsOpened: safeFiniteInt(parsedQuests.progress?.chestsOpened, 0, 0, 1_000_000),
             },
-            claimedIds: Array.isArray(parsedQuests.claimedIds) ? parsedQuests.claimedIds : [],
+            claimedIds: Array.isArray(parsedQuests.claimedIds)
+              ? parsedQuests.claimedIds.filter((id): id is DailyQuestState['claimedIds'][number] => typeof id === 'string')
+              : [],
           }
         : createInitialDailyQuestsState(todayKey);
 
+    const parsedAudio = safeRecordObject(parsed.audioSettings, fallback.audioSettings);
+    const audioSettings = {
+      masterVolume: safeFiniteInt(parsedAudio.masterVolume, fallback.audioSettings.masterVolume, 0, 100),
+      bgmVolume: safeFiniteInt(parsedAudio.bgmVolume, fallback.audioSettings.bgmVolume, 0, 100),
+      sfxVolume: safeFiniteInt(parsedAudio.sfxVolume, fallback.audioSettings.sfxVolume, 0, 100),
+      muted: Boolean(parsedAudio.muted),
+    };
+
+    const rawRuneCounts =
+      parsed.gachaRuneCounts && typeof parsed.gachaRuneCounts === 'object' && !Array.isArray(parsed.gachaRuneCounts)
+        ? (parsed.gachaRuneCounts as Record<string, unknown>)
+        : {};
+    const gachaRuneCounts: Record<string, number> = {};
+    for (const [k, v] of Object.entries(rawRuneCounts)) {
+      const count = safeFiniteInt(v, 0, 0, 999999);
+      if (count > 0) gachaRuneCounts[k] = count;
+    }
+
+    const ownedGachaRunes = Array.from(
+      new Set([
+        ...safeStringList(parsed.ownedGachaRunes, []),
+        ...Object.keys(gachaRuneCounts),
+      ])
+    );
+
+    const sanitizedPullHistory = Array.isArray(parsed.pullHistory)
+      ? parsed.pullHistory.filter(
+          (rec) =>
+            rec &&
+            typeof rec === 'object' &&
+            typeof rec.id === 'string' &&
+            typeof rec.name === 'string' &&
+            (rec.rarity === 'SSR' || rec.rarity === 'SR' || rec.rarity === 'R')
+        )
+      : [];
+
+    const ensureWeaponList = <T extends string>(rawArr: unknown, fallbackArr: T[]): T[] => {
+      const list = safeStringList<T>(rawArr, fallbackArr);
+      return list.length > 0 ? list : [...fallbackArr];
+    };
+
+    const ensureEquippedTriple = (
+      rawArr: unknown,
+      fallbackTriple: SaveData['equippedSkills']
+    ): SaveData['equippedSkills'] => {
+      if (
+        Array.isArray(rawArr) &&
+        rawArr.length === 3 &&
+        rawArr.every((s) => typeof s === 'string' && s.length > 0)
+      ) {
+        return rawArr as SaveData['equippedSkills'];
+      }
+      return [...fallbackTriple] as SaveData['equippedSkills'];
+    };
+
+    const rawDailyLogin =
+      parsed.dailyLogin && typeof parsed.dailyLogin === 'object' ? parsed.dailyLogin : null;
+
     return {
       ...fallback,
-      ...parsed,
+      gems: safeFiniteInt(parsed.gems, fallback.gems, 0, 999_999_999),
+      gold: safeFiniteInt(parsed.gold, fallback.gold, 0, 999_999_999),
+      forgeShards: safeFiniteInt(parsed.forgeShards, fallback.forgeShards, 0, 999_999_999),
+      skillEssence: safeFiniteInt(parsed.skillEssence, fallback.skillEssence, 0, 999_999_999),
+      pityCount: safeFiniteInt(parsed.pityCount, 0, 0, 80),
+      totalPulls: safeFiniteInt(parsed.totalPulls, 0, 0, 999_999_999),
+      lunaAwakening: safeFiniteInt(parsed.lunaAwakening, 0, 0, 6),
+      velveraAwakening: safeFiniteInt(parsed.velveraAwakening, 0, 0, 6),
+      lyraAwakening: safeFiniteInt(parsed.lyraAwakening, 0, 0, 6),
+      witchAwakening: safeFiniteInt(parsed.witchAwakening, 0, 0, 6),
+      lyriaAwakening: safeFiniteInt(parsed.lyriaAwakening, 0, 0, 6),
+      renAwakening: safeFiniteInt(parsed.renAwakening, 0, 0, 6),
+      highestStage: safeFiniteInt(parsed.highestStage, 1, 1, 10),
+      bestScore: safeFiniteInt(parsed.bestScore, 0, 0, 999_999_999),
       ...unlocks,
       selectedCharacter,
       characterLevels,
       characterLevel: characterLevels[selectedCharacter],
       language: parsed.language === 'en' ? 'en' : 'id',
-      showDamageNumbers: parsed.showDamageNumbers ?? true,
-      showCombatText: parsed.showCombatText ?? true,
-      lunaWeapon: { ...fallback.lunaWeapon, ...(parsed.lunaWeapon ?? {}) },
-      weapon: { ...fallback.weapon, ...(parsed.weapon ?? {}) },
-      lyraWeapon: { ...fallback.lyraWeapon, ...(parsed.lyraWeapon ?? {}) },
-      witchWeapon: { ...fallback.witchWeapon, ...(parsed.witchWeapon ?? {}) },
-      lyriaWeapon: { ...fallback.lyriaWeapon, ...(parsed.lyriaWeapon ?? {}) },
-      renWeapon: { ...fallback.renWeapon, ...(parsed.renWeapon ?? {}) },
-      skillLevels: { ...fallback.skillLevels, ...(parsed.skillLevels ?? {}) },
-      passiveLevels: { ...fallback.passiveLevels, ...(parsed.passiveLevels ?? {}) },
-      dailyLogin: { ...fallback.dailyLogin, ...(parsed.dailyLogin ?? {}) },
+      showDamageNumbers: typeof parsed.showDamageNumbers === 'boolean' ? parsed.showDamageNumbers : true,
+      showCombatText: typeof parsed.showCombatText === 'boolean' ? parsed.showCombatText : true,
+      lunaWeapon: safeRecordObject(parsed.lunaWeapon, fallback.lunaWeapon),
+      weapon: safeRecordObject(parsed.weapon, fallback.weapon),
+      lyraWeapon: safeRecordObject(parsed.lyraWeapon, fallback.lyraWeapon),
+      witchWeapon: safeRecordObject(parsed.witchWeapon, fallback.witchWeapon),
+      lyriaWeapon: safeRecordObject(parsed.lyriaWeapon, fallback.lyriaWeapon),
+      renWeapon: safeRecordObject(parsed.renWeapon, fallback.renWeapon),
+      skillLevels: safeRecordObject(parsed.skillLevels, fallback.skillLevels),
+      passiveLevels: safeRecordObject(parsed.passiveLevels, fallback.passiveLevels),
+      dailyLogin: {
+        claimedDays: Array.isArray(rawDailyLogin?.claimedDays)
+          ? rawDailyLogin.claimedDays.filter((d): d is number => typeof d === 'number' && Number.isFinite(d))
+          : [],
+        lastClaimDate:
+          typeof rawDailyLogin?.lastClaimDate === 'string' ? rawDailyLogin.lastClaimDate : null,
+      },
       dailyQuests,
-      bestiaryKills: { ...fallback.bestiaryKills, ...(parsed.bestiaryKills ?? {}) },
-      audioSettings: { ...fallback.audioSettings, ...(parsed.audioSettings ?? {}) },
+      claimedAchievementIds: Array.from(
+        new Set(
+          safeStringList(parsed.claimedAchievementIds, []).filter((id) =>
+            [
+              'ach_first_blood',
+              'ach_abyss_slayer',
+              'ach_dungeon_explorer',
+              'ach_abyss_conqueror',
+              'ach_high_score',
+              'ach_astral_summoner',
+              'ach_hero_collector',
+              'ach_master_forger',
+            ].includes(id)
+          )
+        )
+      ),
+      bestiaryKills: safeRecordObject(parsed.bestiaryKills, fallback.bestiaryKills),
+      audioSettings,
       mobileControls: normalizeMobileControls(parsed.mobileControls ?? savedControls),
-      keybindings: { ...DEFAULT_KEYBINDINGS, ...(parsed.keybindings ?? {}) },
-      claimedBestiaryIds: Array.isArray(parsed.claimedBestiaryIds)
-        ? parsed.claimedBestiaryIds
-        : [],
-      pullHistory: Array.isArray(parsed.pullHistory) ? parsed.pullHistory : [],
-      unlockedLunaWeapons: Array.isArray(parsed.unlockedLunaWeapons)
-        ? parsed.unlockedLunaWeapons
-        : fallback.unlockedLunaWeapons,
-      unlockedBladeStyles: Array.isArray(parsed.unlockedBladeStyles)
-        ? parsed.unlockedBladeStyles
-        : fallback.unlockedBladeStyles,
-      unlockedLyraWeapons: Array.isArray(parsed.unlockedLyraWeapons)
-        ? parsed.unlockedLyraWeapons
-        : fallback.unlockedLyraWeapons,
-      unlockedWitchWeapons: Array.isArray(parsed.unlockedWitchWeapons)
-        ? parsed.unlockedWitchWeapons
-        : fallback.unlockedWitchWeapons,
-      unlockedLyriaWeapons: Array.isArray(parsed.unlockedLyriaWeapons)
-        ? parsed.unlockedLyriaWeapons
-        : fallback.unlockedLyriaWeapons,
-      unlockedRenWeapons: Array.isArray(parsed.unlockedRenWeapons)
-        ? parsed.unlockedRenWeapons
-        : fallback.unlockedRenWeapons,
-      lunaEquippedSkills:
-        Array.isArray(parsed.lunaEquippedSkills) && parsed.lunaEquippedSkills.length === 3
-          ? (parsed.lunaEquippedSkills as SaveData['lunaEquippedSkills'])
-          : fallback.lunaEquippedSkills,
-      equippedSkills:
-        Array.isArray(parsed.equippedSkills) && parsed.equippedSkills.length === 3
-          ? (parsed.equippedSkills as SaveData['equippedSkills'])
-          : fallback.equippedSkills,
-      lyraEquippedSkills:
-        Array.isArray(parsed.lyraEquippedSkills) && parsed.lyraEquippedSkills.length === 3
-          ? (parsed.lyraEquippedSkills as SaveData['lyraEquippedSkills'])
-          : fallback.lyraEquippedSkills,
-      witchEquippedSkills:
-        Array.isArray(parsed.witchEquippedSkills) && parsed.witchEquippedSkills.length === 3
-          ? (parsed.witchEquippedSkills as SaveData['witchEquippedSkills'])
-          : fallback.witchEquippedSkills,
-      lyriaEquippedSkills:
-        Array.isArray(parsed.lyriaEquippedSkills) && parsed.lyriaEquippedSkills.length === 3
-          ? (parsed.lyriaEquippedSkills as SaveData['lyriaEquippedSkills'])
-          : fallback.lyriaEquippedSkills,
+      keybindings: safeRecordObject(parsed.keybindings, DEFAULT_KEYBINDINGS),
+      claimedBestiaryIds: safeStringList(parsed.claimedBestiaryIds, []),
+      pullHistory: sanitizedPullHistory,
+      ownedGachaRunes,
+      gachaRuneCounts,
+      unlockedLunaWeapons: ensureWeaponList(parsed.unlockedLunaWeapons, fallback.unlockedLunaWeapons),
+      unlockedBladeStyles: ensureWeaponList(parsed.unlockedBladeStyles, fallback.unlockedBladeStyles),
+      unlockedLyraWeapons: ensureWeaponList(parsed.unlockedLyraWeapons, fallback.unlockedLyraWeapons),
+      unlockedWitchWeapons: ensureWeaponList(parsed.unlockedWitchWeapons, fallback.unlockedWitchWeapons),
+      unlockedLyriaWeapons: ensureWeaponList(parsed.unlockedLyriaWeapons, fallback.unlockedLyriaWeapons),
+      unlockedRenWeapons: ensureWeaponList(parsed.unlockedRenWeapons, fallback.unlockedRenWeapons),
+      lunaEquippedSkills: ensureEquippedTriple(parsed.lunaEquippedSkills, fallback.lunaEquippedSkills),
+      equippedSkills: ensureEquippedTriple(parsed.equippedSkills, fallback.equippedSkills),
+      lyraEquippedSkills: ensureEquippedTriple(parsed.lyraEquippedSkills, fallback.lyraEquippedSkills),
+      witchEquippedSkills: ensureEquippedTriple(parsed.witchEquippedSkills, fallback.witchEquippedSkills),
+      lyriaEquippedSkills: ensureEquippedTriple(parsed.lyriaEquippedSkills, fallback.lyriaEquippedSkills),
       renEquippedSkills: ['ren_blink', 'ren_blink', 'ren_blink'],
-      seenEventIds: Array.isArray(parsed.seenEventIds) ? parsed.seenEventIds : [],
-      claimedEventRewardIds: Array.isArray(parsed.claimedEventRewardIds)
-        ? parsed.claimedEventRewardIds
-        : [],
+      seenEventIds: safeStringList(parsed.seenEventIds, []),
+      claimedEventRewardIds: safeStringList(parsed.claimedEventRewardIds, []),
       savedDungeonRun: sanitizeSavedDungeonRun(parsed.savedDungeonRun),
     };
-  } catch {
+  } catch (err) {
+    console.error('[storage] Failed to load SaveData cleanly; falling back to defaults:', err);
     return savedControls ? { ...fallback, mobileControls: savedControls } : fallback;
   }
 }

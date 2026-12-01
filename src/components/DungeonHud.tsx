@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Footprints,
   Gem,
+  Lock,
   Settings,
   Sparkles,
   Volume2,
@@ -268,6 +269,9 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
   const mm = hud.minimap;
   const chain = hud.comboChain;
   const invCount = hud.runInventory?.length ?? 0;
+  const bagLocked = Boolean(hud.itemsSubSkillsLocked || isRen);
+  const renHits = Math.max(0, hud.renHitCount ?? 0);
+  const weaknessSight50 = Boolean(hud.weaknessSight50Active || renHits >= 50);
 
   const skillKeys = [
     formatKeyCodeLabel(keybindings.skill1),
@@ -374,17 +378,34 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
         type="button"
         tabIndex={-1}
         data-testid="hud-bag-btn"
+        data-locked={bagLocked ? 'true' : 'false'}
         onClick={(e) => {
           e.currentTarget.blur();
           onOpenInventory();
         }}
-        aria-label={`${t.bag} (${invCount}/${MAX_RUN_INVENTORY})`}
-        title={`${t.bag} [${invKey}]`}
-        className="flex items-center gap-1 px-2 py-1 sm:py-1.5 [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:py-0.5 bg-[#141622] border-2 border-[#F97316]/80 hover:border-[#FB923C] rounded-[5px] text-[10px] sm:text-[11px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold text-[#FDBA74] cursor-pointer shrink-0"
+        aria-label={
+          bagLocked
+            ? t.renBagLockedTitle
+            : `${t.bag} (${invCount}/${MAX_RUN_INVENTORY})`
+        }
+        title={bagLocked ? t.renBagLockedTitle : `${t.bag} [${invKey}]`}
+        className={`flex items-center gap-1 px-2 py-1 sm:py-1.5 [@media(max-height:520px)]:px-1.5 [@media(max-height:520px)]:py-0.5 border-2 rounded-[5px] text-[10px] sm:text-[11px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold cursor-pointer shrink-0 ${
+          bagLocked
+            ? 'bg-[#12131B] border-[#475569]/75 text-[#94A3B8]'
+            : 'bg-[#141622] border-[#F97316]/80 hover:border-[#FB923C] text-[#FDBA74]'
+        }`}
       >
-        <BagFantasyIcon className="w-3.5 h-3.5 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3 text-[#F97316]" />
+        {bagLocked ? (
+          <Lock className="w-3.5 h-3.5 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3 text-[#94A3B8]" />
+        ) : (
+          <BagFantasyIcon className="w-3.5 h-3.5 [@media(max-height:520px)]:w-3 [@media(max-height:520px)]:h-3 text-[#F97316]" />
+        )}
         <span>
-          {invCount}/{MAX_RUN_INVENTORY}
+          {bagLocked
+            ? language === 'en'
+              ? 'Locked'
+              : 'Terkunci'
+            : `${invCount}/${MAX_RUN_INVENTORY}`}
         </span>
       </button>
 
@@ -491,8 +512,17 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
       )}
 
       {(hud.weaknessSightActive || isRen) && (
-        <div className="bg-[#2D0D14]/92 border border-[#F59E0B] rounded px-1.5 py-0.5 text-[10px] font-mono-num font-bold text-[#FEF08A] whitespace-nowrap">
-          Weakness Sight · +18% Crit
+        <div
+          data-testid="hud-weakness-sight-chip"
+          className={`rounded px-1.5 py-0.5 text-[10px] font-mono-num font-bold whitespace-nowrap border ${
+            weaknessSight50
+              ? 'bg-[#3B2308]/95 border-[#FACC15] text-[#FEF08A]'
+              : 'bg-[#2D0D14]/92 border-[#F59E0B] text-[#FEF08A]'
+          }`}
+        >
+          {weaknessSight50
+            ? `${t.weaknessSightHudLabel} · ${t.weaknessSight50HudBadge} · ${t.weaknessSightDrainTag}`
+            : `${t.weaknessSightHudLabel} · ${Math.min(50, renHits)}/50 · ${t.weaknessSightDrainTag}`}
         </div>
       )}
 

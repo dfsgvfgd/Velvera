@@ -4,6 +4,7 @@ import {
   Backpack,
   Footprints,
   Link2,
+  Lock,
   RefreshCw,
   Sparkles,
   Trash2,
@@ -53,6 +54,7 @@ interface InventoryModalProps {
   pendingSubSkill?: PendingSubSkillOffer | null;
   activeItemSubCombos?: ActiveItemSubSkillCombo[];
   hasDoubleJump: boolean;
+  itemsSubSkillsLocked?: boolean;
   onClose: () => void;
   onDiscardItem: (uid: string) => void;
   onReplaceWithPending: (uidToReplace: string) => void;
@@ -75,6 +77,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   pendingSubSkill = null,
   activeItemSubCombos,
   hasDoubleJump,
+  itemsSubSkillsLocked = false,
   onClose,
   onDiscardItem,
   onReplaceWithPending,
@@ -288,10 +291,29 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
             </div>
           )}
 
+          {itemsSubSkillsLocked && (
+            <div
+              data-testid="ren-bag-locked-banner"
+              className="p-3.5 rounded-md border border-[#F59E0B]/70 bg-[#251218]/90 flex items-start gap-3"
+            >
+              <div className="w-8 h-8 rounded bg-[#0D0B12] border border-[#F59E0B]/70 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4 text-[#FBBF24]" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="font-display text-sm font-bold text-[#FEF08A]">
+                  {t.renBagLockedTitle}
+                </div>
+                <p className="text-xs text-[#E2E8F0] leading-snug">{t.renBagLockedDesc}</p>
+              </div>
+            </div>
+          )}
+
           {/* 2-Column Side-by-Side Stage Bag Layout */}
           <div
             data-testid="stage-bag-columns"
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 [@media(max-height:520px)]:gap-2.5 items-start"
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 [@media(max-height:520px)]:gap-2.5 items-start ${
+              itemsSubSkillsLocked ? 'opacity-50 pointer-events-none select-none' : ''
+            }`}
           >
             {/* LEFT COLUMN: KATEGORI SUB-SKILL (2x2 Grid, 4 Slots) */}
             <section
@@ -598,7 +620,9 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
           <section
             data-testid="bag-combo-panel"
             aria-label={t.bagComboPanelTitle}
-            className="rounded-md border border-[#3E3548] bg-[#10111B] p-3 space-y-2"
+            className={`rounded-md border border-[#3E3548] bg-[#10111B] p-3 space-y-2 ${
+              itemsSubSkillsLocked ? 'opacity-45 pointer-events-none select-none' : ''
+            }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">

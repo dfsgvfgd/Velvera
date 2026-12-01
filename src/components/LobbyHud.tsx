@@ -756,6 +756,22 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
           </div>
         </div>
       )}
+
+      {hud.lobbyTransition && hud.lobbyTransition.phase !== 'none' && hud.lobbyTransition.alpha > 0 && (
+        <div
+          data-testid="lobby-loading-overlay"
+          data-phase={hud.lobbyTransition.phase}
+          className="fixed inset-0 z-40 pointer-events-auto"
+          style={{ backgroundColor: `rgba(0, 0, 0, ${hud.lobbyTransition.alpha})` }}
+        >
+          <span
+            data-testid="lobby-loading-text"
+            className="absolute bottom-3 right-4 sm:bottom-5 sm:right-6 font-mono-num text-[11px] sm:text-xs font-semibold tracking-[0.22em] text-[#CBD5E1]/90 uppercase select-none"
+          >
+            LOADING...
+          </span>
+        </div>
+      )}
     </div>
   );
 };

@@ -616,9 +616,11 @@ export const REN_PASSIVE_SKILLS: RenPassiveInfoDef[] = [
     id: 'weakness_sight',
     nameId: 'Weakness Sight',
     nameEn: 'Weakness Sight',
-    descId: 'Menandai titik lemah seluruh monster & boss di stage dengan reticle emas-merah (+18% Crit Rate & +25% Crit DMG).',
-    descEn: 'Marks weak spots on every monster & boss in stage with a crimson-gold reticle (+18% Crit Rate & +25% Crit DMG).',
-    badgeText: 'PASSIVE · CRIT',
+    descId:
+      'Menandai titik lemah seluruh monster & boss (+18% Crit dasar, +25% Crit DMG), memicu +50% Critical pada 50 Hit (batas maks 50%) & 5% Drain setiap 3 hit.',
+    descEn:
+      'Marks weak spots on every monster & boss (+18% base Crit, +25% Crit DMG), triggers +50% Critical at 50 Hits (50% cap) & 5% Drain every 3 hits.',
+    badgeText: 'PASSIVE · CRIT & DRAIN',
   },
   {
     id: 'endless_mp',
@@ -632,8 +634,8 @@ export const REN_PASSIVE_SKILLS: RenPassiveInfoDef[] = [
     id: 'one_hp',
     nameId: 'Batas 1/1 HP',
     nameEn: 'Strict 1/1 HP',
-    descId: 'HP maksimal Ren selalu terkunci di 1/1 sepanjang dungeon. Hindari setiap serangan musuh!',
-    descEn: 'Ren’s Max HP is permanently locked to 1/1 regardless of level or items. Evade every blow!',
+    descId: 'HP maksimal Ren selalu terkunci di 1/1 & seluruh Item maupun Sub-Skill dinonaktifkan permanen. Hindari setiap serangan!',
+    descEn: 'Ren’s Max HP is permanently locked at 1/1 and all Run Items & Sub-Skills are disabled. Evade every blow!',
     badgeText: 'TRAIT · 1/1 HP',
   },
 ];
@@ -2180,9 +2182,50 @@ export function rollDungeonChestOffer(
   currentInventory: RunInventoryEntry[],
   maxHp: number,
   rng: () => number = Math.random,
-  language: LanguageCode = 'id'
+  language: LanguageCode = 'id',
+  characterId?: CharacterId
 ): ChestChoiceOption[] {
   const options: ChestChoiceOption[] = [];
+
+  if (characterId === 'ren') {
+    const renBuffs: RunTempBuffId[] = ['run_atk_boost', 'run_speed_boost', 'run_crit_boost'];
+    const healPct = rollSupplyChestHealPct(rng);
+    const pctLabel = formatPctValue(healPct);
+    options.push({
+      uid: `chest_heal_ren_${Math.floor(rng() * 1e6)}`,
+      kind: 'heal',
+      title: language === 'en' ? `Recovery Elixir (${pctLabel}%)` : `Ramuan Pemulihan (${pctLabel}%)`,
+      subtitle:
+        language === 'en'
+          ? 'Restores 1/1 HP & grants +90 Gold (Items locked for Ren).'
+          : 'Pulihkan 1/1 HP & +90 Gold (Item Peti terkunci untuk Ren).',
+      statSummary: '+1/1 HP · +90 Gold',
+      accentHex: '#4ADE80',
+      healPct,
+      healAmount: 1,
+      buffGold: 90,
+    });
+    for (const buffId of renBuffs) {
+      const b = getLocalizedTempBuff(buffId, language);
+      options.push({
+        uid: `chest_ren_buff_${buffId}_${Math.floor(rng() * 1e6)}`,
+        kind: 'buff',
+        title: b.name,
+        subtitle: b.description,
+        statSummary:
+          buffId === 'run_atk_boost'
+            ? '+4% ATK · +60 Gold'
+            : buffId === 'run_speed_boost'
+              ? '+4% SPD · +60 Gold'
+              : '+3.2% Crit · +60 Gold',
+        accentHex: '#FACC15',
+        buffId,
+        buffGold: 60,
+      });
+    }
+    return options.slice(0, 4);
+  }
+
   const levelMap: Partial<Record<RunItemId, number>> = {};
   for (const entry of currentInventory) {
     levelMap[entry.id] = Math.max(levelMap[entry.id] ?? 0, entry.level ?? 1);
@@ -3515,37 +3558,43 @@ export function rollPostStageSkillDraft(
   rng: () => number = Math.random,
   language: LanguageCode = save.language ?? 'id'
 ): SkillDraftOption[] {
+  const isRen = save.selectedCharacter === 'ren';
   const options: SkillDraftOption[] = [];
   const usedKeys = new Set<string>();
   const subLevelMap: Partial<Record<SubSkillId, number>> = {};
   for (const s of runSubSkills) subLevelMap[s.id] = s.level;
 
-  // 1. Sub-Skill option (stage-only, max 4 slots, up to Lv.3)
-  const hasFullSlots = runSubSkills.length >= MAX_RUN_SUB_SKILLS;
-  const subPool = hasFullSlots ? runSubSkills.map((s) => s.id) : ALL_SUB_SKILL_IDS;
-  const shuffledSubs = [...subPool].sort(() => rng() - 0.5);
-  for (const subId of shuffledSubs) {
-    const prevLv = subLevelMap[subId] ?? 0;
-    if (prevLv < MAX_SUB_SKILL_LEVEL) {
-      const def = getLocalizedSubSkill(subId, language);
-      usedKeys.add(`sub:${subId}`);
-      options.push({
-        kind: 'sub',
-        id: subId,
-        name: def.name,
-        roleLabel: def.roleLabel,
-        description:
-          language === 'en'
-            ? `${def.description} (Auto-attacks enemies in range)`
-            : `${def.description} (Otomatis menyerang musuh di jangkauan)`,
-        nextLevel: prevLv + 1,
-      });
-      break;
+  // 1. Sub-Skill option (stage-only, max 4 slots, up to Lv.3) — strictly excluded for Ren
+  if (!isRen) {
+    const hasFullSlots = runSubSkills.length >= MAX_RUN_SUB_SKILLS;
+    const subPool = hasFullSlots ? runSubSkills.map((s) => s.id) : ALL_SUB_SKILL_IDS;
+    const shuffledSubs = [...subPool].sort(() => rng() - 0.5);
+    for (const subId of shuffledSubs) {
+      const prevLv = subLevelMap[subId] ?? 0;
+      if (prevLv < MAX_SUB_SKILL_LEVEL) {
+        const def = getLocalizedSubSkill(subId, language);
+        usedKeys.add(`sub:${subId}`);
+        options.push({
+          kind: 'sub',
+          id: subId,
+          name: def.name,
+          roleLabel: def.roleLabel,
+          description:
+            language === 'en'
+              ? `${def.description} (Auto-attacks enemies in range)`
+              : `${def.description} (Otomatis menyerang musuh di jangkauan)`,
+          nextLevel: prevLv + 1,
+        });
+        break;
+      }
     }
   }
 
-  // 2. Temporary Run Buff option
-  const tempBuffIds = (Object.keys(RUN_TEMP_BUFFS) as RunTempBuffId[]).sort(() => rng() - 0.5);
+  // 2. Temporary Run Buff options (exclude HP surge for Ren)
+  const rawBuffIds = (Object.keys(RUN_TEMP_BUFFS) as RunTempBuffId[]).filter(
+    (id) => !isRen || id !== 'run_hp_surge'
+  );
+  const tempBuffIds = rawBuffIds.sort(() => rng() - 0.5);
   const pickedBuff = getLocalizedTempBuff(tempBuffIds[0], language);
   usedKeys.add(`temp_buff:${pickedBuff.id}`);
   options.push({

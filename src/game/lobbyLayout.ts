@@ -2,6 +2,7 @@ import { getLobbyPropTitle } from './i18n';
 import type { LanguageCode, LobbyInteractableKind, LobbyRoomId } from './types';
 
 export const LOBBY_MAIN_W = 2400;
+export const LOBBY_EXTERIOR_W = 2200;
 export const LOBBY_ENCHANT_W = 2200;
 export const LOBBY_H = 680;
 export const LOBBY_GROUND_Y = 530;
@@ -16,18 +17,69 @@ export interface LobbyPropConfig {
   facing: 1 | -1;
 }
 
-export function getLobbyRoomWidth(room: LobbyRoomId): number {
-  return room === 'enchant' ? LOBBY_ENCHANT_W : LOBBY_MAIN_W;
+export interface LobbyRoomEntryOptions {
+  spawnSide?: 'default' | 'left' | 'right';
 }
 
-export function getLobbyRoomSpawnX(room: LobbyRoomId): number {
-  return room === 'enchant' ? 440 : 370;
+export function getLobbyRoomWidth(room: LobbyRoomId): number {
+  if (room === 'enchant') return LOBBY_ENCHANT_W;
+  if (room === 'exterior') return LOBBY_EXTERIOR_W;
+  return LOBBY_MAIN_W;
+}
+
+export function getLobbyRoomSpawnX(
+  room: LobbyRoomId,
+  spawnSide: 'default' | 'left' | 'right' = 'default',
+  playerWidth = 46
+): number {
+  if (room === 'enchant') {
+    return 440;
+  }
+  if (room === 'exterior') {
+    if (spawnSide === 'left') return 110;
+    // Entering Exterior from Interior left edge places player on the right side facing left
+    return LOBBY_EXTERIOR_W - playerWidth - 110;
+  }
+  // Main Interior: returning from Exterior places player on the left side facing right
+  if (spawnSide === 'left') return 110;
+  if (spawnSide === 'right') return LOBBY_MAIN_W - playerWidth - 110;
+  return 370;
+}
+
+export function getLobbyRoomSpawnFacing(
+  room: LobbyRoomId,
+  spawnSide: 'default' | 'left' | 'right' = 'default'
+): 1 | -1 {
+  if (room === 'exterior') {
+    return spawnSide === 'left' ? 1 : -1;
+  }
+  return spawnSide === 'right' ? -1 : 1;
+}
+
+export function resolveLobbyBoundaryTransition(
+  room: LobbyRoomId,
+  playerX: number,
+  playerWidth: number,
+  movingDir: -1 | 0 | 1
+): { targetRoom: LobbyRoomId; spawnSide: 'left' | 'right' } | null {
+  if (room === 'main' && movingDir === -1 && playerX <= 36) {
+    return { targetRoom: 'exterior', spawnSide: 'right' };
+  }
+  if (room === 'exterior' && movingDir === 1 && playerX + playerWidth >= LOBBY_EXTERIOR_W - 36) {
+    return { targetRoom: 'main', spawnSide: 'left' };
+  }
+  return null;
 }
 
 export function getLobbyRoomProps(
   room: LobbyRoomId,
   lang: LanguageCode = 'id'
 ): LobbyPropConfig[] {
+  if (room === 'exterior') {
+    // Standalone Exterior courtyard: ancient stone pillars, crescent moon, dead trees (no exit portal clutter)
+    return [];
+  }
+
   if (room === 'enchant') {
     return [
       {
@@ -71,17 +123,8 @@ export function getLobbyRoomProps(
 
   return [
     {
-      kind: 'temple_exit',
-      x: 115,
-      y: LOBBY_GROUND_Y,
-      label: getLobbyPropTitle('temple_exit', lang),
-      subLabel: '',
-      accent: '#FACC15',
-      facing: 1,
-    },
-    {
       kind: 'training_dummy',
-      x: 600,
+      x: 560,
       y: LOBBY_GROUND_Y,
       label: getLobbyPropTitle('training_dummy', lang),
       subLabel: '',

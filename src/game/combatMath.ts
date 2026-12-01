@@ -104,7 +104,8 @@ export function computePlayerStats(
   save: SaveData,
   runInventory: RunInventoryEntry[] = [],
   runBuffs: RunTempBuffState = { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 },
-  runSubSkills: RunSubSkillEntry[] = []
+  runSubSkills: RunSubSkillEntry[] = [],
+  renHits = 0
 ): DerivedPlayerStats {
   const isLuna = save.selectedCharacter === 'luna';
   const isLyra = save.selectedCharacter === 'lyra';
@@ -166,8 +167,11 @@ export function computePlayerStats(
   const awakeningMult = 1 + activeAwakening * 0.048;
 
   // Note: Velvera Demon Passive Tree (save.passiveLevels) has been permanently removed.
-  const itemBonuses = computeRunItemBonuses(runInventory);
-  const comboBonuses = computeItemSubSkillComboBonuses(runInventory, runSubSkills);
+  // Ren cannot use Run Items or Sub-Skills; force empty bonuses as defense-in-depth.
+  const effectiveInventory = isRen ? [] : runInventory;
+  const effectiveSubSkills = isRen ? [] : runSubSkills;
+  const itemBonuses = computeRunItemBonuses(effectiveInventory);
+  const comboBonuses = computeItemSubSkillComboBonuses(effectiveInventory, effectiveSubSkills);
 
   const charLv = getCharacterLevel(save, save.selectedCharacter);
   const baseMaxHp =
@@ -205,8 +209,10 @@ export function computePlayerStats(
     baseAtk * awakeningMult * (1 + atkPctBonus) * COMBAT_DAMAGE_SCALE
   );
 
-  // Ren Passive 1: Weakness Sight grants +18% Crit Chance and +25% Crit DMG
-  const weaknessSightCritBonus = isRen ? 0.18 : 0;
+  // Ren Passive 1: Weakness Sight grants +18% base Crit Chance, +25% Crit DMG,
+  // and +50% Critical Chance once 50 hits are reached (strictly capped at 50% total).
+  const weaknessSight50Bonus = isRen && renHits >= 50 ? 0.5 : 0;
+  const weaknessSightCritBonus = isRen ? 0.18 + weaknessSight50Bonus : 0;
   // Strict 50% hard cap on accumulated crit percentage
   const critChance = Math.min(
     0.5,

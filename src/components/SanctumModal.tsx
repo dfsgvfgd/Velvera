@@ -12,15 +12,20 @@ import {
   Shield,
   Sparkles,
   Swords,
+  Trophy,
   X,
 } from 'lucide-react';
 import { ATK_PER_CHAR_LEVEL, COMBAT_DAMAGE_SCALE, computePlayerStats } from '../game/combatMath';
 import {
+  ACHIEVEMENTS,
   DAILY_LOGIN_REWARDS,
   DAILY_QUESTS,
   EVENT_BANNERS,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
+  getAchievementProgress,
+  getClaimableAchievementCount,
+  getClaimableDailyQuestCount,
   getLocalizedDailyRewardLabel,
   getLocalizedEventBanner,
   getNextClaimableDailyDay,
@@ -64,6 +69,7 @@ import {
 import { getUiStrings } from '../game/i18n';
 import { getCharacterLevel, getTodayDateKey, isCharacterUnlocked } from '../game/storage';
 import type {
+  AchievementId,
   ActiveSkillId,
   BladeAuraId,
   BladeStyleId,
@@ -82,6 +88,7 @@ import type {
   WitchWeaponId,
 } from '../game/types';
 import {
+  type EnemyAnimPose,
   getLunaSprite,
   getLyraSprite,
   getLyriaSprite,
@@ -107,6 +114,8 @@ import {
 
 export type { SanctumScope, SanctumTab };
 
+const PREVIEW_POSES: EnemyAnimPose[] = ['idle', 'idle', 'walk', 'windup', 'attack', 'recover'];
+
 const MonsterPreviewCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterType }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
@@ -114,20 +123,31 @@ const MonsterPreviewCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterT
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    const spr = getMonsterSprite(monsterType, 0, 1, false);
-    const scale = Math.min((c.width - 8) / spr.width, (c.height - 8) / spr.height);
-    const dw = Math.round(spr.width * scale);
-    const dh = Math.round(spr.height * scale);
-    ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+    let tick = 0;
+    const renderFrame = () => {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, c.width, c.height);
+      const frame = tick % 4;
+      const pose = PREVIEW_POSES[Math.floor(tick / 4) % PREVIEW_POSES.length];
+      const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
+      const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
+      const dw = Math.round(spr.width * scale);
+      const dh = Math.round(spr.height * scale);
+      ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+    };
+    renderFrame();
+    const timer = window.setInterval(() => {
+      tick = (tick + 1) % (PREVIEW_POSES.length * 4);
+      renderFrame();
+    }, 160);
+    return () => window.clearInterval(timer);
   }, [monsterType]);
 
   return (
     <canvas
       ref={ref}
-      width={68}
-      height={68}
+      width={72}
+      height={72}
       className="pixelated shrink-0 bg-[#0B0C12] border border-[#252838] rounded"
     />
   );
@@ -161,6 +181,7 @@ interface SanctumModalProps {
   onClaimBestiary: (monsterId: MonsterType) => void;
   onClaimDaily: () => void;
   onClaimDailyQuest: (questId: DailyQuestId) => void;
+  onClaimAchievement: (achievementId: AchievementId) => void;
   onClaimEvent: (eventId: string) => void;
 }
 
@@ -192,9 +213,11 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onClaimBestiary,
   onClaimDaily,
   onClaimDailyQuest,
+  onClaimAchievement,
   onClaimEvent,
 }) => {
   const [tab, setTab] = useState<SanctumTab>(initialTab);
+  const [dailySubTab, setDailySubTab] = useState<'daily' | 'achievements'>('daily');
   const [showHistory, setShowHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | GachaRarity>('ALL');
   const [selectedSkillSlot, setSelectedSkillSlot] = useState<0 | 1 | 2>(0);
@@ -207,6 +230,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
     setTab(initialTab);
     if (open) {
       setShowHistory(false);
+      setDailySubTab('daily');
       setInspectedHero(save.selectedCharacter ?? 'velvera');
     }
   }, [initialTab, open, save.selectedCharacter]);
@@ -496,60 +520,65 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
         </div>
 
         {/* Scrollable Content Body */}
-        <div className="flex-1 overflow-y-auto abyss-scroll p-3.5 sm:p-5 md:p-6 [@media(max-height:520px)]:p-3">
+        <div
+          data-testid="sanctum-scroll-body"
+          className="flex-1 overflow-y-auto abyss-scroll p-3.5 sm:p-5 md:p-6 [@media(max-height:520px)]:p-2"
+        >
           {/* TAB 1: UNIFIED SUMMON GACHA & HISTORI */}
           {tab === 'gacha' && (
             <div
               data-testid="unified-gacha-panel"
-              className="space-y-4 sm:space-y-5 [@media(max-height:520px)]:space-y-3"
+              className="space-y-2.5 sm:space-y-3 [@media(max-height:520px)]:space-y-1.5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  <span className="px-2.5 py-1 rounded bg-[#2B1740] border border-[#C084FC]/60 text-[11px] font-bold uppercase tracking-wider text-[#FACC15]">
-                    {language === 'en' ? 'Abyssal Summon Pool · All 6 SSR Heroes' : 'Pool Summon Abyssal · 6 Hero SSR'}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-[#2B1740] border border-[#C084FC]/60 text-[10px] font-bold uppercase tracking-wider text-[#FACC15]">
+                    {language === 'en' ? 'Abyssal Summon · 6 SSR Heroes' : 'Summon Abyssal · 6 Hero SSR'}
                   </span>
-                  <div className="text-xs text-[#B8C0D2] font-mono-num">
+                  <div className="text-[11px] text-[#B8C0D2] font-mono-num">
                     Pity SSR:{' '}
                     <strong className="text-[#C084FC]">
                       {save.pityCount} / {HARD_PITY_LIMIT}
                     </strong>{' '}
-                    ({language === 'en' ? `Soft Pity at ${SOFT_PITY_START}` : `Soft Pity mulai ${SOFT_PITY_START}`})
+                    <span className="hidden md:inline">
+                      ({language === 'en' ? `Soft Pity at ${SOFT_PITY_START}` : `Soft Pity mulai ${SOFT_PITY_START}`})
+                    </span>
                   </div>
                 </div>
                 <button
                   type="button"
                   data-testid="gacha-history-toggle"
                   onClick={() => setShowHistory((v) => !v)}
-                  className="flex items-center gap-2 px-3 py-1.5 sm:py-2 text-xs font-semibold text-[#E8EEF5] bg-[#161824] hover:bg-[#212436] border border-[#8A7656]/55 rounded cursor-pointer whitespace-nowrap"
+                  className="flex items-center gap-1.5 px-2.5 py-1 [@media(max-height:520px)]:py-0.5 text-[11px] font-semibold text-[#E8EEF5] bg-[#161824] hover:bg-[#212436] border border-[#8A7656]/55 rounded cursor-pointer whitespace-nowrap"
                 >
-                  <History className="w-4 h-4 text-[#C084FC]" />
+                  <History className="w-3.5 h-3.5 text-[#C084FC]" />
                   <span>
                     {showHistory
                       ? language === 'en'
                         ? 'Back to Summon'
                         : 'Kembali ke Summon'
                       : language === 'en'
-                        ? `Pull History (${save.pullHistory.length})`
-                        : `Histori Tarikan (${save.pullHistory.length})`}
+                        ? `History (${save.pullHistory.length})`
+                        : `Histori (${save.pullHistory.length})`}
                   </span>
                 </button>
               </div>
 
               {!showHistory ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
-                  {/* Unified 6-Hero SSR Showcase */}
-                  <div className="lg:col-span-5 rounded-md overflow-hidden border border-[#8A7656]/60 bg-[#10121B] p-3 flex flex-col justify-between gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
+                  {/* Unified 6-Hero SSR Showcase (Compact 3x2 grid) */}
+                  <div className="sm:col-span-6 rounded-md overflow-hidden border border-[#8A7656]/60 bg-[#10121B] p-2 sm:p-2.5 [@media(max-height:520px)]:p-1.5 flex flex-col justify-between gap-1.5">
                     <div>
-                      <div className="flex items-center justify-between gap-2 mb-2">
-                        <span className="text-[11px] font-bold text-[#FACC15] tracking-wider uppercase">
+                      <div className="flex items-center justify-between gap-2 mb-1.5 [@media(max-height:520px)]:mb-1">
+                        <span className="text-[10px] font-bold text-[#FACC15] tracking-wider uppercase">
                           {language === 'en' ? 'Featured SSR Pool' : 'Daftar Hero SSR'}
                         </span>
-                        <span className="text-[10.5px] font-mono-num text-[#94A3B8]">
-                          {language === 'en' ? 'Total Pulls' : 'Total Tarikan'}: {save.totalPulls}
+                        <span className="text-[10px] font-mono-num text-[#94A3B8]">
+                          {language === 'en' ? 'Pulls' : 'Tarikan'}: {save.totalPulls}
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-3 gap-1.5 [@media(max-height:520px)]:gap-1">
                         {(['velvera', 'luna', 'lyra', 'witch', 'lyria', 'ren'] as CharacterId[]).map((hId) => {
                           const hMeta = getLocalizedCharacterMeta(hId, language);
                           const hUnlocked = isCharacterUnlocked(save, hId);
@@ -570,11 +599,12 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             <div
                               key={hId}
                               data-testid={`gacha-pool-hero-${hId}`}
+                              data-unlocked={hUnlocked ? 'true' : 'false'}
                               className="rounded border bg-[#0A0B12] overflow-hidden flex flex-col"
                               style={{ borderColor: hUnlocked ? `${hMeta.accentHex}80` : '#252838' }}
                             >
                               <div
-                                className="relative aspect-[4/3] flex items-center justify-center overflow-hidden"
+                                className="relative h-[44px] sm:h-[48px] [@media(max-height:520px)]:h-[34px] flex items-center justify-center overflow-hidden"
                                 style={{
                                   background: `radial-gradient(circle at 50% 40%, ${hMeta.accentHex}2E 0%, #090A10 80%)`,
                                 }}
@@ -587,20 +617,20 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                   }`}
                                 />
                                 <span
-                                  className="absolute top-1 right-1 px-1 py-0.5 rounded bg-[#09090E]/90 border font-mono-num text-[8.5px] font-bold leading-none"
+                                  className="absolute top-0.5 right-0.5 px-1 py-[1px] rounded bg-[#09090E]/90 border font-mono-num text-[8px] font-bold leading-none"
                                   style={{
                                     color: hUnlocked ? hMeta.accentHex : '#FACC15',
                                     borderColor: hUnlocked ? `${hMeta.accentHex}66` : '#8A7656',
                                   }}
                                 >
-                                  {hUnlocked ? `A${hAwk}` : <Lock className="w-2.5 h-2.5 inline" />}
+                                  {hUnlocked ? `A${hAwk}` : <Lock className="w-2 h-2 inline" />}
                                 </span>
                               </div>
-                              <div className="px-1 py-1 text-center border-t border-[#1D2030]">
-                                <div className="text-[10.5px] font-bold text-[#F8FAFC] truncate">
+                              <div className="px-1 py-0.5 text-center border-t border-[#1D2030]">
+                                <div className="text-[9.5px] [@media(max-height:520px)]:text-[9px] font-bold text-[#F8FAFC] truncate leading-tight">
                                   {hMeta.name}
                                 </div>
-                                <div className="text-[9px] text-[#94A3B8] truncate">
+                                <div className="text-[8.5px] [@media(max-height:520px)]:text-[8px] text-[#94A3B8] truncate leading-tight">
                                   {hUnlocked
                                     ? language === 'en'
                                       ? 'Unlocked'
@@ -616,7 +646,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="px-2.5 py-2 rounded bg-[#0B0C14] border border-[#232638] text-[10.5px] text-[#CBD5E1]">
+                    <div className="[@media(max-height:520px)]:hidden px-2 py-1.5 rounded bg-[#0B0C14] border border-[#232638] text-[10px] text-[#CBD5E1] leading-snug">
                       {language === 'en'
                         ? 'SSR drops recruit or awaken any of the 6 Abyssal Heroes (Velvera, Luna, Lyra, Seraphina, Lyria, Ren).'
                         : 'Perolehan SSR membuka atau meningkatkan Awakening dari 6 Hero Abyssal (Velvera, Luna, Lyra, Seraphina, Lyria, Ren).'}
@@ -624,22 +654,24 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                   </div>
 
                   {/* Pull Controls & Latest Pull Results */}
-                  <div className="lg:col-span-7 flex flex-col justify-between gap-4">
-                    <div>
-                      <h3 className="font-display text-lg sm:text-xl font-bold text-[#F8FAFC] mb-1.5">
-                        {language === 'en'
-                          ? 'Banner: Six Abyssal Heroes'
-                          : 'Banner: Enam Pahlawan Abyssal'}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-[#B8C0D2] leading-relaxed mb-3.5">
-                        {language === 'en'
-                          ? 'One unified summon banner for all characters, weapon skins, and demon runes. Guaranteed SSR on pull 80 (Soft Pity from pull 65). Duplicates upgrade Awakening up to Lv.6 and award Forge Shards.'
-                          : 'Satu banner terpadu untuk seluruh karakter SSR, skin senjata, dan rune abyssal. Jaminan SSR pada tarikan ke-80 (Soft Pity mulai ke-65). Duplikat meningkatkan Awakening hingga Lv.6 dan memberi bonus Forge Shards.'}
-                      </p>
+                  <div className="sm:col-span-6 rounded-md border border-[#272B3F] bg-[#10121B]/75 p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 flex flex-col justify-between gap-2">
+                    <div className="space-y-2 [@media(max-height:520px)]:space-y-1.5">
+                      <div>
+                        <h3 className="font-display text-sm sm:text-base [@media(max-height:520px)]:text-sm font-bold text-[#F8FAFC] leading-tight">
+                          {language === 'en'
+                            ? 'Banner: Six Abyssal Heroes'
+                            : 'Banner: Enam Pahlawan Abyssal'}
+                        </h3>
+                        <p className="[@media(max-height:520px)]:hidden text-[11px] text-[#B8C0D2] leading-snug mt-1">
+                          {language === 'en'
+                            ? 'Unified banner for SSR heroes, weapon skins & demon runes. Guaranteed SSR at pull 80 (Soft Pity 65).'
+                            : 'Banner terpadu hero SSR, skin senjata & rune abyssal. Jaminan SSR pada tarikan ke-80 (Soft Pity 65).'}
+                        </p>
+                      </div>
 
                       {/* Pity Progress Bar */}
-                      <div className="mb-4">
-                        <div className="flex justify-between text-xs font-mono-num mb-1.5">
+                      <div>
+                        <div className="flex justify-between text-[10.5px] font-mono-num mb-1">
                           <span className="text-[#94A3B8]">
                             {language === 'en' ? 'SSR Pity Progress' : 'Progres Pity SSR'}
                           </span>
@@ -647,7 +679,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             {save.pityCount} / {HARD_PITY_LIMIT}
                           </span>
                         </div>
-                        <div className="h-2.5 w-full bg-[#191B28] rounded-sm overflow-hidden">
+                        <div className="h-2 w-full bg-[#191B28] rounded-sm overflow-hidden">
                           <div
                             className="h-full bg-[#A855F7]"
                             style={{ width: `${Math.min(100, (save.pityCount / HARD_PITY_LIMIT) * 100)}%` }}
@@ -655,45 +687,48 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-2.5 sm:gap-3">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
                           data-testid="gacha-pull-1x"
                           disabled={save.gems < GACHA_COST_SINGLE}
                           onClick={() => onPullSingle()}
-                          className="px-4 sm:px-5 py-2.5 sm:py-3 [@media(max-height:520px)]:py-2 text-xs sm:text-sm font-bold rounded bg-[#1D1F2F] hover:bg-[#2A2D42] disabled:opacity-45 text-[#F8FAFC] border border-[#8A7656]/70 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          className="px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-[11px] sm:text-xs font-bold rounded bg-[#1D1F2F] hover:bg-[#2A2D42] disabled:opacity-45 text-[#F8FAFC] border border-[#8A7656]/70 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap text-center"
                         >
-                          {language === 'en' ? 'Pull 1x' : 'Tarik 1x'} · {GACHA_COST_SINGLE} Gems
+                          {language === 'en' ? 'Pull 1x' : 'Tarik 1x'} · {GACHA_COST_SINGLE}
                         </button>
                         <button
                           type="button"
                           data-testid="gacha-pull-10x"
                           disabled={save.gems < GACHA_COST_TEN}
                           onClick={() => onPullTen()}
-                          className="px-5 sm:px-6 py-2.5 sm:py-3 [@media(max-height:520px)]:py-2 text-xs sm:text-sm font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] disabled:opacity-45 text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                          className="px-2.5 py-2 [@media(max-height:520px)]:py-1.5 text-[11px] sm:text-xs font-bold rounded bg-[#C084FC] hover:bg-[#D8B4FE] disabled:opacity-45 text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap text-center"
                         >
-                          {language === 'en' ? 'Pull 10x' : 'Tarik 10x'} · {GACHA_COST_TEN} Gems
+                          {language === 'en' ? 'Pull 10x' : 'Tarik 10x'} · {GACHA_COST_TEN}
                         </button>
                       </div>
                     </div>
 
                     {/* Latest Pull Reveal */}
-                    <div className="border-t border-[#252838] pt-3 sm:pt-4">
-                      <div className="text-xs font-semibold text-[#94A3B8] mb-2">
+                    <div
+                      data-testid="gacha-latest-results"
+                      className="border-t border-[#252838] pt-2 [@media(max-height:520px)]:pt-1.5"
+                    >
+                      <div className="text-[10.5px] font-semibold text-[#94A3B8] mb-1">
                         {language === 'en' ? 'Latest Pull Results' : 'Hasil Tarikan Terakhir'}
                       </div>
                       {latestPulls.length === 0 ? (
-                        <p className="text-xs text-[#64748B]">
+                        <p className="text-[10.5px] text-[#64748B] leading-snug">
                           {language === 'en'
-                            ? 'No pulls yet in this session. Claim Abyssal Gems from Daily Login or Events, then summon!'
-                            : 'Belum ada tarikan di sesi ini. Klaim Abyssal Gems dari Login Harian atau Event lalu lakukan tarikan!'}
+                            ? 'Claim Abyssal Gems from Daily Login or Events, then summon!'
+                            : 'Klaim Abyssal Gems dari Login Harian atau Event lalu lakukan tarikan!'}
                         </p>
                       ) : (
-                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        <div className="grid grid-cols-5 gap-1">
                           {latestPulls.map((rec) => (
                             <div
                               key={rec.id}
-                              className={`p-2 rounded border text-left ${
+                              className={`p-1 [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:py-0.5 rounded border text-left ${
                                 rec.rarity === 'SSR'
                                   ? 'bg-[#2B1740] border-[#FACC15]'
                                   : rec.rarity === 'SR'
@@ -701,17 +736,17 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                     : 'bg-[#141621] border-[#2C3042]'
                               }`}
                             >
-                              <div className="font-mono-num text-[11px] font-bold text-[#FACC15]">
+                              <div className="font-mono-num text-[9.5px] font-bold text-[#FACC15] leading-none">
                                 {rec.rarity}
                               </div>
-                              <div className="text-xs font-semibold text-[#F8FAFC] truncate mt-0.5">
+                              <div className="text-[9.5px] font-semibold text-[#F8FAFC] truncate mt-0.5 leading-tight">
                                 {rec.name}
                               </div>
-                              <div className="text-[10px] text-[#94A3B8]">
+                              <div className="[@media(max-height:520px)]:hidden text-[8.5px] text-[#94A3B8] truncate">
                                 {rec.isDuplicate
                                   ? language === 'en'
-                                    ? 'Duplicate (+Shards)'
-                                    : 'Duplikat (+Shards)'
+                                    ? 'Dup (+Shards)'
+                                    : 'Dup (+Shards)'
                                   : rec.category}
                               </div>
                             </div>
@@ -1981,142 +2016,304 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: DAILY LOGIN REWARDS & DAILY QUESTS */}
+          {/* TAB 5: DAILY LOGIN REWARDS, DAILY QUESTS & PERMANENT ACHIEVEMENTS */}
           {tab === 'daily' && (() => {
             const syncedDailySave = syncDailyQuestDate(save, todayKey);
+            const dailyReadyCount =
+              (nextDailyDay !== null ? 1 : 0) + getClaimableDailyQuestCount(save, todayKey);
+            const achReadyCount = getClaimableAchievementCount(save);
             return (
-              <div className="space-y-4 sm:space-y-6 [@media(max-height:520px)]:space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-display text-base sm:text-lg font-bold text-[#F8FAFC]">
-                      {language === 'en'
-                        ? 'Daily Login Rewards (Premium Currency)'
-                        : 'Hadiah Login Harian (Mata Uang Premium)'}
-                    </h3>
-                    <p className="text-xs text-[#94A3B8] mt-0.5">
-                      {language === 'en'
-                        ? 'Log in every day to claim Abyssal Gems, Gold, and Forge Shards.'
-                        : 'Login setiap hari untuk mengklaim Abyssal Gems, Gold, dan Forge Shards.'}
-                    </p>
+              <div className="space-y-3 sm:space-y-4 [@media(max-height:520px)]:space-y-2">
+                {/* Compact Sub-Tab Segmented Switcher: Harian | Pencapaian */}
+                <div
+                  data-testid="daily-subtab-bar"
+                  className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#252838]"
+                >
+                  <div className="inline-flex items-center gap-1.5 p-1 rounded-md bg-[#0B0C14] border border-[#282C3F]">
+                    <button
+                      type="button"
+                      data-testid="daily-subtab-daily"
+                      onClick={() => setDailySubTab('daily')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 text-xs [@media(max-height:520px)]:text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                        dailySubTab === 'daily'
+                          ? 'bg-[#7E22CE] text-[#FFFFFF]'
+                          : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>{t.dailySubTabDaily}</span>
+                      {dailyReadyCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#09090E] font-mono-num text-[10px] font-extrabold leading-none">
+                          {dailyReadyCount}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="daily-subtab-achievements"
+                      onClick={() => setDailySubTab('achievements')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 text-xs [@media(max-height:520px)]:text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                        dailySubTab === 'achievements'
+                          ? 'bg-[#8A7656] text-[#09090E]'
+                          : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>{t.dailySubTabAchievements}</span>
+                      {achReadyCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FACC15] text-[#09090E] font-mono-num text-[10px] font-extrabold leading-none">
+                          {achReadyCount}
+                        </span>
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={nextDailyDay === null}
-                    onClick={onClaimDaily}
-                    className="px-4 sm:px-5 py-2 sm:py-2.5 text-xs font-bold rounded bg-[#FACC15] hover:bg-[#FDE047] disabled:opacity-45 text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
-                  >
-                    {nextDailyDay === null
-                      ? language === 'en'
-                        ? 'Claimed Today'
-                        : 'Sudah Diklaim Hari Ini'
-                      : language === 'en'
-                        ? `Claim Day ${nextDailyDay} Reward`
-                        : `Klaim Hadiah Hari ${nextDailyDay}`}
-                  </button>
+
+                  <span className="text-[11px] [@media(max-height:520px)]:text-[10px] font-mono-num text-[#94A3B8]">
+                    {dailySubTab === 'achievements'
+                      ? `${(save.claimedAchievementIds ?? []).length}/${ACHIEVEMENTS.length} ${t.dailyQuestClaimedBadge}`
+                      : `${syncedDailySave.dailyQuests.claimedIds.length}/${DAILY_QUESTS.length} ${t.dailyQuestClaimedBadge}`}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 sm:gap-3">
-                  {DAILY_LOGIN_REWARDS.map((reward) => {
-                    const isClaimed = save.dailyLogin.claimedDays.includes(reward.day);
-                    const isNext = nextDailyDay === reward.day;
-                    return (
-                      <div
-                        key={reward.day}
-                        className={`p-3 [@media(max-height:520px)]:p-2.5 rounded border flex flex-col justify-between ${
-                          isNext
-                            ? 'bg-[#251839] border-[#FACC15]'
-                            : isClaimed
-                              ? 'bg-[#12141E] border-[#334155] opacity-75'
-                              : 'bg-[#12131D] border-[#26293A]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-xs font-bold">
-                          <span className="text-[#E2E8F0]">
-                            {getLocalizedDailyRewardLabel(reward.day, language)}
-                          </span>
-                          {isClaimed && <Check className="w-4 h-4 text-[#4ADE80]" />}
-                        </div>
-                        <div className="my-2 sm:my-3">
-                          <div className="font-mono-num text-base sm:text-lg font-bold text-[#C084FC]">
-                            +{reward.gems}
-                          </div>
-                          <div className="text-[11px] text-[#CBD5E1]">Abyssal Gems</div>
-                        </div>
-                        <div className="font-mono-num text-[11px] text-[#94A3B8]">
-                          +{reward.gold}G · +{reward.shards} Shards
-                        </div>
+                {dailySubTab === 'daily' ? (
+                  <div className="space-y-3 sm:space-y-4 [@media(max-height:520px)]:space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-display text-sm sm:text-base [@media(max-height:520px)]:text-sm font-bold text-[#F8FAFC]">
+                          {language === 'en'
+                            ? 'Daily Login Rewards (Premium Currency)'
+                            : 'Hadiah Login Harian (Mata Uang Premium)'}
+                        </h3>
+                        <p className="text-[11px] [@media(max-height:520px)]:hidden text-[#94A3B8] mt-0.5">
+                          {language === 'en'
+                            ? 'Log in every day to claim Abyssal Gems, Gold, and Forge Shards.'
+                            : 'Login setiap hari untuk mengklaim Abyssal Gems, Gold, dan Forge Shards.'}
+                        </p>
                       </div>
-                    );
-                  })}
-                </div>
+                      <button
+                        type="button"
+                        disabled={nextDailyDay === null}
+                        onClick={onClaimDaily}
+                        className="px-3.5 sm:px-4 py-1.5 sm:py-2 [@media(max-height:520px)]:py-1 text-xs font-bold rounded bg-[#FACC15] hover:bg-[#FDE047] disabled:opacity-45 text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                      >
+                        {nextDailyDay === null
+                          ? language === 'en'
+                            ? 'Claimed Today'
+                            : 'Sudah Diklaim Hari Ini'
+                          : language === 'en'
+                            ? `Claim Day ${nextDailyDay} Reward`
+                            : `Klaim Hadiah Hari ${nextDailyDay}`}
+                      </button>
+                    </div>
 
-                {/* Daily Quests Panel */}
-                <div className="pt-4 sm:pt-5 border-t border-[#252838] space-y-3">
-                  <div>
-                    <h3 className="font-display text-base sm:text-lg font-bold text-[#F8FAFC]">
-                      {t.dailyQuestsTitle}
-                    </h3>
-                    <p className="text-xs text-[#94A3B8] mt-0.5">{t.dailyQuestsSubtitle}</p>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
-                    {DAILY_QUESTS.map((quest) => {
-                      const prog = syncedDailySave.dailyQuests.progress[quest.metric] ?? 0;
-                      const claimed = syncedDailySave.dailyQuests.claimedIds.includes(quest.id);
-                      const canClaim = !claimed && prog >= quest.target;
-                      const pct = Math.min(100, (prog / quest.target) * 100);
-                      return (
-                        <div
-                          key={quest.id}
-                          data-testid={`daily-quest-card-${quest.id}`}
-                          className={`p-3.5 [@media(max-height:520px)]:p-3 rounded border flex flex-col justify-between gap-2.5 ${
-                            canClaim
-                              ? 'bg-[#1D152C] border-[#FACC15]'
-                              : claimed
-                                ? 'bg-[#10121B] border-[#26293A] opacity-75'
-                                : 'bg-[#12131D] border-[#26293A]'
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <h4 className="font-display text-sm font-bold text-[#F8FAFC]">
-                                {language === 'en' ? quest.titleEn : quest.titleId}
-                              </h4>
-                              <p className="text-xs text-[#94A3B8] mt-0.5">
-                                {language === 'en' ? quest.descEn : quest.descId}
-                              </p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 [@media(max-height:520px)]:gap-1.5">
+                      {DAILY_LOGIN_REWARDS.map((reward) => {
+                        const isClaimed = save.dailyLogin.claimedDays.includes(reward.day);
+                        const isNext = nextDailyDay === reward.day;
+                        return (
+                          <div
+                            key={reward.day}
+                            className={`p-2.5 [@media(max-height:520px)]:p-1.5 rounded border flex flex-col justify-between ${
+                              isNext
+                                ? 'bg-[#251839] border-[#FACC15]'
+                                : isClaimed
+                                  ? 'bg-[#12141E] border-[#334155] opacity-75'
+                                  : 'bg-[#12131D] border-[#26293A]'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span className="text-[#E2E8F0]">
+                                {getLocalizedDailyRewardLabel(reward.day, language)}
+                              </span>
+                              {isClaimed && <Check className="w-3.5 h-3.5 text-[#4ADE80]" />}
                             </div>
-                            <span className="font-mono-num text-xs font-bold text-[#C084FC] whitespace-nowrap">
-                              {Math.min(prog, quest.target)}/{quest.target}
-                            </span>
+                            <div className="my-1.5 [@media(max-height:520px)]:my-0.5">
+                              <div className="font-mono-num text-sm sm:text-base [@media(max-height:520px)]:text-xs font-bold text-[#C084FC]">
+                                +{reward.gems}
+                              </div>
+                              <div className="text-[10px] text-[#CBD5E1]">Gems</div>
+                            </div>
+                            <div className="font-mono-num text-[10px] [@media(max-height:520px)]:text-[9px] text-[#94A3B8] truncate">
+                              +{reward.gold}G · +{reward.shards}S
+                            </div>
                           </div>
+                        );
+                      })}
+                    </div>
 
-                          <div className="h-2 w-full bg-[#191B28] rounded-sm overflow-hidden">
+                    {/* Compact Daily Quests Panel */}
+                    <div className="pt-3 [@media(max-height:520px)]:pt-2 border-t border-[#252838] space-y-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="font-display text-sm sm:text-base [@media(max-height:520px)]:text-sm font-bold text-[#F8FAFC]">
+                          {t.dailyQuestsTitle}
+                        </h3>
+                        <p className="text-[11px] [@media(max-height:520px)]:text-[10px] text-[#94A3B8]">
+                          {t.dailyQuestsSubtitle}
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 [@media(max-height:520px)]:gap-1.5">
+                        {DAILY_QUESTS.map((quest) => {
+                          const prog = syncedDailySave.dailyQuests.progress[quest.metric] ?? 0;
+                          const claimed = syncedDailySave.dailyQuests.claimedIds.includes(quest.id);
+                          const canClaim = !claimed && prog >= quest.target;
+                          const pct = Math.min(100, (prog / quest.target) * 100);
+                          return (
                             <div
-                              className="h-full bg-[#A855F7]"
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="font-mono-num text-[11px] text-[#FACC15]">
-                              +{quest.rewardGems} Gems · +{quest.rewardGold}G · +{quest.rewardEssence} Essence
-                            </span>
-                            <button
-                              type="button"
-                              data-testid={`daily-quest-claim-${quest.id}`}
-                              disabled={!canClaim}
-                              onClick={() => onClaimDailyQuest(quest.id)}
-                              className="px-3.5 py-1.5 text-xs font-bold rounded bg-[#FACC15] hover:bg-[#FDE047] disabled:bg-[#1E2030] disabled:text-[#64748B] text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap"
+                              key={quest.id}
+                              data-testid={`daily-quest-card-${quest.id}`}
+                              className={`p-2.5 [@media(max-height:520px)]:p-2 rounded border flex flex-col justify-between gap-1.5 [@media(max-height:520px)]:gap-1 ${
+                                canClaim
+                                  ? 'bg-[#1D152C] border-[#FACC15]'
+                                  : claimed
+                                    ? 'bg-[#10121B] border-[#26293A] opacity-75'
+                                    : 'bg-[#12131D] border-[#26293A]'
+                              }`}
                             >
-                              {claimed ? t.dailyQuestClaimedBadge : t.dailyQuestClaimBtn}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <h4 className="font-display text-xs sm:text-sm [@media(max-height:520px)]:text-xs font-bold text-[#F8FAFC] truncate">
+                                    {language === 'en' ? quest.titleEn : quest.titleId}
+                                  </h4>
+                                  <p className="text-[11px] [@media(max-height:520px)]:text-[10px] text-[#94A3B8] leading-snug line-clamp-1">
+                                    {language === 'en' ? quest.descEn : quest.descId}
+                                  </p>
+                                </div>
+                                <span className="font-mono-num text-[11px] font-bold text-[#C084FC] whitespace-nowrap shrink-0">
+                                  {Math.min(prog, quest.target)}/{quest.target}
+                                </span>
+                              </div>
+
+                              <div className="h-1.5 w-full bg-[#191B28] rounded-sm overflow-hidden">
+                                <div
+                                  className="h-full bg-[#A855F7]"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-0.5">
+                                <span className="font-mono-num text-[10.5px] [@media(max-height:520px)]:text-[10px] text-[#FACC15] truncate">
+                                  +{quest.rewardGems} Gems · +{quest.rewardGold}G · +{quest.rewardEssence}E
+                                </span>
+                                <button
+                                  type="button"
+                                  data-testid={`daily-quest-claim-${quest.id}`}
+                                  disabled={!canClaim}
+                                  onClick={() => onClaimDailyQuest(quest.id)}
+                                  className="px-3 py-1 text-[11px] font-bold rounded bg-[#FACC15] hover:bg-[#FDE047] disabled:bg-[#1E2030] disabled:text-[#64748B] text-[#09090E] cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                                >
+                                  {claimed ? t.dailyQuestClaimedBadge : t.dailyQuestClaimBtn}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  /* Permanent Achievements Panel */
+                  <div
+                    data-testid="achievements-panel"
+                    className="space-y-2.5 sm:space-y-3 [@media(max-height:520px)]:space-y-2"
+                  >
+                    <div>
+                      <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
+                        {t.achievementsTitle}
+                      </h3>
+                      <p className="text-[11px] [@media(max-height:520px)]:text-[10px] text-[#94A3B8] mt-0.5">
+                        {t.achievementsSubtitle}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 [@media(max-height:520px)]:gap-1.5">
+                      {ACHIEVEMENTS.map((ach) => {
+                        const prog = getAchievementProgress(save, ach);
+                        const claimed = (save.claimedAchievementIds ?? []).includes(ach.id);
+                        const canClaim = !claimed && prog >= ach.target;
+                        const pct = Math.min(100, (prog / ach.target) * 100);
+                        return (
+                          <div
+                            key={ach.id}
+                            data-testid={`achievement-card-${ach.id}`}
+                            data-claimed={claimed ? 'true' : 'false'}
+                            className={`p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 rounded border flex flex-col justify-between gap-1.5 [@media(max-height:520px)]:gap-1 ${
+                              canClaim
+                                ? 'bg-[#1D152C] border-[#FACC15]'
+                                : claimed
+                                  ? 'bg-[#10121B] border-[#334155] opacity-80'
+                                  : 'bg-[#12131D] border-[#26293A]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <div
+                                  className="w-7 h-7 rounded bg-[#0A0B12] border flex items-center justify-center shrink-0 mt-0.5"
+                                  style={{ borderColor: `${ach.accentHex}88` }}
+                                >
+                                  <Trophy className="w-3.5 h-3.5" style={{ color: ach.accentHex }} />
+                                </div>
+                                <div className="min-w-0">
+                                  <h4 className="font-display text-xs sm:text-sm [@media(max-height:520px)]:text-xs font-bold text-[#F8FAFC] truncate">
+                                    {language === 'en' ? ach.titleEn : ach.titleId}
+                                  </h4>
+                                  <p className="text-[11px] [@media(max-height:520px)]:text-[10px] text-[#94A3B8] leading-snug">
+                                    {language === 'en' ? ach.descEn : ach.descId}
+                                  </p>
+                                </div>
+                              </div>
+                              <span
+                                className="font-mono-num text-[11px] font-bold whitespace-nowrap shrink-0"
+                                style={{ color: ach.accentHex }}
+                              >
+                                {Math.min(prog, ach.target).toLocaleString(language === 'en' ? 'en-US' : 'id-ID')}/
+                                {ach.target.toLocaleString(language === 'en' ? 'en-US' : 'id-ID')}
+                              </span>
+                            </div>
+
+                            <div className="h-1.5 w-full bg-[#191B28] rounded-sm overflow-hidden">
+                              <div
+                                className="h-full transition-[width] duration-200"
+                                style={{ width: `${pct}%`, backgroundColor: ach.accentHex }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-[10px] text-[#FACC15]">
+                                <span>+{ach.rewardGems} Gems</span>
+                                <span>·</span>
+                                <span>+{ach.rewardGold}G</span>
+                                <span>·</span>
+                                <span>+{ach.rewardShards}S</span>
+                                <span>·</span>
+                                <span>+{ach.rewardEssence}E</span>
+                              </div>
+                              <button
+                                type="button"
+                                data-testid={`achievement-claim-${ach.id}`}
+                                disabled={!canClaim}
+                                onClick={() => onClaimAchievement(ach.id)}
+                                className={`px-3 py-1 text-[11px] font-bold rounded whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed ${
+                                  claimed
+                                    ? 'bg-[#14261C] text-[#4ADE80] border border-[#4ADE80]/40'
+                                    : canClaim
+                                      ? 'bg-[#FACC15] hover:bg-[#FDE047] text-[#09090E]'
+                                      : 'bg-[#1E2030] text-[#64748B]'
+                                }`}
+                              >
+                                {claimed
+                                  ? t.dailyQuestClaimedBadge
+                                  : canClaim
+                                    ? t.dailyQuestClaimBtn
+                                    : t.achievementInProgressBadge}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}

@@ -22,8 +22,10 @@ import {
   saveActiveRunToSaveData,
 } from './storage';
 import {
+  ACHIEVEMENTS,
   ALL_SSR_HERO_POOL,
   calculateSsrRate,
+  claimAchievementReward,
   claimDailyQuestReward,
   claimDailyReward,
   claimEventBannerReward,
@@ -32,6 +34,8 @@ import {
   EVENT_BANNERS,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
+  getAchievementProgress,
+  getClaimableAchievementCount,
   getClaimableDailyQuestCount,
   HARD_PITY_LIMIT,
   performSinglePull,
@@ -107,11 +111,13 @@ import {
   upgradePassiveNode,
 } from './progression';
 import {
-  BGM_PLAYLIST,
+  addTrackToPlaylist,
+  compactBgmPlaylist,
+  DEFAULT_BUILTIN_BGM_TRACKS,
   getNextBgmTrackId,
   getPrevBgmTrackId,
   mapContextBgmToPlaylistId,
-  PLAYABLE_BGM_TRACKS,
+  removeTrackFromPlaylist,
 } from '../engine/audio';
 import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
 import {
@@ -140,11 +146,14 @@ import {
 } from './comboChain';
 import {
   getLobbyRoomProps,
+  getLobbyRoomSpawnFacing,
   getLobbyRoomSpawnX,
   getLobbyRoomWidth,
   LOBBY_ENCHANT_W,
+  LOBBY_EXTERIOR_W,
   LOBBY_GROUND_Y,
   LOBBY_MAIN_W,
+  resolveLobbyBoundaryTransition,
 } from './lobbyLayout';
 import { SkillVfxPool } from '../engine/skillVfx';
 import { getSanctumNavForScope, getScopeForSanctumTab } from './sanctumNav';
@@ -989,28 +998,44 @@ test('combo timer percentage depletes proportionally and lobby/enchant rooms exp
   assert.equal(computeComboTimerPct(12, COMBO_DECAY_WINDOW_SEC + 1), 1);
 
   assert.equal(getLobbyRoomWidth('main'), LOBBY_MAIN_W);
+  assert.equal(getLobbyRoomWidth('exterior'), LOBBY_EXTERIOR_W);
   assert.equal(getLobbyRoomWidth('enchant'), LOBBY_ENCHANT_W);
   assert.ok(LOBBY_MAIN_W >= 2400);
+  assert.ok(LOBBY_EXTERIOR_W >= 2000);
   assert.ok(LOBBY_ENCHANT_W >= 2200);
 
   const mainProps = getLobbyRoomProps('main', 'id');
   assert.equal(mainProps.some((p) => p.kind === 'weapon_shop'), false);
-  assert.equal(mainProps.some((p) => p.kind === 'temple_exit'), true);
+  assert.equal(mainProps.some((p) => p.kind === 'temple_exit'), false);
   assert.equal(mainProps.some((p) => p.kind === 'gacha_statue'), true);
   assert.equal(mainProps.some((p) => p.kind === 'training_dummy'), true);
   assert.equal(mainProps.some((p) => p.kind === 'stage_portal'), true);
   assert.equal(mainProps.some((p) => p.kind === 'enchant_portal'), true);
+  assert.deepEqual(getLobbyRoomProps('exterior', 'id'), []);
 
-  const templeExit = mainProps.find((p) => p.kind === 'temple_exit')!;
   const gacha = mainProps.find((p) => p.kind === 'gacha_statue')!;
   const enchantPortal = mainProps.find((p) => p.kind === 'enchant_portal')!;
-  const mainSpawnX = getLobbyRoomSpawnX('main');
-  // Temple exit stays on far-left corner clear of player spawn; Gacha sits on the right near Enchant portal with clear separation
-  assert.ok(templeExit.x < 180);
-  assert.ok(Math.abs(mainSpawnX - templeExit.x) >= 200);
   assert.ok(enchantPortal.x > 1400);
   assert.ok(gacha.x > enchantPortal.x);
   assert.ok(gacha.x - enchantPortal.x >= 250);
+
+  // Seamless Interior <-> Exterior boundary transitions & directional spawns
+  assert.equal(resolveLobbyBoundaryTransition('main', 120, 48, -1), null);
+  assert.equal(resolveLobbyBoundaryTransition('main', 20, 48, 1), null);
+  assert.deepEqual(resolveLobbyBoundaryTransition('main', 24, 48, -1), {
+    targetRoom: 'exterior',
+    spawnSide: 'right',
+  });
+  assert.equal(getLobbyRoomSpawnX('exterior', 'right', 48), LOBBY_EXTERIOR_W - 48 - 110);
+  assert.equal(getLobbyRoomSpawnFacing('exterior', 'right'), -1);
+
+  assert.equal(resolveLobbyBoundaryTransition('exterior', LOBBY_EXTERIOR_W - 140, 48, 1), null);
+  assert.deepEqual(resolveLobbyBoundaryTransition('exterior', LOBBY_EXTERIOR_W - 70, 48, 1), {
+    targetRoom: 'main',
+    spawnSide: 'left',
+  });
+  assert.equal(getLobbyRoomSpawnX('main', 'left', 48), 110);
+  assert.equal(getLobbyRoomSpawnFacing('main', 'left'), 1);
 
   const enchantProps = getLobbyRoomProps('enchant', 'id');
   const merchant = enchantProps.find((p) => p.kind === 'weapon_shop');
@@ -2140,64 +2165,61 @@ test('permanent character passives (PASIF KARAKTER) apply real gameplay stat bon
   assert.ok(velStats.critMultiplier >= 1.85 - 1e-9);
 });
 
-test('10-slot BGM playlist contains strictly 4 uploaded MP3s + 6 empty silent slots and skips empty slots cleanly', () => {
-  assert.equal(BGM_PLAYLIST.length, 10);
-  assert.equal(PLAYABLE_BGM_TRACKS.length, 4);
-
-  const mp3Entries = BGM_PLAYLIST.filter((t) => t.source === 'mp3');
-  const emptyEntries = BGM_PLAYLIST.filter((t) => t.source === 'empty');
-  assert.equal(mp3Entries.length, 4);
-  assert.equal(emptyEntries.length, 6);
-  for (const emptyTrack of emptyEntries) {
-    assert.equal(emptyTrack.mp3Url, null);
-    assert.equal(emptyTrack.durationSec, 0);
-  }
-
+test('dynamic BGM playlist starts dense with zero empty slots, compacts on delete, and loops/shuffles cleanly', () => {
+  const initial = compactBgmPlaylist(DEFAULT_BUILTIN_BGM_TRACKS);
+  assert.equal(initial.length, 4);
   assert.deepEqual(
-    mp3Entries.map((t) => ({ id: t.id, title: t.title, mp3Url: t.mp3Url })),
+    initial.map((t) => ({ id: t.id, num: t.numberLabel, title: t.title })),
     [
-      {
-        id: 'track_02',
-        title: 'In Limine Tenebrarum',
-        mp3Url: './assets/aistudio/In_limine_tenebrarum_b2916203.mp3',
-      },
-      {
-        id: 'track_03',
-        title: 'Labyrinthum Noctis',
-        mp3Url: './assets/aistudio/Labyrinthum_Noctis_dab5b21a.mp3',
-      },
-      {
-        id: 'track_04',
-        title: 'Janua Mortis',
-        mp3Url: './assets/aistudio/Janua_Mortis_59b1db44.mp3',
-      },
-      {
-        id: 'track_06',
-        title: 'Sanguis Antiquus',
-        mp3Url: './assets/aistudio/Sanguis_Antiquus_77e4538d.mp3',
-      },
+      { id: 'track_02', num: '01', title: 'In Limine Tenebrarum' },
+      { id: 'track_03', num: '02', title: 'Labyrinthum Noctis' },
+      { id: 'track_04', num: '03', title: 'Janua Mortis' },
+      { id: 'track_06', num: '04', title: 'Sanguis Antiquus' },
     ]
   );
 
-  // Next/Prev/Shuffle must jump straight to playable MP3 tracks and skip empty slots
-  assert.equal(getNextBgmTrackId('track_01', false), 'track_02');
-  assert.equal(getNextBgmTrackId('track_06', false), 'track_02');
-  assert.equal(getPrevBgmTrackId('track_02'), 'track_06');
-  assert.equal(getPrevBgmTrackId('track_01'), 'track_06');
+  // Removing track_03 immediately closes the gap and re-numbers #01..#03
+  const afterDelete = removeTrackFromPlaylist(initial, 'track_03');
+  assert.equal(afterDelete.length, 3);
+  assert.deepEqual(
+    afterDelete.map((t) => ({ id: t.id, num: t.numberLabel })),
+    [
+      { id: 'track_02', num: '01' },
+      { id: 'track_04', num: '02' },
+      { id: 'track_06', num: '03' },
+    ]
+  );
 
-  // Context BGM preserves slot mapping (unassigned slots stay silent, stage 1/2/5/6 map to MP3s)
-  assert.equal(mapContextBgmToPlaylistId('lobby'), 'track_01');
-  assert.equal(mapContextBgmToPlaylistId('enchant'), 'track_05');
-  assert.equal(mapContextBgmToPlaylistId('stage_1'), 'track_02');
-  assert.equal(mapContextBgmToPlaylistId('stage_2'), 'track_03');
-  assert.equal(mapContextBgmToPlaylistId('stage_5'), 'track_04');
-  assert.equal(mapContextBgmToPlaylistId('stage_6'), 'track_06');
+  // Appending custom MP3 gets sequential #04
+  const afterUpload = addTrackToPlaylist(afterDelete, {
+    id: 'custom_1',
+    title: 'Abyssal Custom',
+    subtitleId: 'Kustom',
+    subtitleEn: 'Custom',
+    durationSec: 90,
+    source: 'mp3',
+    mp3Url: 'blob:custom-1',
+  });
+  assert.equal(afterUpload.length, 4);
+  assert.equal(afterUpload[3]?.numberLabel, '04');
 
-  for (let i = 0; i < 10; i++) {
-    const picked = getNextBgmTrackId('track_02', true, () => (i + 0.5) / 10);
-    assert.notEqual(picked, 'track_02', 'Shuffle should pick a different playable MP3 track');
-    const pickedEntry = BGM_PLAYLIST.find((t) => t.id === picked);
-    assert.equal(pickedEntry?.source, 'mp3');
+  // Sequential Next/Prev wrap-around and shuffle across compacted list
+  assert.equal(getNextBgmTrackId('track_02', false, Math.random, afterDelete), 'track_04');
+  assert.equal(getNextBgmTrackId('track_06', false, Math.random, afterDelete), 'track_02');
+  assert.equal(getPrevBgmTrackId('track_02', afterDelete), 'track_06');
+
+  // Context BGM stays silent (null) in lobby/title/enchant and maps stages when track exists
+  assert.equal(mapContextBgmToPlaylistId('lobby', afterDelete), null);
+  assert.equal(mapContextBgmToPlaylistId('enchant', afterDelete), null);
+  assert.equal(mapContextBgmToPlaylistId('stage_1', afterDelete), 'track_02');
+  assert.equal(mapContextBgmToPlaylistId('stage_2', afterDelete), null);
+  assert.equal(mapContextBgmToPlaylistId('stage_5', afterDelete), 'track_04');
+  assert.equal(mapContextBgmToPlaylistId('stage_6', afterDelete), 'track_06');
+
+  for (let i = 0; i < 8; i++) {
+    const picked = getNextBgmTrackId('track_02', true, () => (i + 0.5) / 8, afterDelete);
+    assert.notEqual(picked, 'track_02');
+    assert.ok(afterDelete.some((t) => t.id === picked));
   }
 });
 
@@ -2286,6 +2308,229 @@ test('savedDungeonRun persists alive run across reloads, rejects dead runs, and 
     delete (globalThis as unknown as { window?: unknown }).window;
   }
 });
+
+test('corrupt localStorage SaveData recovers cleanly without throwing or producing undefined fields', () => {
+  const store = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+  (globalThis as unknown as { window?: unknown }).window = {
+    localStorage: mockLocalStorage,
+  };
+
+  try {
+    // 1. Broken JSON string
+    store.set('velvera_abyssal_save_v1', '{broken-json');
+    const fromBroken = loadSaveData();
+    assert.equal(fromBroken.selectedCharacter, 'velvera');
+    assert.ok(Number.isFinite(fromBroken.gems));
+    assert.ok(Array.isArray(fromBroken.pullHistory));
+
+    // 2. Malformed partial object with null weapon / invalid numbers / non-array fields
+    store.set(
+      'velvera_abyssal_save_v1',
+      JSON.stringify({
+        gems: null,
+        gold: 'NaN',
+        weapon: null,
+        pullHistory: 'bad',
+        ownedGachaRunes: null,
+        gachaRuneCounts: 'invalid',
+        selectedCharacter: 'nonexistent_hero',
+      })
+    );
+    const sanitized = loadSaveData();
+    assert.equal(sanitized.selectedCharacter, 'velvera');
+    assert.ok(Number.isFinite(sanitized.gems));
+    assert.ok(
+      sanitized.weapon &&
+        typeof sanitized.weapon.forgeLevel === 'number' &&
+        typeof sanitized.weapon.style === 'string'
+    );
+    assert.ok(Array.isArray(sanitized.pullHistory));
+    assert.ok(Array.isArray(sanitized.ownedGachaRunes));
+    assert.deepEqual(sanitized.gachaRuneCounts, {});
+  } finally {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  }
+});
+
+test('gacha pulls accumulate hero unlocks, skins, and demon runes cumulatively across reloads without resetting', () => {
+  const store = new Map<string, string>();
+  const mockLocalStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      store.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      store.delete(k);
+    },
+    clear: () => store.clear(),
+  };
+  (globalThis as unknown as { window?: unknown }).window = {
+    localStorage: mockLocalStorage,
+  };
+
+  try {
+    let state = createInitialSaveData();
+    state = { ...state, gems: 100000 };
+
+    // Perform 9x 10-pulls (90 pulls -> guaranteed hard pity SSR at 80 + SR skins + R demon runes)
+    for (let i = 0; i < 9; i++) {
+      const res = performTenPull(state);
+      state = res.nextSave;
+      persistSaveData(state);
+    }
+
+    const reloaded = loadSaveData();
+    assert.equal(reloaded.totalPulls, 90);
+    assert.ok(reloaded.pullHistory.length > 0);
+    assert.ok((reloaded.ownedGachaRunes?.length ?? 0) > 0);
+
+    // Unlock status must never regress on subsequent pulls
+    const unlockedBefore = {
+      luna: reloaded.lunaUnlocked,
+      lyra: reloaded.lyraUnlocked,
+      witch: reloaded.witchUnlocked,
+      lyria: reloaded.lyriaUnlocked,
+      ren: reloaded.renUnlocked,
+    };
+    const nextSingle = performSinglePull(reloaded);
+    persistSaveData(nextSingle.nextSave);
+    const reloaded2 = loadSaveData();
+    assert.equal(reloaded2.totalPulls, 91);
+    if (unlockedBefore.luna) assert.equal(reloaded2.lunaUnlocked, true);
+    if (unlockedBefore.lyra) assert.equal(reloaded2.lyraUnlocked, true);
+    if (unlockedBefore.witch) assert.equal(reloaded2.witchUnlocked, true);
+    if (unlockedBefore.lyria) assert.equal(reloaded2.lyriaUnlocked, true);
+    if (unlockedBefore.ren) assert.equal(reloaded2.renUnlocked, true);
+  } finally {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  }
+});
+
+test('Ren Weakness Sight scales Crit at 50 hits (capped at 50%), ignores items/subskills, and locks chests/drafts/saved runs', () => {
+  const base = createInitialSaveData();
+  const renSave: SaveData = {
+    ...base,
+    selectedCharacter: 'ren',
+    renUnlocked: true,
+    characterLevels: { ...base.characterLevels, ren: 1 },
+  };
+  const dummyItems = [{ uid: 'i1', id: 'charm_crit' as const, level: 3 }, { uid: 'i2', id: 'cloak_vitality' as const, level: 3 }];
+  const dummySubs = [{ id: 'sub_fireball' as const, level: 3 }];
+
+  // < 50 hits -> base Weakness Sight (+18% crit + 12% base + 4% katana = 34%), items & subskills ignored
+  const stats0 = computePlayerStats(renSave, dummyItems, undefined, dummySubs, 0);
+  const stats49 = computePlayerStats(renSave, dummyItems, undefined, dummySubs, 49);
+  assert.equal(stats0.maxHp, 1);
+  assert.equal(stats0.maxMp, 999);
+  assert.ok(stats0.critChance >= 0.3 && stats0.critChance < 0.45);
+  assert.equal(stats49.critChance, stats0.critChance);
+
+  // Also matches empty items/subskills (total prohibition)
+  const statsClean = computePlayerStats(renSave, [], undefined, [], 0);
+  assert.equal(stats0.attack, statsClean.attack);
+  assert.equal(stats0.moveSpeedMult, statsClean.moveSpeedMult);
+  assert.equal(stats0.critChance, statsClean.critChance);
+
+  // >= 50 hits -> +50% Crit activated, strictly hard-capped at 0.50 (50%)
+  const stats50 = computePlayerStats(renSave, [], undefined, [], 50);
+  const stats120 = computePlayerStats(renSave, dummyItems, undefined, dummySubs, 120);
+  assert.equal(stats50.critChance, 0.5);
+  assert.equal(stats120.critChance, 0.5);
+
+  // Supply chest offer for Ren must have 0 'item' choices, 1 'heal' + 3 'buff' choices
+  const chestOpts = rollDungeonChestOffer([], 1, () => 0.42, 'id', 'ren');
+  assert.equal(chestOpts.length, 4);
+  assert.equal(chestOpts.filter((o) => o.kind === 'item').length, 0);
+  assert.equal(chestOpts.filter((o) => o.kind === 'heal').length, 1);
+  assert.equal(chestOpts.filter((o) => o.kind === 'buff').length, 3);
+
+  // Post-stage draft for Ren must skip all sub-skills and run_hp_surge
+  for (let i = 0; i < 6; i++) {
+    const draft = rollPostStageSkillDraft(renSave, [], () => (i * 0.17) % 1, 'en');
+    assert.equal(draft.length, 3);
+    assert.equal(draft.some((d) => d.kind === 'sub'), false);
+    assert.equal(draft.some((d) => d.id === 'run_hp_surge'), false);
+  }
+
+  // Saved run sanitizer strips any items & subskills when characterId is 'ren'
+  const sanitizedRenRun = sanitizeSavedDungeonRun({
+    stage: 2,
+    subStage: 3,
+    characterId: 'ren',
+    hp: 1,
+    mp: 999,
+    runSubSkills: [{ id: 'sub_fireball', level: 2 }],
+    runInventory: [{ uid: 'bad', id: 'boots_swift', level: 1 }],
+  });
+  assert.ok(sanitizedRenRun);
+  assert.deepEqual(sanitizedRenRun.runSubSkills, []);
+  assert.deepEqual(sanitizedRenRun.runInventory, []);
+});
+
+test('Permanent Achievements evaluate progress, prevent double-claims, and persist across localStorage reloads', () => {
+  const store = new Map<string, string>();
+  (globalThis as unknown as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => store.set(k, String(v)),
+      removeItem: (k: string) => store.delete(k),
+      clear: () => store.clear(),
+    },
+  };
+
+  try {
+    assert.equal(ACHIEVEMENTS.length, 8);
+    const base = createInitialSaveData();
+    assert.equal(getClaimableAchievementCount(base), 0);
+
+    // Reach thresholds for ach_first_blood (15 kills) & ach_dungeon_explorer (Stage 3)
+    const progressed: SaveData = {
+      ...base,
+      highestStage: 3,
+      bestiaryKills: { ...base.bestiaryKills, goblin: 10, skeleton: 7 },
+    };
+    assert.equal(getAchievementProgress(progressed, ACHIEVEMENTS.find((a) => a.id === 'ach_first_blood')!), 15);
+    assert.equal(getClaimableAchievementCount(progressed), 2);
+
+    // Incomplete achievement throws
+    assert.throws(() => claimAchievementReward(progressed, 'ach_abyss_conqueror'));
+
+    // Claim ach_first_blood grants full rewards once
+    const firstAch = ACHIEVEMENTS.find((a) => a.id === 'ach_first_blood')!;
+    const claimed = claimAchievementReward(progressed, 'ach_first_blood');
+    assert.equal(claimed.nextSave.gems, progressed.gems + firstAch.rewardGems);
+    assert.equal(claimed.nextSave.gold, progressed.gold + firstAch.rewardGold);
+    assert.equal(claimed.nextSave.forgeShards, progressed.forgeShards + firstAch.rewardShards);
+    assert.equal(claimed.nextSave.skillEssence, progressed.skillEssence + firstAch.rewardEssence);
+    assert.ok(claimed.nextSave.claimedAchievementIds.includes('ach_first_blood'));
+    assert.equal(getClaimableAchievementCount(claimed.nextSave), 1);
+
+    // Duplicate claim throws
+    assert.throws(() => claimAchievementReward(claimed.nextSave, 'ach_first_blood'));
+
+    // Persist + reload preserves claimedAchievementIds and filters bogus IDs
+    persistSaveData({
+      ...claimed.nextSave,
+      claimedAchievementIds: [...claimed.nextSave.claimedAchievementIds, 'nonexistent_ach'],
+    });
+    const reloaded = loadSaveData();
+    assert.deepEqual(reloaded.claimedAchievementIds, ['ach_first_blood']);
+    assert.equal(getClaimableAchievementCount(reloaded), 1);
+  } finally {
+    delete (globalThis as unknown as { window?: unknown }).window;
+  }
+});
+
 
 
 

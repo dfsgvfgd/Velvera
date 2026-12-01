@@ -2,7 +2,7 @@ export type GameScreenState = 'title' | 'lobby' | 'playing' | 'paused' | 'gameov
 
 export type LanguageCode = 'id' | 'en';
 
-export type LobbyRoomId = 'main' | 'enchant';
+export type LobbyRoomId = 'main' | 'exterior' | 'enchant';
 
 export type CharacterId = 'luna' | 'velvera' | 'lyra' | 'witch' | 'lyria' | 'ren';
 
@@ -291,13 +291,15 @@ export interface ItemSynergyDef {
 
 export interface ChestChoiceOption {
   uid: string;
-  kind: 'heal' | 'item';
+  kind: 'heal' | 'item' | 'buff';
   title: string;
   subtitle: string;
   statSummary?: string;
   accentHex: string;
   healPct?: number;
   healAmount?: number;
+  buffId?: RunTempBuffId;
+  buffGold?: number;
   itemId?: RunItemId;
   currentLevel?: number;
   nextLevel?: number;
@@ -399,6 +401,30 @@ export interface DailyQuestState {
   claimedIds: DailyQuestId[];
 }
 
+export type AchievementId =
+  | 'ach_first_blood'
+  | 'ach_abyss_slayer'
+  | 'ach_dungeon_explorer'
+  | 'ach_abyss_conqueror'
+  | 'ach_high_score'
+  | 'ach_astral_summoner'
+  | 'ach_hero_collector'
+  | 'ach_master_forger';
+
+export interface AchievementDef {
+  id: AchievementId;
+  titleId: string;
+  titleEn: string;
+  descId: string;
+  descEn: string;
+  target: number;
+  rewardGems: number;
+  rewardGold: number;
+  rewardShards: number;
+  rewardEssence: number;
+  accentHex: string;
+}
+
 export interface AudioSettings {
   masterVolume: number; // 0..100
   bgmVolume: number; // 0..100
@@ -497,6 +523,8 @@ export interface SaveData {
   pityCount: number; // 0 to 80
   totalPulls: number;
   pullHistory: PullRecord[];
+  ownedGachaRunes?: string[];
+  gachaRuneCounts?: Record<string, number>;
   lunaWeapon: LunaWeaponConfig;
   unlockedLunaWeapons: ScytheWeaponId[];
   weapon: WeaponConfig;
@@ -522,6 +550,7 @@ export interface SaveData {
     lastClaimDate: string | null; // YYYY-MM-DD
   };
   dailyQuests: DailyQuestState;
+  claimedAchievementIds: string[];
   seenEventIds: string[];
   claimedEventRewardIds: string[];
   characterLevel: number; // Active character's level mirror (starts at 1)
@@ -601,6 +630,11 @@ export interface ComboChainHudSnapshot {
 export interface HudSnapshot {
   characterId: CharacterId;
   lobbyRoom: LobbyRoomId;
+  lobbyTransition?: {
+    phase: 'none' | 'fade_out' | 'hold' | 'fade_in';
+    alpha: number;
+    targetRoom: LobbyRoomId | null;
+  };
   nearLobbyObject: LobbyInteractableKind | null;
   dummyLastHit: number;
   dummyMaxHit: number;
@@ -612,6 +646,9 @@ export interface HudSnapshot {
   isEndlessMp?: boolean;
   activeSkillCount?: number;
   weaknessSightActive?: boolean;
+  renHitCount?: number;
+  weaknessSight50Active?: boolean;
+  itemsSubSkillsLocked?: boolean;
   silver: number;
   stage: number; // 1..10
   subStage: number; // 1..5

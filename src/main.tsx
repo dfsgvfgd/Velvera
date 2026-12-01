@@ -1,8 +1,18 @@
 import {createRoot} from 'react-dom/client';
 import {registerSW} from 'virtual:pwa-register';
 import App from './App.tsx';
+import {ErrorBoundary} from './components/ErrorBoundary';
 import './index.css';
 import {setSwUpdateHandler} from './utils/appUpdateBridge';
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('error', (event) => {
+    console.error('[GlobalError]', event.error ?? event.message);
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    console.error('[UnhandledRejection]', event.reason);
+  });
+}
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   const updateSW = registerSW({
@@ -20,4 +30,8 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   setSwUpdateHandler(() => updateSW(true));
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
+);

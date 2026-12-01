@@ -25,9 +25,11 @@ import { UpdateBannerModal } from './components/UpdateBannerModal';
 import { gameAudio } from './engine/audio';
 import { DungeonEngine } from './engine/dungeonEngine';
 import {
+  claimAchievementReward,
   claimDailyQuestReward,
   claimDailyReward,
   claimEventBannerReward,
+  getClaimableAchievementCount,
   getClaimableDailyQuestCount,
   getNextClaimableDailyDay,
   getUnreadEventCount,
@@ -60,6 +62,7 @@ import {
   saveActiveRunToSaveData,
 } from './game/storage';
 import type {
+  AchievementId,
   ActiveSkillId,
   AnySkillId,
   AudioSettings,
@@ -106,6 +109,9 @@ const INITIAL_HUD: HudSnapshot = {
   isEndlessMp: false,
   activeSkillCount: 3,
   weaknessSightActive: false,
+  renHitCount: 0,
+  weaknessSight50Active: false,
+  itemsSubSkillsLocked: false,
   silver: 0,
   stage: 1,
   subStage: 1,
@@ -151,6 +157,11 @@ const INITIAL_HUD: HudSnapshot = {
   activeItemSubCombos: [],
   dashCooldown: 0,
   inRunBanner: null,
+  lobbyTransition: {
+    phase: 'none',
+    alpha: 0,
+    targetRoom: null,
+  },
   minimap: {
     worldW: 3600,
     worldH: 920,
@@ -210,6 +221,9 @@ export default function App() {
     autoEquipped: boolean;
     isSubSkill?: boolean;
     source?: 'boss' | 'tomb';
+    renLocked?: boolean;
+    bonusGold?: number;
+    bonusEssence?: number;
   } | null>(null);
   const [stageDraft, setStageDraft] = useState<{
     nextStage: number;
@@ -232,8 +246,12 @@ export default function App() {
   }, []);
 
   const tryLockLandscape = useCallback(() => {
-    const ori = window.screen?.orientation as { lock?: (mode: string) => Promise<void> } | undefined;
-    ori?.lock?.('landscape').catch(() => {});
+    try {
+      const ori = window.screen?.orientation as { lock?: (mode: string) => Promise<void> } | undefined;
+      ori?.lock?.('landscape')?.catch?.(() => {});
+    } catch {
+      // Orientation lock unsupported in desktop/embedded browsers
+    }
   }, []);
 
   // Sync saved audio settings & daily quest date on initial mount
@@ -460,7 +478,7 @@ export default function App() {
       screenRef.current = 'paused';
       setScreen('paused');
     }
-    setPendingDropItem(dropItem);
+    setPendingDropItem(saveRef.current.selectedCharacter === 'ren' ? null : dropItem);
     setInventoryOpen(true);
   }, []);
 
@@ -512,10 +530,7 @@ export default function App() {
       setHud(nextHud);
     },
     onChestReward: (stage: number) => {
-      const currentSubs = engineRef.current?.getRunSubSkills() ?? [];
-      const reward = rollBossChestSkill(currentSubs);
-      // Sub-skill is strictly stage-only; persistent save only receives Gold/Gems/Shards/Essence
-      engineRef.current?.applyChestSubSkill(reward.skillId, reward.newLevel);
+      const isRenHero = saveRef.current.selectedCharacter === 'ren';
       updateSave((prev) => ({
         ...prev,
         gems: prev.gems + 160,
@@ -527,10 +542,51 @@ export default function App() {
       setScreen('paused');
       document.body.dataset.state = 'paused';
       engineRef.current?.setMode('paused');
+      if (isRenHero) {
+        setChestReward({
+          stage,
+          source: 'boss',
+          skillId: 'ren_blink',
+          newLevel: 1,
+          autoEquipped: false,
+          isSubSkill: false,
+          renLocked: true,
+        });
+        return;
+      }
+      const currentSubs = engineRef.current?.getRunSubSkills() ?? [];
+      const reward = rollBossChestSkill(currentSubs);
+      // Sub-skill is strictly stage-only; persistent save only receives Gold/Gems/Shards/Essence
+      engineRef.current?.applyChestSubSkill(reward.skillId, reward.newLevel);
       setChestReward({ stage, source: 'boss', ...reward });
     },
     onTombReward: (stage: number) => {
       updateSave((prev) => trackDailyQuestProgress(prev, 'chestsOpened', 1, getTodayDateKey()));
+      if (saveRef.current.selectedCharacter === 'ren') {
+        const bonusGold = 220;
+        const bonusEssence = 14;
+        updateSave((prev) => ({
+          ...prev,
+          gold: prev.gold + bonusGold,
+          skillEssence: prev.skillEssence + bonusEssence,
+        }));
+        screenRef.current = 'paused';
+        setScreen('paused');
+        document.body.dataset.state = 'paused';
+        engineRef.current?.setMode('paused');
+        setChestReward({
+          stage,
+          source: 'tomb',
+          skillId: 'ren_blink',
+          newLevel: 1,
+          autoEquipped: false,
+          isSubSkill: false,
+          renLocked: true,
+          bonusGold,
+          bonusEssence,
+        });
+        return;
+      }
       const currentSubs = engineRef.current?.getRunSubSkills() ?? [];
       const reward = rollTombActiveSkill(currentSubs);
       if (reward.needsSwap) {
@@ -623,19 +679,7 @@ export default function App() {
       setCatShopOpen(true);
     },
     onLobbyInteract: (kind: LobbyInteractableKind) => {
-      if (kind === 'temple_exit') {
-        if (document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-        setSanctumOpen(false);
-        setWeaponShopOpen(false);
-        setStageSelectOpen(false);
-        setSettingsOpen(false);
-        setCatalogOpen(false);
-        setPassivesOpen(false);
-        setBgmLibraryOpen(false);
-        setGameScreen('title');
-      } else if (kind === 'gacha_statue') {
+      if (kind === 'gacha_statue') {
         openSanctum('gacha', 'gacha');
       } else if (kind === 'enchant_altar') {
         openSanctum('weapon', 'weapon');
@@ -881,10 +925,16 @@ export default function App() {
 
   const handlePullSingle = () => {
     try {
-      const res = performSinglePull(saveRef.current);
-      gameAudio.playChestOrGacha(res.record.rarity === 'SSR');
+      const base = saveRef.current;
+      const res = performSinglePull(base);
+      const next = trackDailyQuestProgress(res.nextSave, 'pulls', 1, getTodayDateKey());
+      saveRef.current = next;
+      persistSaveData(next);
+      engineRef.current?.updateSaveData(next);
+      setHasSave(true);
+      setSave(next);
       setLatestPulls([res.record]);
-      updateSave(() => trackDailyQuestProgress(res.nextSave, 'pulls', 1, getTodayDateKey()));
+      gameAudio.playChestOrGacha(res.record.rarity === 'SSR');
     } catch {
       // Insufficient gems guarded in UI
     }
@@ -892,11 +942,17 @@ export default function App() {
 
   const handlePullTen = () => {
     try {
-      const res = performTenPull(saveRef.current);
+      const base = saveRef.current;
+      const res = performTenPull(base);
+      const next = trackDailyQuestProgress(res.nextSave, 'pulls', 10, getTodayDateKey());
+      saveRef.current = next;
+      persistSaveData(next);
+      engineRef.current?.updateSaveData(next);
+      setHasSave(true);
+      setSave(next);
+      setLatestPulls(res.records);
       const hasSsr = res.records.some((r) => r.rarity === 'SSR');
       gameAudio.playChestOrGacha(hasSsr);
-      setLatestPulls(res.records);
-      updateSave(() => trackDailyQuestProgress(res.nextSave, 'pulls', 10, getTodayDateKey()));
     } catch {
       // Insufficient gems guarded in UI
     }
@@ -921,6 +977,16 @@ export default function App() {
       updateSave(() => res.nextSave);
     } catch {
       // Not claimable yet
+    }
+  };
+
+  const handleClaimAchievement = (achievementId: AchievementId) => {
+    try {
+      const res = claimAchievementReward(saveRef.current, achievementId);
+      gameAudio.playChestOrGacha(true);
+      updateSave(() => res.nextSave);
+    } catch {
+      // Already claimed or target unmet
     }
   };
 
@@ -1025,7 +1091,8 @@ export default function App() {
   const unreadEvents = getUnreadEventCount(save);
   const dailyClaimable =
     getNextClaimableDailyDay(save, todayKey) !== null ||
-    getClaimableDailyQuestCount(save, todayKey) > 0;
+    getClaimableDailyQuestCount(save, todayKey) > 0 ||
+    getClaimableAchievementCount(save) > 0;
   const equippedSkills =
     save.selectedCharacter === 'luna'
       ? save.lunaEquippedSkills
@@ -1227,6 +1294,7 @@ export default function App() {
         pendingSubSkill={pendingSubSkill}
         activeItemSubCombos={hud.activeItemSubCombos}
         hasDoubleJump={hud.hasDoubleJump}
+        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
         onClose={closeInventoryModal}
         onDiscardItem={(uid) => {
           gameAudio.playClick();
@@ -1261,6 +1329,7 @@ export default function App() {
         offers={catOffers}
         inventory={hud.runInventory ?? []}
         runSubSkills={hud.runSubSkills ?? []}
+        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
         onBuyOffer={(offerUid) => {
           const res = engineRef.current?.buyCatMerchantOffer(offerUid) ?? {
             status: 'invalid' as const,
@@ -1288,6 +1357,7 @@ export default function App() {
       <SupplyChestOfferModal
         offer={supplyChestOffer}
         language={language}
+        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
         onPickOption={handlePickSupplyChestOption}
         onSkip={() => {
           gameAudio.playClick();
@@ -1508,6 +1578,7 @@ export default function App() {
         onClaimBestiary={handleClaimBestiary}
         onClaimDaily={handleClaimDaily}
         onClaimDailyQuest={handleClaimDailyQuest}
+        onClaimAchievement={handleClaimAchievement}
         onClaimEvent={handleClaimEvent}
       />
 
