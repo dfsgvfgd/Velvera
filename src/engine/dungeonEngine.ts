@@ -4,8 +4,12 @@ import {
   calculateSkillDamage,
   calculateSlashDamage,
   COMBAT_DAMAGE_SCALE,
+  computeEnemyProjectileOrigin,
   computePlayerStats,
+  computeRunModifierEffects,
+  computeStraightProjectileVelocity,
   getBasicAttackComboMultiplier,
+  type AggregatedRunModifierEffects,
   type DerivedPlayerStats,
 } from '../game/combatMath';
 import {
@@ -24,6 +28,7 @@ import {
   getLobbyRoomSpawnFacing,
   getLobbyRoomSpawnX,
   getLobbyRoomWidth,
+  isExteriorLobbyRoom,
   LOBBY_EXTERIOR_W,
   LOBBY_GROUND_Y,
   LOBBY_H,
@@ -32,6 +37,11 @@ import {
   type LobbyPropConfig,
   type LobbyRoomEntryOptions,
 } from '../game/lobbyLayout';
+import {
+  buildExteriorRoomAsset,
+  buildKingdomCityAsset,
+  type ExteriorBackdropAsset,
+} from './exteriorBackdrop';
 import {
   ACTIVE_SKILLS,
   addRunInventoryItem,
@@ -78,14 +88,18 @@ import {
 } from '../game/stageLayouts';
 import { formatKeyCodeLabel } from '../game/storage';
 import type {
+  ActiveRunModifierEntry,
   ActiveSkillId,
   CatMerchantOffer,
   ChestChoiceOption,
   GameScreenState,
   HudSnapshot,
+  ItemSynergyDef,
   LobbyInteractableKind,
   LobbyRoomId,
   MonsterType,
+  RunBuffId,
+  RunDebuffId,
   RunInventoryEntry,
   RunItemDef,
   RunItemId,
@@ -125,6 +139,7 @@ import {
   getVelveraSprite,
   getWeaponNpcSprite,
   getWhiteCatNpcSprite,
+  getWhiteCloudPortalSprite,
   getWitchSprite,
   subscribeGachaStatueReady,
   type EnemyAnimPose,
@@ -390,7 +405,7 @@ export class DungeonEngine {
   private walkDist = 0;
   private lastWalkFootstepPhase = -1;
 
-  // Stage-only Run Progression (Sub-Skills, Inventory max 5, Temp Buffs)
+  // Stage-only Run Progression (Sub-Skills, Inventory max 5, Temp Buffs, 9 Buffs & 10 Debuffs)
   private runSubSkills: RunSubSkillEntry[] = [];
   private runInventory: RunInventoryEntry[] = [];
   private nextItemUid = 1;
@@ -400,6 +415,13 @@ export class DungeonEngine {
     critPct: 0,
     maxHpFlat: 0,
   };
+  private runBuffIds: RunBuffId[] = [];
+  private runDebuffIds: RunDebuffId[] = [];
+  private cachedModifierEffects: AggregatedRunModifierEffects = computeRunModifierEffects();
+  private cachedActiveSynergies: ItemSynergyDef[] = [];
+  private cachedActiveItemSubCombos: ReturnType<typeof computeItemSubSkillCombos> = [];
+  private cachedActiveRunBuffs: ActiveRunModifierEntry<RunBuffId>[] = [];
+  private cachedActiveRunDebuffs: ActiveRunModifierEntry<RunDebuffId>[] = [];
 
   // Combat, Skills, Sub-Skills & Combo Chain
   private autoCombat = true;
@@ -466,7 +488,7 @@ export class DungeonEngine {
     phase: 'none' | 'fade_out' | 'hold' | 'fade_in';
     timer: number;
     targetRoom: LobbyRoomId | null;
-    spawnSide: 'left' | 'right';
+    spawnSide: 'left' | 'right' | 'monolith';
     swapped: boolean;
   } = {
     active: false,
@@ -506,11 +528,16 @@ export class DungeonEngine {
   private weatherParticles: WeatherParticle[] = [];
   private stageBackdrops = new Map<string, HTMLCanvasElement>();
   private lobbyBackdropCanvas: HTMLCanvasElement;
-  private lobbyExteriorBackdropCanvas: HTMLCanvasElement;
+  private lobbyExteriorBackdrops = new Map<LobbyRoomId, ExteriorBackdropAsset>();
   private lobbyBakedImageCanvas: HTMLCanvasElement | null = null;
   private warmGlowCanvas: HTMLCanvasElement;
   private arcaneGlowCanvas: HTMLCanvasElement;
   private divineGlowCanvas: HTMLCanvasElement;
+  private crimsonGlowCanvas: HTMLCanvasElement;
+  private venomGlowCanvas: HTMLCanvasElement;
+  private frostGlowCanvas: HTMLCanvasElement;
+  private violetGlowCanvas: HTMLCanvasElement;
+  private whiteGlowCanvas: HTMLCanvasElement;
   private lobbyTileW = 1220;
   private lobbyTorchY = 245;
   private pausedFrameRendered = false;
@@ -569,10 +596,15 @@ export class DungeonEngine {
 
     this.getStageBackdrop(1, this.currentLayout);
     this.lobbyBackdropCanvas = this.buildLobbyBackdrop();
-    this.lobbyExteriorBackdropCanvas = this.buildExteriorLobbyBackdrop();
+    this.getExteriorAsset('exterior');
     this.warmGlowCanvas = this.buildGlowSprite('rgba(251, 146, 60, 0.34)', 'rgba(234, 88, 12, 0.14)');
     this.arcaneGlowCanvas = this.buildGlowSprite('rgba(56, 189, 248, 0.24)', 'rgba(168, 85, 247, 0.12)');
     this.divineGlowCanvas = this.buildGlowSprite('rgba(250, 204, 21, 0.18)', 'rgba(168, 85, 247, 0.11)');
+    this.crimsonGlowCanvas = this.buildGlowSprite('rgba(244, 63, 94, 0.34)', 'rgba(147, 51, 234, 0.14)');
+    this.venomGlowCanvas = this.buildGlowSprite('rgba(74, 222, 128, 0.32)', 'rgba(168, 85, 247, 0.14)');
+    this.frostGlowCanvas = this.buildGlowSprite('rgba(186, 230, 253, 0.38)', 'rgba(56, 189, 248, 0.16)');
+    this.violetGlowCanvas = this.buildGlowSprite('rgba(232, 121, 249, 0.34)', 'rgba(124, 58, 237, 0.14)');
+    this.whiteGlowCanvas = this.buildGlowSprite('rgba(255, 255, 255, 0.38)', 'rgba(224, 242, 254, 0.16)');
     const lobbyImg = new Image();
     lobbyImg.onload = () => {
       if (lobbyImg.complete && lobbyImg.naturalWidth > 0) {
@@ -636,14 +668,76 @@ export class DungeonEngine {
     return this.catMerchantOffers;
   }
 
+  getRunBuffIds(): RunBuffId[] {
+    return this.runBuffIds;
+  }
+
+  getRunDebuffIds(): RunDebuffId[] {
+    return this.runDebuffIds;
+  }
+
+  private pushBounded<T>(arr: T[], item: T, maxLen: number): void {
+    if (arr.length >= maxLen) {
+      arr.shift();
+    }
+    arr.push(item);
+  }
+
+  private queueDelayedSkillEvent(ev: { delay: number; run: () => void }): void {
+    this.pushBounded(this.delayedSkillEvents, ev, 36);
+  }
+
+  private rebuildModifierCaches(): void {
+    const isRen = this.save.selectedCharacter === 'ren';
+    const effInv = isRen ? [] : this.runInventory;
+    const effSubs = isRen ? [] : this.runSubSkills;
+    this.cachedModifierEffects = computeRunModifierEffects(this.runBuffIds, this.runDebuffIds, isRen);
+    this.cachedActiveSynergies = computeRunItemBonuses(effInv).activeSynergies;
+    this.cachedActiveItemSubCombos = computeItemSubSkillCombos(effInv, effSubs);
+
+    const buffCounts = new Map<RunBuffId, number>();
+    for (let i = 0; i < this.runBuffIds.length; i++) {
+      const id = this.runBuffIds[i];
+      buffCounts.set(id, (buffCounts.get(id) ?? 0) + 1);
+    }
+    this.cachedActiveRunBuffs = Array.from(buffCounts.entries()).map(([id, stacks]) => ({ id, stacks }));
+
+    const debuffCounts = new Map<RunDebuffId, number>();
+    for (let i = 0; i < this.runDebuffIds.length; i++) {
+      const id = this.runDebuffIds[i];
+      debuffCounts.set(id, (debuffCounts.get(id) ?? 0) + 1);
+    }
+    this.cachedActiveRunDebuffs = Array.from(debuffCounts.entries()).map(([id, stacks]) => ({ id, stacks }));
+  }
+
+  applyRunBuff(id: RunBuffId): void {
+    this.runBuffIds.push(id);
+    const prevMaxHp = this.stats.maxHp;
+    this.recomputeStats(true);
+    if (id === 'vital_ward' && this.save.selectedCharacter !== 'ren') {
+      const gainedHp = Math.max(0, this.stats.maxHp - prevMaxHp);
+      this.hp = Math.min(this.stats.maxHp, this.hp + Math.max(gainedHp, Math.round(this.stats.maxHp * 0.06)));
+    }
+    this.emitHud(true);
+  }
+
+  applyRunDebuff(id: RunDebuffId): void {
+    this.runDebuffIds.push(id);
+    this.recomputeStats(false);
+    this.emitHud(true);
+  }
+
   private recomputeStats(adjustHp = true): void {
     const prevMaxHp = this.stats.maxHp;
+    this.rebuildModifierCaches();
     this.stats = computePlayerStats(
       this.save,
       this.runInventory,
       this.runTempBuffs,
       this.runSubSkills,
-      this.renHitCount
+      this.renHitCount,
+      this.runBuffIds,
+      this.runDebuffIds
     );
     if (this.save.selectedCharacter === 'ren') {
       this.stats.maxHp = 1;
@@ -867,6 +961,8 @@ export class DungeonEngine {
     this.runSubSkills = [];
     this.runInventory = [];
     this.runTempBuffs = { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 };
+    this.runBuffIds = [];
+    this.runDebuffIds = [];
     this.runSilver = 0;
     this.catMerchant = null;
     this.catMerchantOffers = [];
@@ -874,6 +970,7 @@ export class DungeonEngine {
     this.portalScale = 1;
     this.portalSpawnProgress = 1;
     this.renHitCount = 0;
+    this.rebuildModifierCaches();
     this.stats = computePlayerStats(this.save);
     this.hp = this.stats.maxHp;
     this.mp = this.stats.maxMp;
@@ -953,11 +1050,27 @@ export class DungeonEngine {
           : 'RUANG ENCHANT & PENEMPAAN'
         : room === 'exterior'
           ? isEn
-            ? 'TEMPLE EXTERIOR · TOWN COURTYARD'
-            : 'LUAR KUIL · KOTA & PELATARAN'
-          : isEn
-            ? 'SANCTUARY · ADVENTURER LOBBY'
-            : 'KUIL SUCI · LOBI PETUALANG';
+            ? 'TEMPLE EXTERIOR · ANCIENT GATE'
+            : 'LUAR KUIL · GERBANG KUNO'
+          : room === 'exterior2'
+            ? isEn
+              ? 'OUTER GROUNDS · RUINED COLONNADE'
+              : 'LUAR KUIL 2 · RERUNTUHAN PILAR'
+            : room === 'exterior3'
+              ? isEn
+                ? 'OUTER GROUNDS · MISTY WOODS'
+                : 'LUAR KUIL 3 · HUTAN KABUT'
+              : room === 'exterior4'
+                ? isEn
+                  ? 'OUTER GROUNDS · CRESCENT CLIFF'
+                  : 'LUAR KUIL 4 · TEBING BULAN SABIT'
+                : room === 'kingdom_city'
+                  ? isEn
+                    ? 'ROYAL CITADEL · FANTASY KINGDOM CITY'
+                    : 'KOTA KERAJAAN FANTASI'
+                  : isEn
+                    ? 'SANCTUARY · ADVENTURER LOBBY'
+                    : 'KUIL SUCI · LOBI PETUALANG';
     this.roomBannerTimer = 2.0;
     gameAudio.setBgmTrack(room === 'enchant' ? 'enchant' : 'lobby');
     this.emitHud(true);
@@ -985,6 +1098,8 @@ export class DungeonEngine {
       runSubSkills: this.runSubSkills.map((s) => ({ id: s.id, level: s.level })),
       runInventory: this.runInventory.map((item) => ({ uid: item.uid, id: item.id, level: item.level })),
       runTempBuffs: { ...this.runTempBuffs },
+      runBuffIds: [...this.runBuffIds],
+      runDebuffIds: [...this.runDebuffIds],
       savedAt: Date.now(),
     };
   }
@@ -994,6 +1109,8 @@ export class DungeonEngine {
     this.runSubSkills = isRen ? [] : saved.runSubSkills.map((s) => ({ id: s.id, level: s.level }));
     this.runInventory = isRen ? [] : saved.runInventory.map((item) => ({ uid: item.uid, id: item.id, level: item.level }));
     this.runTempBuffs = { ...saved.runTempBuffs };
+    this.runBuffIds = [...(saved.runBuffIds ?? [])];
+    this.runDebuffIds = [...(saved.runDebuffIds ?? [])];
     this.runSilver = Math.max(0, saved.silver);
     this.catMerchant = null;
     this.catMerchantOffers = [];
@@ -1001,12 +1118,15 @@ export class DungeonEngine {
     this.portalScale = 1;
     this.portalSpawnProgress = 1;
     this.renHitCount = 0;
+    this.rebuildModifierCaches();
     this.stats = computePlayerStats(
       this.save,
       this.runInventory,
       this.runTempBuffs,
       this.runSubSkills,
-      this.renHitCount
+      this.renHitCount,
+      this.runBuffIds,
+      this.runDebuffIds
     );
     if (isRen) {
       this.stats.maxHp = 1;
@@ -1060,12 +1180,15 @@ export class DungeonEngine {
     this.runSubSkills = [];
     this.runInventory = [];
     this.runTempBuffs = { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 };
+    this.runBuffIds = [];
+    this.runDebuffIds = [];
     this.runSilver = 0;
     this.catMerchant = null;
     this.catMerchantOffers = [];
     this.bossDeathSpot = null;
     this.portalScale = 1;
     this.portalSpawnProgress = 1;
+    this.rebuildModifierCaches();
     this.stats = computePlayerStats(this.save);
     this.hp = this.stats.maxHp;
     this.mp = this.stats.maxMp;
@@ -1383,7 +1506,7 @@ export class DungeonEngine {
       w = 136;
       h = 160;
       const totalBars = 5;
-      hp = BOSS_MAX_HP;
+      hp = Math.round(BOSS_MAX_HP * this.cachedModifierEffects.enemyHpMult);
       baseAtk = 34;
       y = floorHere - h;
       this.enemies.push({
@@ -1426,6 +1549,7 @@ export class DungeonEngine {
       return;
     }
 
+    hp = Math.round(hp * this.cachedModifierEffects.enemyHpMult);
     this.enemies.push({
       id: this.nextEnemyId++,
       kind,
@@ -1636,7 +1760,12 @@ export class DungeonEngine {
     for (let i = 0; i < props.length; i++) {
       if (props[i].kind === 'training_dummy') continue;
       const d = Math.abs(pcx - props[i].x);
-      const maxRange = props[i].kind === 'gacha_statue' ? 108 : 92;
+      const maxRange =
+        props[i].kind === 'gacha_statue' ||
+        props[i].kind === 'kingdom_portal' ||
+        props[i].kind === 'return_cliff_portal'
+          ? 106
+          : 92;
       if (d < maxRange && d < bestDist) {
         bestDist = d;
         bestKind = props[i].kind;
@@ -1689,7 +1818,10 @@ export class DungeonEngine {
     if (!sc || sc.opened) return;
     sc.opened = true;
 
-    const gold = 85 + Math.floor(Math.random() * 75) + this.stage * 24;
+    const gold = Math.max(
+      1,
+      Math.round((85 + Math.floor(Math.random() * 75) + this.stage * 24) * this.cachedModifierEffects.rewardMult)
+    );
     const shards = 2 + Math.floor(Math.random() * 4);
     const essence = 4 + Math.floor(Math.random() * 6);
     this.callbacks.onSupplyChestLoot({ gold, shards, essence });
@@ -1788,6 +1920,21 @@ export class DungeonEngine {
       if (target === 'return_portal') {
         gameAudio.playPortal();
         this.enterLobby('main');
+        return;
+      }
+      if (target === 'kingdom_portal' || target === 'return_cliff_portal') {
+        this.clearHeldInputs();
+        this.pvx = 0;
+        this.lobbyTransition = {
+          active: true,
+          phase: 'fade_out',
+          timer: 0,
+          targetRoom: target === 'kingdom_portal' ? 'kingdom_city' : 'exterior4',
+          spawnSide: target === 'kingdom_portal' ? 'left' : 'monolith',
+          swapped: false,
+        };
+        gameAudio.playPortal();
+        this.emitHud(true);
         return;
       }
       gameAudio.playClick();
@@ -2309,16 +2456,20 @@ export class DungeonEngine {
     damage: number,
     color = '#EF4444'
   ): void {
-    this.dangerZones.push({
-      id: this.nextDangerZoneId++,
-      x: Math.max(radius, Math.min(this.currentLayout.worldW - radius, x)),
-      y,
-      radius,
-      timer: duration,
-      duration,
-      damage,
-      color,
-    });
+    this.pushBounded(
+      this.dangerZones,
+      {
+        id: this.nextDangerZoneId++,
+        x: Math.max(radius, Math.min(this.currentLayout.worldW - radius, x)),
+        y,
+        radius,
+        timer: duration,
+        duration,
+        damage,
+        color,
+      },
+      12
+    );
   }
 
   private updateDangerZones(dt: number): void {
@@ -3441,7 +3592,7 @@ export class DungeonEngine {
           }
         };
         if (step === 0) triggerSlash();
-        else this.delayedSkillEvents.push({ delay: step * 0.085, run: triggerSlash });
+        else this.queueDelayedSkillEvent({ delay: step * 0.085, run: triggerSlash });
       }
     } else if (skillId === 'luna_lunar_eclipse') {
       // Crescent Eclipse Dome AoE: brief lunar corona ring + crescent arc on cast before dome blooms
@@ -3468,7 +3619,7 @@ export class DungeonEngine {
         followPlayer: false,
         trackTargetToPlayer: false,
       });
-      this.delayedSkillEvents.push({
+      this.queueDelayedSkillEvent({
         delay: 0.06,
         run: () => {
           this.skillVfx.spawn({
@@ -3534,7 +3685,7 @@ export class DungeonEngine {
       };
 
       strikeDome(0.65, false);
-      this.delayedSkillEvents.push({
+      this.queueDelayedSkillEvent({
         delay: 0.42,
         run: () => {
           this.addShakeTrauma(0.24);
@@ -3843,7 +3994,7 @@ export class DungeonEngine {
           }
         };
         if (step === 0) doBlinkCut();
-        else this.delayedSkillEvents.push({ delay: step * 0.08, run: doBlinkCut });
+        else this.queueDelayedSkillEvent({ delay: step * 0.08, run: doBlinkCut });
       }
     } else if (skillId === 'abyssal_crescent') {
       // Twin Slash: X-crossed purple crescent cleave + twin razor crescent projectiles
@@ -3901,7 +4052,7 @@ export class DungeonEngine {
           });
         };
         if (k === 0) launchBlade();
-        else this.delayedSkillEvents.push({ delay: 0.14, run: launchBlade });
+        else this.queueDelayedSkillEvent({ delay: 0.14, run: launchBlade });
       }
     } else if (skillId === 'demon_eclipse') {
       // Dark Surge: ground eruption shadow spikes + Abyssal Demon Wings + 5 violet demon lances
@@ -4181,15 +4332,19 @@ export class DungeonEngine {
         followPlayer: false,
         trackTargetToPlayer: false,
       });
-      this.activeVortexes.push({
-        x: vortexX,
-        y: vortexY,
-        radius: 230,
-        life: 1.15,
-        tickAcc: 0.28,
-        damage,
-        isCrit,
-      });
+      this.pushBounded(
+        this.activeVortexes,
+        {
+          x: vortexX,
+          y: vortexY,
+          radius: 230,
+          life: 1.15,
+          tickAcc: 0.28,
+          damage,
+          isCrit,
+        },
+        4
+      );
       this.pool.spawnBurst(vortexX, vortexY, 22, [wVfx.primary, wVfx.accent, wVfx.core], 85, 250, 4, true);
       // Graceful backward blink away from danger
       this.invulnTimer = Math.max(this.invulnTimer, 0.38);
@@ -4239,22 +4394,26 @@ export class DungeonEngine {
       this.pool.spawnBurst(strikeCx, strikeCy, 16, ['#A855F7', '#C084FC', '#F5D0FE'], 80, 260, 4, true);
       for (let k = 0; k < 2; k++) {
         const { damage, isCrit } = calculateSkillDamage(this.stats, skillId, skillLevel, Math.random, chainDmgMult);
-        this.activeBoomerangs.push({
-          x: cx + this.facing * (24 + k * 14),
-          y: cy - 8 + k * 16,
-          vx: this.facing * (720 - k * 55),
-          vy: (k === 0 ? -1 : 1) * 48,
-          phase: 'out',
-          dist: 0,
-          maxDist: 380 + skillLevel * 20,
-          damage: Math.max(4, Math.round(damage * 0.62)),
-          isCrit,
-          hitIds: new Set<number>(),
-          color: lunaStyle.bladeGlow,
-          coreColor: '#E0F2FE',
-          spin: k * 1.4,
-          skillLevel: Math.min(3, Math.ceil(skillLevel / 3)),
-        });
+        this.pushBounded(
+          this.activeBoomerangs,
+          {
+            x: cx + this.facing * (24 + k * 14),
+            y: cy - 8 + k * 16,
+            vx: this.facing * (720 - k * 55),
+            vy: (k === 0 ? -1 : 1) * 48,
+            phase: 'out',
+            dist: 0,
+            maxDist: 380 + skillLevel * 20,
+            damage: Math.max(4, Math.round(damage * 0.62)),
+            isCrit,
+            hitIds: new Set<number>(),
+            color: lunaStyle.bladeGlow,
+            coreColor: '#E0F2FE',
+            spin: k * 1.4,
+            skillLevel: Math.min(3, Math.ceil(skillLevel / 3)),
+          },
+          10
+        );
       }
     } else if (skillId === 'luna_abyssal_execution') {
       // Dark Cloak & Reaper's Frenzy: Reaper's Grace passive adds +2s duration (5s -> 7s)
@@ -4748,15 +4907,19 @@ export class DungeonEngine {
         followPlayer: false,
         trackTargetToPlayer: false,
       });
-      this.activeVortexes.push({
-        x: vortexX,
-        y: vortexY,
-        radius: 225,
-        life: 1.15,
-        tickAcc: 0.28,
-        damage,
-        isCrit,
-      });
+      this.pushBounded(
+        this.activeVortexes,
+        {
+          x: vortexX,
+          y: vortexY,
+          radius: 225,
+          life: 1.15,
+          tickAcc: 0.28,
+          damage,
+          isCrit,
+        },
+        4
+      );
       this.pool.spawnBurst(vortexX, vortexY, 24, [wVfx.primary, wVfx.accent, '#FFFFFF'], 90, 260, 4, true);
     } else if (skillId === 'lyria_dark_tome') {
       // Lyria Skill 4: Dark Tome turquoise rune seal pulsing wide AoE starlight shockwaves
@@ -4926,7 +5089,7 @@ export class DungeonEngine {
           }
         };
         if (step === 0) triggerRenSlash();
-        else this.delayedSkillEvents.push({ delay: step * 0.065, run: triggerRenSlash });
+        else this.queueDelayedSkillEvent({ delay: step * 0.065, run: triggerRenSlash });
       }
     }
 
@@ -5005,19 +5168,23 @@ export class DungeonEngine {
     } else if (subId === 'sub_firetrap') {
       const trapX = nearestTarget ? aimX : cx + this.facing * 32;
       const trapY = nearestTarget ? nearestTarget.y + nearestTarget.h : floorY;
-      this.playerHazards.push({
-        id: this.nextHazardId++,
-        kind: 'fire_trap',
-        x: trapX,
-        y: trapY,
-        radius: Math.round(48 * vfxScale.radiusMult),
-        life: 10.0,
-        maxLife: 10.0,
-        damage,
-        isCrit,
-        tickAcc: 0,
-        skillLevel,
-      });
+      this.pushBounded(
+        this.playerHazards,
+        {
+          id: this.nextHazardId++,
+          kind: 'fire_trap',
+          x: trapX,
+          y: trapY,
+          radius: Math.round(48 * vfxScale.radiusMult),
+          life: 10.0,
+          maxLife: 10.0,
+          damage,
+          isCrit,
+          tickAcc: 0,
+          skillLevel,
+        },
+        14
+      );
       this.pool.spawnBurst(trapX, trapY - 6, 8 + skillLevel * 2, ['#EF4444', '#F97316', '#FACC15'], 40, 120, 4, true);
     } else if (subId === 'sub_icearrow') {
       this.pool.spawnBurst(cx + aimDir * 18, cy, 8 + skillLevel * 2, ['#38BDF8', '#BAE6FD', '#E0F2FE'], 50, 160, 4, true);
@@ -5044,19 +5211,23 @@ export class DungeonEngine {
     } else if (subId === 'sub_poison') {
       const cloudX = nearestTarget ? aimX : cx + this.facing * 95;
       const cloudY = nearestTarget ? nearestTarget.y + nearestTarget.h : floorY;
-      this.playerHazards.push({
-        id: this.nextHazardId++,
-        kind: 'poison_cloud',
-        x: cloudX,
-        y: cloudY,
-        radius: Math.round(100 * vfxScale.radiusMult),
-        life: 4.8,
-        maxLife: 4.8,
-        damage,
-        isCrit,
-        tickAcc: 0.55,
-        skillLevel,
-      });
+      this.pushBounded(
+        this.playerHazards,
+        {
+          id: this.nextHazardId++,
+          kind: 'poison_cloud',
+          x: cloudX,
+          y: cloudY,
+          radius: Math.round(100 * vfxScale.radiusMult),
+          life: 4.8,
+          maxLife: 4.8,
+          damage,
+          isCrit,
+          tickAcc: 0.55,
+          skillLevel,
+        },
+        14
+      );
       this.pool.spawnBurst(cloudX, cloudY - 24, 14 + skillLevel * 3, ['#4ADE80', '#22C55E', '#A855F7'], 60, 190, 5, true);
     } else if (subId === 'sub_lightning') {
       const inRange = this.enemies
@@ -5205,15 +5376,19 @@ export class DungeonEngine {
         followPlayer: true,
         trackTargetToPlayer: false,
       });
-      this.activeOrbitBlades.push({
-        kind: 'shadow_blades',
-        life: 2.5,
-        maxLife: 2.5,
-        radius: orbitR,
-        damage,
-        isCrit,
-        tickAcc: 0.35,
-      });
+      this.pushBounded(
+        this.activeOrbitBlades,
+        {
+          kind: 'shadow_blades',
+          life: 2.5,
+          maxLife: 2.5,
+          radius: orbitR,
+          damage,
+          isCrit,
+          tickAcc: 0.35,
+        },
+        6
+      );
     } else if (subId === 'sub_dark_chains') {
       const targets = this.enemies
         .filter((e) => e.state !== 'ko' && Math.hypot(e.x + e.w * 0.5 - cx, e.y + e.h * 0.5 - cy) <= scaledSub.range + 40)
@@ -5455,32 +5630,40 @@ export class DungeonEngine {
         followPlayer: true,
         trackTargetToPlayer: false,
       });
-      this.activeOrbitBlades.push({
-        kind: 'razor_aura',
-        life: 2.7,
-        maxLife: 2.7,
-        radius: auraR,
-        damage,
-        isCrit,
-        tickAcc: 0.3,
-      });
+      this.pushBounded(
+        this.activeOrbitBlades,
+        {
+          kind: 'razor_aura',
+          life: 2.7,
+          maxLife: 2.7,
+          radius: auraR,
+          damage,
+          isCrit,
+          tickAcc: 0.3,
+        },
+        6
+      );
     } else if (subId === 'sub_crescent_boomerang') {
-      this.activeBoomerangs.push({
-        x: cx + aimDir * 24,
-        y: cy - 4,
-        vx: Math.cos(aimAng) * 690,
-        vy: Math.sin(aimAng) * 690,
-        phase: 'out',
-        dist: 0,
-        maxDist: 360 + skillLevel * 35,
-        damage: Math.max(4, Math.round(damage * 0.78)),
-        isCrit,
-        hitIds: new Set<number>(),
-        color: '#E879F9',
-        coreColor: '#FAF5FF',
-        spin: 0,
-        skillLevel,
-      });
+      this.pushBounded(
+        this.activeBoomerangs,
+        {
+          x: cx + aimDir * 24,
+          y: cy - 4,
+          vx: Math.cos(aimAng) * 690,
+          vy: Math.sin(aimAng) * 690,
+          phase: 'out',
+          dist: 0,
+          maxDist: 360 + skillLevel * 35,
+          damage: Math.max(4, Math.round(damage * 0.78)),
+          isCrit,
+          hitIds: new Set<number>(),
+          color: '#E879F9',
+          coreColor: '#FAF5FF',
+          spin: 0,
+          skillLevel,
+        },
+        10
+      );
     } else if (subId === 'sub_vertical_shockwave') {
       const dir = aimDir;
       const baseFloor = floorY;
@@ -5518,7 +5701,7 @@ export class DungeonEngine {
           }
         };
         if (step === 0) fireWave();
-        else this.delayedSkillEvents.push({ delay: step * 0.09, run: fireWave });
+        else this.queueDelayedSkillEvent({ delay: step * 0.09, run: fireWave });
       }
     } else if (subId === 'sub_cosmic_needles') {
       const needleCount = 4 + skillLevel * 2;
@@ -5529,7 +5712,7 @@ export class DungeonEngine {
         const ty = pick ? pick.y + pick.h * 0.5 : aimY;
         const sx = tx + ((n % 2 === 0 ? -1 : 1) * (130 + (n % 3) * 35));
         const sy = Math.max(30, ty - 220 - (n % 3) * 35);
-        this.delayedSkillEvents.push({
+        this.queueDelayedSkillEvent({
           delay: n * 0.045,
           run: () => {
             this.skillVfx.spawn({
@@ -5626,7 +5809,7 @@ export class DungeonEngine {
         const pick = targets.length > 0 ? targets[i % targets.length] : null;
         const tx = pick ? pick.x + pick.w * 0.5 : aimX + (i - shardCount * 0.5) * 42;
         const startY = Math.max(20, (pick ? pick.y : aimY) - 290 - (i % 2) * 40);
-        this.delayedSkillEvents.push({
+        this.queueDelayedSkillEvent({
           delay: i * 0.075,
           run: () => {
             this.spawnProjectile({
@@ -5787,7 +5970,11 @@ export class DungeonEngine {
     element?: 'burn' | 'freeze' | 'poison',
     skillLevel = 1
   ): void {
-    enemy.hp -= damage;
+    const effDamage = Math.max(
+      1,
+      Math.round(damage * (1 - this.cachedModifierEffects.enemyDmgMitigationPct))
+    );
+    enemy.hp -= effDamage;
     enemy.hitFlash = 0.08;
     const kbResist = enemy.kind === 'zombie_knight' ? 0.35 : enemy.kind === 'boss' ? 0.15 : 1;
     const dir = enemy.x + enemy.w * 0.5 >= this.px + this.pw * 0.5 ? 1 : -1;
@@ -5801,7 +5988,7 @@ export class DungeonEngine {
     }
 
     if (this.stats.lifestealPct > 0 && this.save.selectedCharacter !== 'ren') {
-      const heal = Math.max(1, Math.round(damage * this.stats.lifestealPct));
+      const heal = Math.max(1, Math.round(effDamage * this.stats.lifestealPct));
       this.hp = Math.min(this.stats.maxHp, this.hp + heal);
     }
 
@@ -5816,7 +6003,7 @@ export class DungeonEngine {
     if (this.save.selectedCharacter === 'ren') {
       this.renHitCount++;
       if (this.renHitCount % 3 === 0) {
-        const drainAmt = Math.max(1, Math.round(damage * 0.05));
+        const drainAmt = Math.max(1, Math.round(effDamage * 0.05));
         this.hp = Math.min(this.stats.maxHp, this.hp + drainAmt);
         this.pool.spawnBurst(
           this.px + this.pw * 0.5,
@@ -5863,7 +6050,7 @@ export class DungeonEngine {
     const prevCombo = this.comboHits;
     this.comboHits++;
     this.comboDecayTimer = COMBO_DECAY_WINDOW_SEC;
-    this.score += damage;
+    this.score += effDamage;
 
     const hitCriticalCombo = isCriticalComboMilestone(prevCombo, this.comboHits, 50);
 
@@ -5911,7 +6098,7 @@ export class DungeonEngine {
     this.pool.spawnText(
       enemy.x + enemy.w * 0.5,
       enemy.y - 28,
-      `${damage}`,
+      `${effDamage}`,
       isCrit
         ? '#FACC15'
         : isLyra
@@ -5970,10 +6157,14 @@ export class DungeonEngine {
     enemy.hasToken = false;
     enemy.vy = -210;
     this.kills++;
-    const silverDrop = computeMonsterSilverDrop(enemy.kind, this.stage);
+    const silverDrop = Math.max(
+      1,
+      Math.round(computeMonsterSilverDrop(enemy.kind, this.stage) * this.cachedModifierEffects.rewardMult)
+    );
     this.runSilver += silverDrop;
     this.score += enemy.kind === 'boss' ? 800 * this.stage : 120 * this.stage;
-    this.goldEarned += enemy.kind === 'boss' ? 180 : 28 + this.stage * 6;
+    const baseGold = enemy.kind === 'boss' ? 180 : 28 + this.stage * 6;
+    this.goldEarned += Math.max(1, Math.round(baseGold * this.cachedModifierEffects.rewardMult));
     this.essenceEarned += enemy.kind === 'boss' ? 16 : 3;
     if (this.stats.killHeal > 0 && this.save.selectedCharacter !== 'ren') {
       this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.killHeal);
@@ -6022,7 +6213,10 @@ export class DungeonEngine {
   private damagePlayer(amount: number): void {
     if (this.invulnTimer > 0 || this.mode !== 'playing') return;
     const shieldUp = this.abyssalShieldTimer > 0 || this.darkCloakTimer > 0;
-    let finalDmg = applyAbyssalShieldMitigation(amount, shieldUp);
+    let finalDmg = Math.max(
+      1,
+      Math.round(applyAbyssalShieldMitigation(amount, shieldUp) * this.cachedModifierEffects.incomingDmgMult)
+    );
     // Lyra Iron Body DEF +10% permanent damage reduction
     if ((this.stats.damageReductionPct ?? 0) > 0) {
       finalDmg = Math.max(1, Math.round(finalDmg * (1 - (this.stats.damageReductionPct ?? 0))));
@@ -6436,7 +6630,10 @@ export class DungeonEngine {
       const dx = pcx - ecx;
       const dist = Math.abs(dx);
       const totalDist = Math.hypot(dx, pcy - ecy);
-      e.attackCooldown = Math.max(0, e.attackCooldown - effDt);
+      e.attackCooldown = Math.max(
+        0,
+        e.attackCooldown - effDt / Math.max(0.55, this.cachedModifierEffects.enemyCdMult)
+      );
 
       if (e.state === 'seek') {
         e.facing = dx >= 0 ? 1 : -1;
@@ -6670,13 +6867,14 @@ export class DungeonEngine {
             e.stateTimer = 0.32;
             this.pool.spawnBurst(ecx, ecy, 8, ['#38BDF8', '#C084FC'], 45, 140, 3, true);
           } else if (e.kind === 'skeleton') {
-            const ang = Math.atan2(e.aimY - (ecy - 8), e.aimX - (ecx + e.facing * 18));
+            const origin = computeEnemyProjectileOrigin(ecx, e.y, e.h, e.facing);
+            const vel = computeStraightProjectileVelocity(origin.x, origin.y, e.aimX, e.aimY, 440);
             this.spawnProjectile({
               fromPlayer: false,
-              x: ecx + e.facing * 18,
-              y: ecy - 8,
-              vx: Math.cos(ang) * 440,
-              vy: Math.sin(ang) * 440,
+              x: origin.x,
+              y: origin.y,
+              vx: vel.vx,
+              vy: vel.vy,
               radius: 9,
               damage: e.atk,
               isCrit: false,
@@ -6685,17 +6883,19 @@ export class DungeonEngine {
               color: '#EF4444',
               coreColor: '#F8FAFC',
               kind: 'bone',
+              gravityScale: 0,
             });
             e.stateTimer = 0.16;
           } else if (e.kind === 'cinder_marksman' || e.kind === 'nightshade_archer') {
-            const ang = Math.atan2(e.aimY - (ecy - 6), e.aimX - (ecx + e.facing * 18));
+            const origin = computeEnemyProjectileOrigin(ecx, e.y, e.h, e.facing);
+            const vel = computeStraightProjectileVelocity(origin.x, origin.y, e.aimX, e.aimY, 510);
             const isCinder = e.kind === 'cinder_marksman';
             this.spawnProjectile({
               fromPlayer: false,
-              x: ecx + e.facing * 18,
-              y: ecy - 6,
-              vx: Math.cos(ang) * 510,
-              vy: Math.sin(ang) * 510,
+              x: origin.x,
+              y: origin.y,
+              vx: vel.vx,
+              vy: vel.vy,
               radius: 9,
               damage: e.atk,
               isCrit: false,
@@ -6704,6 +6904,7 @@ export class DungeonEngine {
               color: isCinder ? '#F97316' : '#4ADE80',
               coreColor: isCinder ? '#FEF08A' : '#ECFCCB',
               kind: 'bolt',
+              gravityScale: 0,
             });
             e.stateTimer = 0.18;
           } else if (e.kind === 'spore_spitter') {
@@ -6730,13 +6931,14 @@ export class DungeonEngine {
             });
             e.stateTimer = 0.22;
           } else if (e.kind === 'hex_weaver') {
-            const ang = Math.atan2(e.aimY - (ecy - 10), e.aimX - (ecx + e.facing * 16));
+            const origin = computeEnemyProjectileOrigin(ecx, e.y, e.h, e.facing);
+            const vel = computeStraightProjectileVelocity(origin.x, origin.y, e.aimX, e.aimY, 355);
             this.spawnProjectile({
               fromPlayer: false,
-              x: ecx + e.facing * 16,
-              y: ecy - 10,
-              vx: Math.cos(ang) * 355,
-              vy: Math.sin(ang) * 355,
+              x: origin.x,
+              y: origin.y,
+              vx: vel.vx,
+              vy: vel.vy,
               radius: 12,
               damage: e.atk,
               isCrit: false,
@@ -6745,6 +6947,7 @@ export class DungeonEngine {
               color: '#A855F7',
               coreColor: '#F5D0FE',
               kind: 'hex',
+              gravityScale: 0,
             });
             e.stateTimer = 0.24;
           } else if (e.kind === 'pyre_channeler') {
@@ -6815,13 +7018,15 @@ export class DungeonEngine {
               }
             }
             if (healedCount === 0) {
-              const ang = Math.atan2(pcy - ecy, pcx - ecx);
+              const sx = ecx + e.facing * 14;
+              const sy = ecy - 8;
+              const vel = computeStraightProjectileVelocity(sx, sy, pcx, pcy, 340);
               this.spawnProjectile({
                 fromPlayer: false,
-                x: ecx + e.facing * 14,
-                y: ecy - 8,
-                vx: Math.cos(ang) * 340,
-                vy: Math.sin(ang) * 340,
+                x: sx,
+                y: sy,
+                vx: vel.vx,
+                vy: vel.vy,
                 radius: 9,
                 damage: e.atk,
                 isCrit: false,
@@ -6830,6 +7035,7 @@ export class DungeonEngine {
                 color: '#EF4444',
                 coreColor: '#FFE4E6',
                 kind: 'hex',
+                gravityScale: 0,
               });
             }
             e.stateTimer = 0.28;
@@ -7025,8 +7231,14 @@ export class DungeonEngine {
         e.vy += GRAVITY * dt;
       }
       const prevBottom = e.y + e.h;
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
+      const seekSpdMult = e.state === 'seek' ? this.cachedModifierEffects.enemySpeedMult : 1;
+      e.x += e.vx * seekSpdMult * dt;
+      e.y +=
+        e.vy *
+        (e.state === 'seek' && (e.kind === 'kelalawar' || e.kind === 'boss_bat' || e.kind === 'mana_leech')
+          ? seekSpdMult
+          : 1) *
+        dt;
       e.x = Math.max(32, Math.min(this.currentLayout.worldW - e.w - 32, e.x));
 
       // Keep platform-spawned upper-tier monsters patrolling on their elevated balcony unless knocked off
@@ -7127,7 +7339,7 @@ export class DungeonEngine {
 
     if (outcome === 'victory') {
       this.gemsEarned += 320;
-      this.goldEarned += 1200;
+      this.goldEarned += Math.round(1200 * this.cachedModifierEffects.rewardMult);
       this.shardsEarned += 30;
       this.essenceEarned += 45;
       gameAudio.playChestOrGacha(true);
@@ -7179,8 +7391,6 @@ export class DungeonEngine {
     const bossBar = boss
       ? computeBossBarState(boss.hp, boss.maxHp, boss.bossTotalBars ?? 5)
       : { hp: 0, maxHp: 0, barHp: 0, barMaxHp: 0, barsRemaining: 0, totalBars: 0 };
-    const activeSynergies = computeRunItemBonuses(this.runInventory).activeSynergies;
-    const activeItemSubCombos = computeItemSubSkillCombos(this.runInventory, this.runSubSkills);
 
     if (this.cachedMinimapLayoutRef !== this.currentLayout) {
       this.cachedMinimapLayoutRef = this.currentLayout;
@@ -7247,8 +7457,10 @@ export class DungeonEngine {
       subSkillCooldowns: subCooldowns,
       subSkillMaxCooldowns: subMaxCds,
       runInventory: this.runInventory.map((item) => ({ ...item })),
-      activeSynergies,
-      activeItemSubCombos,
+      activeSynergies: this.cachedActiveSynergies,
+      activeItemSubCombos: this.cachedActiveItemSubCombos,
+      activeRunBuffs: this.cachedActiveRunBuffs,
+      activeRunDebuffs: this.cachedActiveRunDebuffs,
       dashCooldown: Number(this.dashCooldown.toFixed(1)),
       inRunBanner: this.roomBannerTimer > 0 ? this.roomBannerText : null,
       lobbyTransition: {
@@ -7566,8 +7778,9 @@ export class DungeonEngine {
           e.kind === 'nightshade_archer' ||
           e.kind === 'hex_weaver'
         ) {
-          const startX = centerX + e.facing * 18;
-          const startY = Math.round(e.y + e.h * 0.5 - 8);
+          const origin = computeEnemyProjectileOrigin(centerX, e.y, e.h, e.facing);
+          const startX = origin.x;
+          const startY = origin.y;
           const ang = Math.atan2(e.aimY - startY, e.aimX - startX);
           const endX = Math.round(startX + Math.cos(ang) * 540);
           const endY = Math.round(startY + Math.sin(ang) * 540);
@@ -7787,13 +8000,15 @@ export class DungeonEngine {
       if (h.kind === 'fire_trap') {
         const pulse = 0.78 + Math.sin(this.ambientTime * 10) * 0.22;
         ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createRadialGradient(h.x, h.y - 4, 4, h.x, h.y - 4, h.radius);
-        grad.addColorStop(0, `rgba(251, 146, 60, ${(vfxScale.auraAlpha + 0.14) * pulse})`);
-        grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(Math.round(h.x), Math.round(h.y - 4), h.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = Math.min(1, (vfxScale.auraAlpha + 0.52) * pulse);
+        ctx.drawImage(
+          this.warmGlowCanvas,
+          Math.round(h.x - h.radius),
+          Math.round(h.y - 4 - h.radius),
+          h.radius * 2,
+          h.radius * 2
+        );
+        ctx.globalAlpha = 1;
 
         ctx.strokeStyle = '#F97316';
         ctx.lineWidth = 2 + (h.skillLevel ?? 1) * 0.4;
@@ -7802,15 +8017,14 @@ export class DungeonEngine {
         ctx.stroke();
       } else if (h.kind === 'poison_cloud') {
         const alpha = Math.min(1, h.life / 1.0);
-        ctx.globalAlpha = alpha;
-        const grad = ctx.createRadialGradient(h.x, h.y - 26, 8, h.x, h.y - 26, h.radius);
-        grad.addColorStop(0, `rgba(74, 222, 128, ${vfxScale.auraAlpha})`);
-        grad.addColorStop(0.62, 'rgba(168, 85, 247, 0.14)');
-        grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(Math.round(h.x), Math.round(h.y - 26), h.radius, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.globalAlpha = alpha * Math.min(1, vfxScale.auraAlpha + 0.45);
+        ctx.drawImage(
+          this.venomGlowCanvas,
+          Math.round(h.x - h.radius),
+          Math.round(h.y - 26 - h.radius),
+          h.radius * 2,
+          h.radius * 2
+        );
       }
       ctx.restore();
     }
@@ -7825,30 +8039,19 @@ export class DungeonEngine {
     if (e.burnTimer > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.85;
       const r = Math.max(e.w, e.h) * 0.72;
-      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-      grad.addColorStop(0, 'rgba(251, 146, 60, 0.42)');
-      grad.addColorStop(0.6, 'rgba(239, 68, 68, 0.2)');
-      grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.drawImage(this.warmGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
       ctx.restore();
     }
 
     if (e.freezeTimer > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.88;
       const r = Math.max(e.w, e.h) * 0.7;
-      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-      grad.addColorStop(0, 'rgba(186, 230, 253, 0.45)');
-      grad.addColorStop(0.7, 'rgba(56, 189, 248, 0.25)');
-      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.drawImage(this.frostGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
+      ctx.globalAlpha = 1;
 
       // Crystalline ice prism overlay around frozen target
       ctx.strokeStyle = '#BAE6FD';
@@ -7868,15 +8071,9 @@ export class DungeonEngine {
     if (e.poisonTimer > 0) {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.82;
       const r = Math.max(e.w, e.h) * 0.68;
-      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
-      grad.addColorStop(0, 'rgba(74, 222, 128, 0.36)');
-      grad.addColorStop(0.65, 'rgba(168, 85, 247, 0.18)');
-      grad.addColorStop(1, 'rgba(34, 197, 94, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.drawImage(this.venomGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
       ctx.restore();
     }
   }
@@ -7899,7 +8096,9 @@ export class DungeonEngine {
           : prop.kind === 'temple_exit' ||
               prop.kind === 'stage_portal' ||
               prop.kind === 'enchant_portal' ||
-              prop.kind === 'return_portal'
+              prop.kind === 'return_portal' ||
+              prop.kind === 'kingdom_portal' ||
+              prop.kind === 'return_cliff_portal'
             ? 46
             : prop.kind === 'weapon_shop'
               ? 40
@@ -7953,6 +8152,10 @@ export class DungeonEngine {
         const spr = getEnchantPortalSprite(pFrame);
         ctx.drawImage(spr, Math.round(prop.x - 52), prop.y - 152, 104, 152);
         this.renderStagePortalAura(ctx, prop.x, prop.y - 72, 'enchant');
+      } else if (prop.kind === 'kingdom_portal' || prop.kind === 'return_cliff_portal') {
+        const spr = getWhiteCloudPortalSprite(pFrame);
+        this.renderWhiteCloudPortalAura(ctx, prop.x, prop.y - 72);
+        ctx.drawImage(spr, Math.round(prop.x - 68), prop.y - 140, 136, 144);
       } else if (prop.kind === 'enchant_altar') {
         const spr = getEnchantAltarSprite(pFrame);
         ctx.drawImage(spr, Math.round(prop.x - 44), prop.y - 96, 88, 96);
@@ -7971,13 +8174,15 @@ export class DungeonEngine {
           ? prop.y - statueH - 12
           : prop.kind === 'temple_exit'
             ? prop.y - 178
-            : prop.kind === 'stage_portal' || prop.kind === 'enchant_portal' || prop.kind === 'return_portal'
-              ? prop.y - 170
-              : prop.kind === 'weapon_shop'
-                ? prop.y - 134
-                : prop.kind === 'enchant_altar'
-                  ? prop.y - 114
-                  : prop.y - 114;
+            : prop.kind === 'kingdom_portal' || prop.kind === 'return_cliff_portal'
+              ? prop.y - 148
+              : prop.kind === 'stage_portal' || prop.kind === 'enchant_portal' || prop.kind === 'return_portal'
+                ? prop.y - 170
+                : prop.kind === 'weapon_shop'
+                  ? prop.y - 134
+                  : prop.kind === 'enchant_altar'
+                    ? prop.y - 114
+                    : prop.y - 114;
       const w = ctx.measureText(prop.label).width + 20;
       ctx.fillStyle = 'rgba(11, 10, 18, 0.86)';
       ctx.fillRect(Math.round(prop.x - w * 0.5), labelY - 12, Math.round(w), 22);
@@ -8017,15 +8222,21 @@ export class DungeonEngine {
                     ? `[${iKey}] ${isEn ? 'Enchant Room ->' : 'Ruang Enchant ->'}`
                     : nearKind === 'return_portal'
                       ? `[${iKey}] ${isEn ? '<- Main Lobby' : '<- Lobi Utama'}`
-                      : `[${iKey}] ${isEn ? 'Enchant Altar' : 'Altar Enchant'}`;
+                      : nearKind === 'kingdom_portal'
+                        ? `[${iKey}] ${isEn ? 'Enter Kingdom City' : 'Masuk Kota Kerajaan'}`
+                        : nearKind === 'return_cliff_portal'
+                          ? `[${iKey}] ${isEn ? '<- Crescent Cliff' : '<- Tebing Bulan Sabit'}`
+                          : `[${iKey}] ${isEn ? 'Enchant Altar' : 'Altar Enchant'}`;
         const promptY =
           nearKind === 'gacha_statue'
             ? prop.y - statueH - 52
             : nearKind === 'temple_exit'
               ? prop.y - 220
-              : nearKind === 'stage_portal' || nearKind === 'enchant_portal' || nearKind === 'return_portal'
-                ? prop.y - 212
-                : prop.y - 178;
+              : nearKind === 'kingdom_portal' || nearKind === 'return_cliff_portal'
+                ? prop.y - 190
+                : nearKind === 'stage_portal' || nearKind === 'enchant_portal' || nearKind === 'return_portal'
+                  ? prop.y - 212
+                  : prop.y - 178;
         this.drawWorldPrompt(ctx, prop.x, promptY, actionLabel, prop.accent);
       }
     }
@@ -8107,16 +8318,19 @@ export class DungeonEngine {
     ctx.translate(Math.round(cx), Math.round(cy));
     ctx.globalCompositeOperation = 'lighter';
 
-    // Subtle pulsing portal core energy halo
+    // Subtle pulsing portal core energy halo (cached glow sprite, zero per-frame gradient)
     const pulse = 0.88 + Math.sin(t * 4.2) * 0.12;
-    const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, (isStage ? 58 : 48) * pulse);
-    glow.addColorStop(0, isStage ? 'rgba(217, 70, 239, 0.22)' : 'rgba(56, 189, 248, 0.18)');
-    glow.addColorStop(0.55, isStage ? 'rgba(147, 51, 234, 0.14)' : 'rgba(99, 102, 241, 0.1)');
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, (isStage ? 44 : 36) * pulse, (isStage ? 66 : 56) * pulse, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const glowRx = (isStage ? 58 : 48) * pulse;
+    const glowRy = (isStage ? 74 : 62) * pulse;
+    ctx.globalAlpha = isStage ? 0.56 : 0.48;
+    ctx.drawImage(
+      isStage ? this.violetGlowCanvas : this.arcaneGlowCanvas,
+      -glowRx,
+      -glowRy,
+      glowRx * 2,
+      glowRy * 2
+    );
+    ctx.globalAlpha = 1;
 
     // Subtle counter-rotating dashed vortex bands
     for (let ring = 0; ring < 2; ring++) {
@@ -8149,6 +8363,48 @@ export class DungeonEngine {
       ctx.globalAlpha = Math.max(0, alpha);
       ctx.fillStyle = i % 4 === 0 ? secondary : i % 2 === 0 ? core : primary;
       ctx.fillRect(Math.round(mx - size * 0.5), Math.round(my - size * 0.5), size, size);
+    }
+
+    ctx.restore();
+  }
+
+  private renderWhiteCloudPortalAura(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number
+  ): void {
+    const t = this.ambientTime;
+    ctx.save();
+    ctx.translate(Math.round(cx), Math.round(cy));
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Luminous white outer halo using cached offscreen white glow
+    const pulse = 0.9 + Math.sin(t * 3.1) * 0.1;
+    const glowR = 86 * pulse;
+    ctx.globalAlpha = 0.72;
+    ctx.drawImage(this.whiteGlowCanvas, -glowR, -glowR, glowR * 2, glowR * 2);
+
+    // Subtle circular light ring & orbiting white/ivory cloud wisps
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.62;
+    ctx.setLineDash([12, 10]);
+    ctx.lineDashOffset = -t * 28;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (let i = 0; i < 8; i++) {
+      const ang = t * (i % 2 === 0 ? 1.15 : -0.85) + i * ((Math.PI * 2) / 8);
+      const dist = 42 + Math.sin(t * 2.2 + i) * 6;
+      const wx = Math.cos(ang) * dist;
+      const wy = Math.sin(ang) * dist;
+      ctx.globalAlpha = 0.52 + 0.35 * Math.sin(t * 3.4 + i);
+      ctx.fillStyle = i % 3 === 0 ? '#FEF9C3' : '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(wx, wy, 7, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -8254,14 +8510,10 @@ export class DungeonEngine {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       const pulse = 0.85 + Math.sin(this.ambientTime * 14) * 0.15;
-      const auraGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 56 * pulse);
-      auraGrad.addColorStop(0, 'rgba(254, 240, 138, 0.22)');
-      auraGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.18)');
-      auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = auraGrad;
-      ctx.beginPath();
-      ctx.arc(0, -48, 56 * pulse, 0, Math.PI * 2);
-      ctx.fill();
+      const r = 56 * pulse;
+      ctx.globalAlpha = 0.72;
+      ctx.drawImage(this.warmGlowCanvas, -r, -48 - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
 
       for (let s = 0; s < 2; s++) {
         const ang = this.ambientTime * 7 + s * Math.PI;
@@ -8279,14 +8531,9 @@ export class DungeonEngine {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         const cloakPulse = 0.82 + Math.sin(this.ambientTime * 10) * 0.18;
-        const cGrad = ctx.createRadialGradient(0, -48, 8, 0, -48, 60 * cloakPulse);
-        cGrad.addColorStop(0, 'rgba(225, 29, 72, 0.24)');
-        cGrad.addColorStop(0.6, 'rgba(147, 51, 234, 0.16)');
-        cGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = cGrad;
-        ctx.beginPath();
-        ctx.arc(0, -48, 60 * cloakPulse, 0, Math.PI * 2);
-        ctx.fill();
+        const cr = 60 * cloakPulse;
+        ctx.globalAlpha = 0.7;
+        ctx.drawImage(this.crimsonGlowCanvas, -cr, -48 - cr, cr * 2, cr * 2);
         ctx.strokeStyle = '#F43F5E';
         ctx.globalAlpha = 0.62 * cloakPulse;
         ctx.lineWidth = 2;
@@ -8435,16 +8682,17 @@ export class DungeonEngine {
         ctx.fill();
 
         ctx.globalCompositeOperation = 'lighter';
-        const wg = ctx.createLinearGradient(-r, -r, r, r);
-        wg.addColorStop(0, p.color);
-        wg.addColorStop(0.55, p.kind === 'magic_wave' ? '#2DD4BF' : '#F472B6');
-        wg.addColorStop(1, p.coreColor);
-        ctx.fillStyle = wg;
+        ctx.fillStyle = p.color;
         ctx.beginPath();
         ctx.arc(0, 0, r, -1.12, 1.12);
         ctx.arc(-8, 0, r * 0.72, 1.12, -1.12, true);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = p.kind === 'magic_wave' ? '#2DD4BF' : '#F472B6';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.9, -1.04, 1.04);
+        ctx.stroke();
 
         // Crisp 4-point star glint at wave apex
         ctx.fillStyle = '#FFFFFF';
@@ -8495,21 +8743,18 @@ export class DungeonEngine {
         ctx.fillRect(-4, -1, 12, 2);
       } else if (p.kind === 'fireball') {
         ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius + 6);
-        grad.addColorStop(0, '#FEF08A');
-        grad.addColorStop(0.5, '#F97316');
-        grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-        ctx.fillStyle = grad;
+        const gr = p.radius + 9;
+        ctx.drawImage(this.warmGlowCanvas, -gr, -gr, gr * 2, gr * 2);
+        ctx.fillStyle = '#F97316';
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 6, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.radius * 0.75, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#FFFBEB';
         ctx.beginPath();
         ctx.arc(0, 0, p.radius * 0.45, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'ice_arrow') {
-        const dir = p.vx >= 0 ? 1 : -1;
-        ctx.scale(dir, 1);
+        ctx.rotate(Math.atan2(p.vy, p.vx));
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
@@ -8579,13 +8824,11 @@ export class DungeonEngine {
         ctx.fillRect(8, -4, 6, 8);
       } else if (p.kind === 'orb' && p.fromPlayer) {
         ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius + 8);
-        grad.addColorStop(0, p.coreColor);
-        grad.addColorStop(0.5, p.color);
-        grad.addColorStop(1, 'rgba(124, 58, 237, 0)');
-        ctx.fillStyle = grad;
+        const gr = p.radius + 10;
+        ctx.drawImage(this.violetGlowCanvas, -gr, -gr, gr * 2, gr * 2);
+        ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 8, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.radius * 0.56, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#F5D0FE';
         ctx.lineWidth = 2;
@@ -8621,13 +8864,21 @@ export class DungeonEngine {
         ctx.fillRect(-6, -1.5, 16, 3);
       } else if (p.kind === 'spore' || p.kind === 'hex') {
         ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, p.radius + 6);
-        grad.addColorStop(0, p.coreColor);
-        grad.addColorStop(0.55, p.color);
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = grad;
+        const gr = p.radius + 8;
+        ctx.drawImage(
+          p.kind === 'spore' ? this.venomGlowCanvas : this.violetGlowCanvas,
+          -gr,
+          -gr,
+          gr * 2,
+          gr * 2
+        );
+        ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 6, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.radius * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = p.coreColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.38, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = p.color;
@@ -8863,325 +9114,124 @@ export class DungeonEngine {
     return off;
   }
 
-  private buildExteriorLobbyBackdrop(): HTMLCanvasElement {
-    const W = LOBBY_EXTERIOR_W;
-    const off = document.createElement('canvas');
-    off.width = W;
-    off.height = LOBBY_H;
-    const octx = off.getContext('2d')!;
-    octx.imageSmoothingEnabled = false;
-
-    // 1. Deep Nocturnal Indigo Dark-Fantasy Sky over the Outer Town
-    const sky = octx.createLinearGradient(0, 0, 0, LOBBY_GROUND_Y);
-    sky.addColorStop(0, '#04050D');
-    sky.addColorStop(0.42, '#0A0D1E');
-    sky.addColorStop(0.82, '#14132C');
-    sky.addColorStop(1, '#1E1A36');
-    octx.fillStyle = sky;
-    octx.fillRect(0, 0, W, LOBBY_GROUND_Y);
-
-    // Crisp pixel stars scattered across night sky
-    for (let i = 0; i < 105; i++) {
-      const sx = (i * 197 + 41) % (W - 220);
-      const sy = 16 + ((i * 89) % 210);
-      const sz = i % 5 === 0 ? 3 : 2;
-      octx.fillStyle = i % 7 === 0 ? '#FEF08A' : i % 3 === 0 ? '#C7D2FE' : '#94A3B8';
-      octx.fillRect(sx, sy, sz, sz);
+  private getExteriorAsset(room: LobbyRoomId): ExteriorBackdropAsset {
+    const key: LobbyRoomId =
+      room === 'kingdom_city' || isExteriorLobbyRoom(room) ? room : 'exterior';
+    let cached = this.lobbyExteriorBackdrops.get(key);
+    if (!cached) {
+      cached = key === 'kingdom_city' ? buildKingdomCityAsset() : buildExteriorRoomAsset(key);
+      this.lobbyExteriorBackdrops.set(key, cached);
     }
-
-    // 2. Luminous 16-bit Crescent Moon above the Town Rooftops
-    const moonX = 520;
-    const moonY = 114;
-    const moonGlow = octx.createRadialGradient(moonX, moonY, 16, moonX, moonY, 175);
-    moonGlow.addColorStop(0, 'rgba(226, 232, 240, 0.25)');
-    moonGlow.addColorStop(0.5, 'rgba(167, 139, 250, 0.09)');
-    moonGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    octx.fillStyle = moonGlow;
-    octx.beginPath();
-    octx.arc(moonX, moonY, 175, 0, Math.PI * 2);
-    octx.fill();
-
-    octx.fillStyle = '#FEF3C7';
-    octx.beginPath();
-    octx.arc(moonX, moonY, 44, 0, Math.PI * 2);
-    octx.fill();
-    octx.fillStyle = '#080B1A';
-    octx.beginPath();
-    octx.arc(moonX + 18, moonY - 10, 38, 0, Math.PI * 2);
-    octx.fill();
-    octx.fillStyle = '#E2E8F0';
-    octx.fillRect(moonX - 24, moonY - 14, 5, 5);
-    octx.fillRect(moonX - 30, moonY + 8, 4, 4);
-
-    // 3. Distant Gothic Cathedral Spires, Castle Battlements & Mountain Ridge
-    octx.fillStyle = '#0B0B19';
-    for (let x = 0; x < W; x += 150) {
-      const h = 88 + ((x * 17) % 72);
-      octx.fillRect(x, LOBBY_GROUND_Y - h, 152, h);
-      octx.fillRect(x + 26, LOBBY_GROUND_Y - h - 42, 32, 42);
-      // Pointed gothic spire tip
-      octx.fillRect(x + 34, LOBBY_GROUND_Y - h - 62, 16, 20);
-      octx.fillRect(x + 40, LOBBY_GROUND_Y - h - 76, 4, 14);
-      octx.fillRect(x + 96, LOBBY_GROUND_Y - h - 22, 26, 22);
-    }
-
-    // 4. 16-Bit Dark-Fantasy Medieval Town Buildings (x = 40 .. 1760)
-    const drawTownHouse = (
-      hx: number,
-      hw: number,
-      hh: number,
-      roofStyle: 'gable' | 'hip' | 'spire',
-      wallShade: string,
-      roofCol: string,
-      hasSign?: { col: string; labelCol: string }
-    ) => {
-      const gy = LOBBY_GROUND_Y;
-      const topY = gy - hh;
-      // Stone foundation plinth
-      octx.fillStyle = '#191826';
-      octx.fillRect(hx - 4, gy - 42, hw + 8, 42);
-      octx.fillStyle = '#2A2840';
-      octx.fillRect(hx - 4, gy - 45, hw + 8, 4);
-
-      // Plaster / stone wall body
-      octx.fillStyle = wallShade;
-      octx.fillRect(hx, topY, hw, hh - 42);
-
-      // Half-timbered dark oak beams
-      octx.fillStyle = '#231510';
-      octx.fillRect(hx, topY, 8, hh - 42);
-      octx.fillRect(hx + hw - 8, topY, 8, hh - 42);
-      octx.fillRect(hx, topY + Math.round((hh - 42) * 0.46), hw, 7);
-      if (hw >= 140) {
-        octx.fillRect(hx + Math.round(hw * 0.5) - 4, topY, 7, hh - 42);
-      }
-
-      // Chimney & wisp
-      octx.fillStyle = '#242234';
-      octx.fillRect(hx + hw - 34, topY - 64, 20, 42);
-      octx.fillStyle = '#38344E';
-      octx.fillRect(hx + hw - 37, topY - 68, 26, 6);
-
-      // Stepped pixel roof (slate blue / plum / dark slate)
-      octx.fillStyle = roofCol;
-      if (roofStyle === 'gable') {
-        for (let r = 0; r < 14; r++) {
-          const inset = r * 5;
-          const rw = Math.max(12, hw + 20 - inset * 2);
-          octx.fillRect(hx - 10 + inset, topY - (r + 1) * 4, rw, 5);
-        }
-        // Roof trim highlight
-        octx.fillStyle = '#8A7656';
-        octx.fillRect(hx - 10, topY - 4, hw + 20, 4);
-      } else if (roofStyle === 'spire') {
-        for (let r = 0; r < 16; r++) {
-          const inset = Math.round(r * 4.5);
-          const rw = Math.max(10, hw + 16 - inset * 2);
-          octx.fillRect(hx - 8 + inset, topY - (r + 1) * 5, rw, 6);
-        }
-        octx.fillStyle = '#FACC15';
-        octx.fillRect(hx + Math.round(hw * 0.5) - 2, topY - 94, 4, 14);
-      } else {
-        for (let r = 0; r < 10; r++) {
-          const inset = r * 4;
-          const rw = Math.max(24, hw + 18 - inset * 2);
-          octx.fillRect(hx - 9 + inset, topY - (r + 1) * 5, rw, 6);
-        }
-        octx.fillStyle = '#64748B';
-        octx.fillRect(hx - 9, topY - 4, hw + 18, 4);
-      }
-
-      // Glowing amber paned windows (upper & lower floor)
-      const winPositions =
-        hw >= 160
-          ? [
-              [hx + 24, topY + 24],
-              [hx + hw - 52, topY + 24],
-              [hx + Math.round(hw * 0.5) - 14, topY + 24],
-              [hx + 24, topY + Math.round(hh * 0.5)],
-              [hx + hw - 52, topY + Math.round(hh * 0.5)],
-            ]
-          : [
-              [hx + 20, topY + 24],
-              [hx + hw - 44, topY + 24],
-              [hx + hw - 44, topY + Math.round(hh * 0.5)],
-            ];
-      for (const [wx, wy] of winPositions) {
-        octx.fillStyle = '#1E1410';
-        octx.fillRect(wx - 3, wy - 3, 28, 34);
-        octx.fillStyle = '#F59E0B';
-        octx.fillRect(wx, wy, 22, 28);
-        octx.fillStyle = '#FEF08A';
-        octx.fillRect(wx + 3, wy + 3, 7, 10);
-        octx.fillRect(wx + 12, wy + 3, 7, 10);
-        octx.fillRect(wx + 3, wy + 15, 7, 10);
-        octx.fillRect(wx + 12, wy + 15, 7, 10);
-        // Window sill
-        octx.fillStyle = '#474366';
-        octx.fillRect(wx - 5, wy + 29, 32, 4);
-      }
-
-      // Arched Oak Doorway
-      const doorX = hx + 22;
-      const doorW = 36;
-      const doorH = 66;
-      octx.fillStyle = '#332C4A';
-      octx.fillRect(doorX - 4, gy - doorH - 4, doorW + 8, doorH + 4);
-      octx.fillStyle = '#3D2114';
-      octx.fillRect(doorX, gy - doorH, doorW, doorH);
-      octx.fillStyle = '#5C3420';
-      octx.fillRect(doorX + 4, gy - doorH + 6, 12, doorH - 10);
-      octx.fillRect(doorX + 20, gy - doorH + 6, 12, doorH - 10);
-      octx.fillStyle = '#FACC15';
-      octx.fillRect(doorX + 28, gy - 32, 4, 4);
-
-      // Optional Hanging Tavern / Apothecary Signpost
-      if (hasSign) {
-        octx.fillStyle = '#334155';
-        octx.fillRect(hx + hw - 4, gy - 118, 28, 4);
-        octx.fillRect(hx + hw + 18, gy - 114, 3, 8);
-        octx.fillStyle = hasSign.col;
-        octx.fillRect(hx + hw + 6, gy - 106, 28, 20);
-        octx.fillStyle = hasSign.labelCol;
-        octx.fillRect(hx + hw + 12, gy - 100, 16, 8);
-      }
-    };
-
-    drawTownHouse(48, 174, 240, 'gable', '#252136', '#1D2542', { col: '#78350F', labelCol: '#FACC15' });
-    drawTownHouse(270, 146, 205, 'hip', '#201D30', '#2D1E3E');
-    drawTownHouse(458, 210, 265, 'spire', '#2A253D', '#1B2848', { col: '#312E81', labelCol: '#38BDF8' });
-    drawTownHouse(724, 166, 224, 'gable', '#221E33', '#311E3A');
-    drawTownHouse(950, 198, 252, 'hip', '#27233B', '#1C2644', { col: '#7F1D1D', labelCol: '#FEF08A' });
-    drawTownHouse(1204, 158, 212, 'gable', '#1E1B2D', '#291D3A');
-    drawTownHouse(1426, 186, 244, 'spire', '#252137', '#1E294B');
-
-    // 5. Iron Town Streetlamps & Ancient Boundary Pillars transitioning into Temple Courtyard
-    const streetLamps = [235, 686, 1170, 1648, 1885];
-    for (const lx of streetLamps) {
-      octx.fillStyle = '#1E293B';
-      octx.fillRect(lx - 6, LOBBY_GROUND_Y - 12, 12, 12);
-      octx.fillRect(lx - 3, LOBBY_GROUND_Y - 154, 6, 142);
-      octx.fillRect(lx - 3, LOBBY_GROUND_Y - 154, 22, 4);
-      octx.fillStyle = '#334155';
-      octx.fillRect(lx + 11, LOBBY_GROUND_Y - 150, 14, 18);
-      octx.fillStyle = '#F59E0B';
-      octx.fillRect(lx + 13, LOBBY_GROUND_Y - 146, 10, 12);
-      octx.fillStyle = '#FEF08A';
-      octx.fillRect(lx + 15, LOBBY_GROUND_Y - 144, 6, 8);
-    }
-
-    // Weathered Stone Courtyard Pillars flanking the Temple Plaza (x = 1710..1950)
-    const courtyardPillars = [
-      { x: 1718, h: 245, broken: false },
-      { x: 1930, h: 205, broken: true },
-    ];
-    for (const p of courtyardPillars) {
-      const topY = LOBBY_GROUND_Y - p.h;
-      octx.fillStyle = '#242236';
-      octx.fillRect(p.x - 10, LOBBY_GROUND_Y - 22, 64, 22);
-      octx.fillStyle = '#1D1B2D';
-      octx.fillRect(p.x, topY, 44, p.h - 22);
-      octx.fillStyle = '#312E4A';
-      octx.fillRect(p.x + 6, topY + 8, 9, p.h - 32);
-      if (p.broken) {
-        octx.fillRect(p.x + 4, topY - 10, 16, 10);
-      } else {
-        octx.fillStyle = '#3B3657';
-        octx.fillRect(p.x - 6, topY - 12, 56, 12);
-        octx.fillStyle = '#8A7656';
-        octx.fillRect(p.x - 4, topY, 52, 3);
-      }
-      octx.fillStyle = 'rgba(167, 139, 250, 0.36)';
-      octx.fillRect(p.x + 19, topY + 70, 6, 12);
-    }
-
-    // 6. Far-Right Ancient Temple Exterior Stone Facade & Entrance Doorway (walk right -> Interior)
-    const facadeX = W - 155;
-    octx.fillStyle = '#161423';
-    octx.fillRect(facadeX, 60, 155, LOBBY_GROUND_Y - 60);
-    octx.fillStyle = '#252238';
-    octx.fillRect(facadeX, 60, 14, LOBBY_GROUND_Y - 60);
-    octx.fillStyle = '#8A7656';
-    octx.fillRect(facadeX - 8, 54, 163, 12);
-    octx.fillStyle = '#09080F';
-    octx.fillRect(facadeX + 36, LOBBY_GROUND_Y - 164, 96, 164);
-    octx.fillStyle = '#332C4A';
-    octx.fillRect(facadeX + 26, LOBBY_GROUND_Y - 174, 110, 12);
-    octx.fillStyle = 'rgba(251, 146, 60, 0.28)';
-    octx.fillRect(facadeX + 44, LOBBY_GROUND_Y - 154, 80, 154);
-    octx.fillStyle = '#EA580C';
-    octx.fillRect(facadeX + 12, LOBBY_GROUND_Y - 134, 12, 16);
-    octx.fillStyle = '#FEF08A';
-    octx.fillRect(facadeX + 15, LOBBY_GROUND_Y - 130, 6, 8);
-
-    // 7. Cobblestone Town Street & Temple Flagstone Ground (LOBBY_GROUND_Y -> LOBBY_H)
-    octx.fillStyle = '#0B0B14';
-    octx.fillRect(0, LOBBY_GROUND_Y, W, LOBBY_H - LOBBY_GROUND_Y);
-    for (let x = 0; x < W; x += 52) {
-      octx.fillStyle = (x / 52) % 2 === 0 ? '#1A1B2E' : '#151525';
-      octx.fillRect(x + 2, LOBBY_GROUND_Y + 8, 46, 14);
-      octx.fillRect(x + 16, LOBBY_GROUND_Y + 28, 42, 14);
-      if (x % 156 === 0) {
-        octx.fillStyle = '#2D5A44';
-        octx.fillRect(x + 6, LOBBY_GROUND_Y + 2, 10, 4);
-      }
-    }
-
-    return off;
+    return cached;
   }
 
   private renderLobbyBackdrop(ctx: CanvasRenderingContext2D, camX: number): void {
     const activeW = this.getActiveWorldW();
-    if (this.lobbyRoom === 'exterior') {
+    if (isExteriorLobbyRoom(this.lobbyRoom) || this.lobbyRoom === 'kingdom_city') {
+      const asset = this.getExteriorAsset(this.lobbyRoom);
       const sx = Math.max(0, Math.floor(camX - 24));
       const sw = Math.max(1, Math.min(activeW - sx, Math.ceil(this.visibleWorldW + 48)));
-      ctx.drawImage(this.lobbyExteriorBackdropCanvas, sx, 0, sw, LOBBY_H, sx, 0, sw, LOBBY_H);
+      ctx.drawImage(asset.canvas, sx, 0, sw, LOBBY_H, sx, 0, sw, LOBBY_H);
 
-      // Gentle warm town streetlamp & temple doorway glow + nocturnal fireflies (cached sprites)
+      // Lightweight cached brazier/lantern glow pulses + drifting fantasy motes (zero per-frame gradient allocations)
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      const lampXs = [253, 704, 1188, 1666, 1903];
-      for (let i = 0; i < lampXs.length; i++) {
-        const lx = lampXs[i];
-        if (lx + 150 < camX || lx - 150 > camX + this.visibleWorldW) continue;
-        const r = 112 + Math.sin(this.ambientTime * 7.2 + i * 1.4) * 8;
-        ctx.drawImage(this.warmGlowCanvas, lx - r, LOBBY_GROUND_Y - 140 - r, r * 2, r * 2);
+      for (let i = 0; i < asset.glows.length; i++) {
+        const g = asset.glows[i];
+        if (g.x + g.baseRadius + 24 < camX || g.x - g.baseRadius - 24 > camX + this.visibleWorldW) {
+          continue;
+        }
+        const r = g.baseRadius + Math.sin(this.ambientTime * 6.8 + i * 1.5) * 9;
+        const glowSprite =
+          g.kind === 'arcane'
+            ? this.arcaneGlowCanvas
+            : g.kind === 'violet'
+              ? this.violetGlowCanvas
+              : this.warmGlowCanvas;
+        ctx.drawImage(glowSprite, g.x - r, g.y - r, r * 2, r * 2);
       }
-      const doorX = LOBBY_EXTERIOR_W - 84;
-      if (doorX + 180 >= camX && doorX - 180 <= camX + this.visibleWorldW) {
-        const pulse = 148 + Math.sin(this.ambientTime * 6.5) * 10;
-        ctx.drawImage(this.warmGlowCanvas, doorX - pulse, LOBBY_GROUND_Y - 110 - pulse, pulse * 2, pulse * 2);
-      }
-      for (let f = 0; f < 26; f++) {
+      for (let f = 0; f < 24; f++) {
         const fx =
           ((f * 131 + Math.sin(this.ambientTime * 0.9 + f) * 32 + this.ambientTime * 8) %
             (activeW - 40)) +
           20;
         if (fx < camX - 20 || fx > camX + this.visibleWorldW + 20) continue;
-        const fy = 280 + ((f * 53) % 220) + Math.cos(this.ambientTime * 1.6 + f) * 14;
-        const alpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(this.ambientTime * 3.2 + f * 1.7));
+        const fy = 260 + ((f * 53) % 240) + Math.cos(this.ambientTime * 1.6 + f) * 14;
+        const alpha = 0.24 + 0.34 * (0.5 + 0.5 * Math.sin(this.ambientTime * 3.2 + f * 1.7));
         ctx.fillStyle =
-          f % 4 === 0
-            ? `rgba(125, 211, 252, ${alpha.toFixed(2)})`
-            : `rgba(253, 224, 71, ${alpha.toFixed(2)})`;
+          this.lobbyRoom === 'kingdom_city'
+            ? f % 3 === 0
+              ? `rgba(254, 240, 138, ${alpha.toFixed(2)})`
+              : `rgba(224, 242, 254, ${alpha.toFixed(2)})`
+            : this.lobbyRoom === 'exterior4' || f % 4 === 1
+              ? `rgba(216, 180, 254, ${alpha.toFixed(2)})`
+              : f % 4 === 0
+                ? `rgba(125, 211, 252, ${alpha.toFixed(2)})`
+                : `rgba(253, 224, 71, ${alpha.toFixed(2)})`;
         ctx.fillRect(Math.round(fx), Math.round(fy), 3, 3);
       }
       ctx.restore();
 
-      // Subtle directional stone marker on far-right doorway inviting re-entry
       const isEn = this.save.language === 'en';
-      this.drawWorldPrompt(
-        ctx,
-        LOBBY_EXTERIOR_W - 102,
-        LOBBY_GROUND_Y - 206,
-        isEn ? 'Enter Temple ->' : 'Masuk Kuil ->',
-        '#FACC15'
-      );
+      if (this.lobbyRoom === 'exterior') {
+        this.drawWorldPrompt(
+          ctx,
+          LOBBY_EXTERIOR_W - 142,
+          LOBBY_GROUND_Y - 350,
+          isEn ? 'Enter Temple ->' : 'Masuk Kuil ->',
+          '#FACC15'
+        );
+        this.drawWorldPrompt(
+          ctx,
+          96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? '<- Ruined Colonnade' : '<- Reruntuhan Pilar',
+          '#38BDF8'
+        );
+      } else if (this.lobbyRoom === 'exterior2') {
+        this.drawWorldPrompt(
+          ctx,
+          LOBBY_EXTERIOR_W - 96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? 'Temple Gate ->' : 'Gerbang Kuil ->',
+          '#FACC15'
+        );
+        this.drawWorldPrompt(
+          ctx,
+          96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? '<- Misty Woods' : '<- Hutan Kabut',
+          '#38BDF8'
+        );
+      } else if (this.lobbyRoom === 'exterior3') {
+        this.drawWorldPrompt(
+          ctx,
+          LOBBY_EXTERIOR_W - 96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? 'Ruined Colonnade ->' : 'Reruntuhan Pilar ->',
+          '#38BDF8'
+        );
+        this.drawWorldPrompt(
+          ctx,
+          96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? '<- Crescent Cliff' : '<- Tebing Bulan Sabit',
+          '#C084FC'
+        );
+      } else if (this.lobbyRoom === 'exterior4') {
+        this.drawWorldPrompt(
+          ctx,
+          LOBBY_EXTERIOR_W - 96,
+          LOBBY_GROUND_Y - 146,
+          isEn ? 'Misty Woods ->' : 'Hutan Kabut ->',
+          '#38BDF8'
+        );
+      }
 
-      // Crisp exterior stone curb
-      ctx.fillStyle = '#1D1D30';
+      // Crisp ancient flagstone / royal promenade ground curb
+      ctx.fillStyle = this.lobbyRoom === 'kingdom_city' ? '#1E253D' : '#191729';
       ctx.fillRect(0, LOBBY_GROUND_Y, activeW, 6);
-      ctx.fillStyle = '#64748B';
+      ctx.fillStyle = this.lobbyRoom === 'kingdom_city' ? '#9C7E54' : '#64748B';
       ctx.fillRect(0, LOBBY_GROUND_Y, activeW, 2);
       return;
     }

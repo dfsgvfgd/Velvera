@@ -5,6 +5,8 @@ import type {
   MobileButtonConfig,
   MobileControlButtonId,
   MobileControlsSettings,
+  RunBuffId,
+  RunDebuffId,
   RunInventoryEntry,
   RunItemId,
   RunSubSkillEntry,
@@ -12,6 +14,31 @@ import type {
   SavedDungeonRun,
   SubSkillId,
 } from './types';
+
+const VALID_RUN_BUFF_IDS = new Set<string>([
+  'attack_surge',
+  'crit_edge',
+  'crit_severance',
+  'swift_tempo',
+  'haste_stride',
+  'arcane_conduit',
+  'vital_ward',
+  'soul_siphon',
+  'bounty_pact',
+]);
+
+const VALID_RUN_DEBUFF_IDS = new Set<string>([
+  'heavy_air',
+  'dulled_blade',
+  'fragile_guard',
+  'coarse_timing',
+  'mana_drain',
+  'cursed_greed',
+  'blind_spot',
+  'brittle_edge',
+  'frenzy_foes',
+  'ironclad_foes',
+]);
 
 export const SAVE_STORAGE_KEY = 'velvera_abyssal_slasher_save_v1';
 export const MOBILE_CONTROLS_STORAGE_KEY = 'velvera_mobile_controls_v1';
@@ -163,6 +190,15 @@ export function createInitialDailyQuestsState(todayKey: string = getTodayDateKey
   };
 }
 
+export function createInitialGemsAdsState(
+  todayKey: string = getTodayDateKey()
+): NonNullable<SaveData['gemsAds']> {
+  return {
+    dateKey: todayKey,
+    watchedToday: 0,
+  };
+}
+
 export function isCharacterUnlocked(
   save: Pick<
     SaveData,
@@ -244,6 +280,13 @@ export function sanitizeSavedDungeonRun(raw: unknown): SavedDungeonRun | null {
           }))
       : [];
 
+  const runBuffIds: RunBuffId[] = Array.isArray(r.runBuffIds)
+    ? r.runBuffIds.filter((id): id is RunBuffId => typeof id === 'string' && VALID_RUN_BUFF_IDS.has(id)).slice(0, 40)
+    : [];
+  const runDebuffIds: RunDebuffId[] = Array.isArray(r.runDebuffIds)
+    ? r.runDebuffIds.filter((id): id is RunDebuffId => typeof id === 'string' && VALID_RUN_DEBUFF_IDS.has(id)).slice(0, 40)
+    : [];
+
   const tb = r.runTempBuffs;
   return {
     stage,
@@ -267,6 +310,8 @@ export function sanitizeSavedDungeonRun(raw: unknown): SavedDungeonRun | null {
       critPct: Math.max(0, Number(tb?.critPct ?? 0) || 0),
       maxHpFlat: Math.max(0, Number(tb?.maxHpFlat ?? 0) || 0),
     },
+    runBuffIds,
+    runDebuffIds,
     savedAt: Math.max(0, Math.round(Number(r.savedAt ?? Date.now()) || Date.now())),
   };
 }
@@ -395,6 +440,7 @@ export function createInitialSaveData(): SaveData {
       lastClaimDate: null,
     },
     dailyQuests: createInitialDailyQuestsState(todayKey),
+    gemsAds: createInitialGemsAdsState(todayKey),
     claimedAchievementIds: [],
     seenEventIds: [],
     claimedEventRewardIds: [],
@@ -612,6 +658,15 @@ export function loadSaveData(): SaveData {
           }
         : createInitialDailyQuestsState(todayKey);
 
+    const parsedGemsAds = parsed.gemsAds;
+    const gemsAds: NonNullable<SaveData['gemsAds']> =
+      parsedGemsAds && typeof parsedGemsAds === 'object' && parsedGemsAds.dateKey === todayKey
+        ? {
+            dateKey: todayKey,
+            watchedToday: safeFiniteInt(parsedGemsAds.watchedToday, 0, 0, 3),
+          }
+        : createInitialGemsAdsState(todayKey);
+
     const parsedAudio = safeRecordObject(parsed.audioSettings, fallback.audioSettings);
     const audioSettings = {
       masterVolume: safeFiniteInt(parsedAudio.masterVolume, fallback.audioSettings.masterVolume, 0, 100),
@@ -709,6 +764,7 @@ export function loadSaveData(): SaveData {
           typeof rawDailyLogin?.lastClaimDate === 'string' ? rawDailyLogin.lastClaimDate : null,
       },
       dailyQuests,
+      gemsAds,
       claimedAchievementIds: Array.from(
         new Set(
           safeStringList(parsed.claimedAchievementIds, []).filter((id) =>

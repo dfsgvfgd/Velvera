@@ -21,6 +21,7 @@ import type {
   RunSummary,
   SavedDungeonRun,
   SkillDraftOption,
+  StageDebuffNotice,
   SubSkillId,
 } from '../game/types';
 import { RunItemIcon, SubSkillIcon } from './ItemSkillIcons';
@@ -596,6 +597,7 @@ interface StageDraftModalProps {
     nextStage: number;
     nextSubStage: number;
     options: SkillDraftOption[];
+    debuffs?: StageDebuffNotice[];
   } | null;
   language?: LanguageCode;
   onSelect: (option: SkillDraftOption) => void;
@@ -608,6 +610,7 @@ export const StageDraftModal: React.FC<StageDraftModalProps> = ({
 }) => {
   if (!draft) return null;
   const t = getUiStrings(language);
+  const stageDebuffs = draft.debuffs ?? [];
 
   return (
     <div
@@ -616,8 +619,11 @@ export const StageDraftModal: React.FC<StageDraftModalProps> = ({
       aria-modal="true"
       aria-label={t.draftTitle}
     >
-      <div className="df-modal-frame w-full max-w-3xl max-h-[92dvh] overflow-y-auto abyss-scroll rounded-lg p-6 [@media(max-height:520px)]:p-3.5 shadow-2xl">
-        <div className="text-center mb-5 [@media(max-height:520px)]:mb-2.5">
+      <div
+        data-testid="stage-draft-modal"
+        className="df-modal-frame w-full max-w-3xl max-h-[92dvh] overflow-y-auto abyss-scroll rounded-lg p-6 [@media(max-height:520px)]:p-3.5 shadow-2xl"
+      >
+        <div className="text-center mb-4 [@media(max-height:520px)]:mb-2">
           <div className="text-xs font-mono-num uppercase tracking-widest text-[#C084FC]">
             {t.stageLabel} {draft.nextStage}-{draft.nextSubStage}
           </div>
@@ -627,36 +633,85 @@ export const StageDraftModal: React.FC<StageDraftModalProps> = ({
           <p className="text-xs [@media(max-height:520px)]:text-[11px] text-[#94A3B8] mt-1">{t.draftSubtitle}</p>
         </div>
 
+        {stageDebuffs.length > 0 && (
+          <div
+            data-testid="stage-debuff-banner"
+            className="mb-4 [@media(max-height:520px)]:mb-2 rounded-md border border-[#DC2626]/65 bg-[#1B0D14]/90 px-3.5 py-2.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1.5"
+          >
+            <div className="flex items-center justify-between gap-2 mb-1.5 [@media(max-height:520px)]:mb-1">
+              <span className="text-[11px] [@media(max-height:520px)]:text-[10px] font-display font-bold text-[#FCA5A5] uppercase tracking-wider">
+                {t.draftRunDebuffHeader}
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-[#7F1D1D] border border-[#EF4444]/60 text-[9px] font-mono-num font-bold text-[#FECACA]">
+                {t.draftRunDebuffBadge}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {stageDebuffs.map((debuff) => (
+                <div
+                  key={debuff.id}
+                  data-testid={`stage-debuff-item-${debuff.id}`}
+                  className="flex items-start gap-2 rounded bg-[#0E070C]/85 border border-[#451A25] px-2.5 py-1.5 [@media(max-height:520px)]:py-1"
+                >
+                  <span
+                    className="w-2 h-2 rounded-full mt-1.5 shrink-0"
+                    style={{ backgroundColor: debuff.accentHex }}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs [@media(max-height:520px)]:text-[11px] font-display font-bold text-[#FEE2E2] truncate">
+                      {debuff.name}
+                    </div>
+                    <div className="text-[11px] [@media(max-height:520px)]:text-[10px] text-[#FCA5A5]/90 leading-snug">
+                      {debuff.description}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 [@media(max-height:520px)]:gap-2">
           {draft.options.map((opt) => {
+            const isRunBuff = opt.kind === 'run_buff';
             const kindLabel =
               opt.kind === 'sub'
                 ? t.draftSubSkillBadge
-                : opt.kind === 'temp_buff'
-                  ? t.draftBuffBadge
-                  : t.draftPassiveBadge;
+                : isRunBuff
+                  ? t.draftRunBuffBadge
+                  : opt.kind === 'temp_buff'
+                    ? t.draftBuffBadge
+                    : t.draftPassiveBadge;
             const kindColor =
               opt.kind === 'sub'
-                ? 'text-[#F97316]'
-                : opt.kind === 'temp_buff'
-                  ? 'text-[#38BDF8]'
-                  : 'text-[#FACC15]';
+                ? '#F97316'
+                : isRunBuff
+                  ? opt.accentHex ?? '#4ADE80'
+                  : opt.kind === 'temp_buff'
+                    ? '#38BDF8'
+                    : '#FACC15';
 
             return (
               <button
                 key={`${opt.kind}-${opt.id}`}
                 type="button"
+                data-testid={`draft-option-${opt.kind}-${opt.id}`}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   onSelect(opt);
                 }}
                 className="p-4 [@media(max-height:520px)]:p-2.5 rounded-md border border-[#32364C] hover:border-[#C084FC] bg-[#141622] hover:bg-[#1C1830] text-left flex flex-col justify-between gap-4 [@media(max-height:520px)]:gap-2 cursor-pointer"
+                style={isRunBuff ? { borderColor: `${kindColor}66` } : undefined}
               >
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-mono-num font-bold mb-2 [@media(max-height:520px)]:mb-1">
-                    <span className={kindColor}>{kindLabel}</span>
+                    <span style={{ color: kindColor }}>{kindLabel}</span>
                     <span className="text-[#94A3B8]">
-                      {opt.kind === 'temp_buff' ? 'Run' : `Lv.${opt.nextLevel}`}
+                      {isRunBuff
+                        ? `x${opt.nextLevel}`
+                        : opt.kind === 'temp_buff'
+                          ? 'Run'
+                          : `Lv.${opt.nextLevel}`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -683,7 +738,10 @@ export const StageDraftModal: React.FC<StageDraftModalProps> = ({
                   </p>
                 </div>
 
-                <div className="w-full py-2 [@media(max-height:520px)]:py-1 text-center text-xs font-bold rounded bg-[#7E22CE] text-[#FFFFFF]">
+                <div
+                  className="w-full py-2 [@media(max-height:520px)]:py-1 text-center text-xs font-bold rounded text-[#FFFFFF]"
+                  style={{ backgroundColor: isRunBuff ? '#15803D' : '#7E22CE' }}
+                >
                   {t.chestPickBtn}
                 </div>
               </button>

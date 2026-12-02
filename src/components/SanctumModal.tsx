@@ -9,6 +9,7 @@ import {
   Gem,
   History,
   Lock,
+  PlayCircle,
   Shield,
   Sparkles,
   Swords,
@@ -23,15 +24,19 @@ import {
   EVENT_BANNERS,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
+  GEMS_ADS_DAILY_LIMIT,
+  GEMS_ADS_REWARD_GEMS,
   getAchievementProgress,
   getClaimableAchievementCount,
   getClaimableDailyQuestCount,
   getLocalizedDailyRewardLabel,
   getLocalizedEventBanner,
   getNextClaimableDailyDay,
+  getRemainingGemsAdsCount,
   HARD_PITY_LIMIT,
   SOFT_PITY_START,
   syncDailyQuestDate,
+  syncGemsAdsDate,
 } from '../game/gacha';
 import {
   BESTIARY_ENTRIES,
@@ -181,6 +186,7 @@ interface SanctumModalProps {
   onClaimBestiary: (monsterId: MonsterType) => void;
   onClaimDaily: () => void;
   onClaimDailyQuest: (questId: DailyQuestId) => void;
+  onWatchGemsAd: () => void;
   onClaimAchievement: (achievementId: AchievementId) => void;
   onClaimEvent: (eventId: string) => void;
 }
@@ -213,11 +219,18 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onClaimBestiary,
   onClaimDaily,
   onClaimDailyQuest,
+  onWatchGemsAd,
   onClaimAchievement,
   onClaimEvent,
 }) => {
   const [tab, setTab] = useState<SanctumTab>(initialTab);
-  const [dailySubTab, setDailySubTab] = useState<'daily' | 'achievements'>('daily');
+  const [dailySubTab, setDailySubTab] = useState<'daily' | 'gems_ads' | 'achievements'>('daily');
+  const [adWatching, setAdWatching] = useState(false);
+  const [adProgressPct, setAdProgressPct] = useState(0);
+  const [adJustClaimed, setAdJustClaimed] = useState(false);
+  const adTimerRef = useRef<number | null>(null);
+  const onWatchGemsAdRef = useRef(onWatchGemsAd);
+  onWatchGemsAdRef.current = onWatchGemsAd;
   const [showHistory, setShowHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | GachaRarity>('ALL');
   const [selectedSkillSlot, setSelectedSkillSlot] = useState<0 | 1 | 2>(0);
@@ -226,14 +239,67 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   );
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
+  const stopAdPlayback = () => {
+    if (adTimerRef.current !== null) {
+      window.clearInterval(adTimerRef.current);
+      adTimerRef.current = null;
+    }
+    setAdWatching(false);
+    setAdProgressPct(0);
+  };
+
   useEffect(() => {
     setTab(initialTab);
     if (open) {
       setShowHistory(false);
       setDailySubTab('daily');
+      setAdJustClaimed(false);
       setInspectedHero(save.selectedCharacter ?? 'velvera');
+    } else {
+      stopAdPlayback();
+      setAdJustClaimed(false);
     }
   }, [initialTab, open, save.selectedCharacter]);
+
+  useEffect(() => {
+    return () => {
+      if (adTimerRef.current !== null) {
+        window.clearInterval(adTimerRef.current);
+        adTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const handleStartGemsAdWatch = () => {
+    if (adWatching) return;
+    const remaining = getRemainingGemsAdsCount(save, getTodayDateKey());
+    if (remaining <= 0) return;
+
+    setAdJustClaimed(false);
+    setAdWatching(true);
+    setAdProgressPct(12);
+    const startAt = Date.now();
+    const durationMs = 1100;
+
+    if (adTimerRef.current !== null) {
+      window.clearInterval(adTimerRef.current);
+    }
+    adTimerRef.current = window.setInterval(() => {
+      const elapsed = Date.now() - startAt;
+      const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
+      setAdProgressPct(pct);
+      if (elapsed >= durationMs) {
+        if (adTimerRef.current !== null) {
+          window.clearInterval(adTimerRef.current);
+          adTimerRef.current = null;
+        }
+        setAdWatching(false);
+        setAdProgressPct(0);
+        setAdJustClaimed(true);
+        onWatchGemsAdRef.current();
+      }
+    }, 60);
+  };
 
   useEffect(() => {
     if (!open || tab !== 'weapon') return;
@@ -2016,15 +2082,18 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
             </div>
           )}
 
-          {/* TAB 5: DAILY LOGIN REWARDS, DAILY QUESTS & PERMANENT ACHIEVEMENTS */}
+          {/* TAB 5: DAILY LOGIN REWARDS, DAILY QUESTS, GEMS ADS & PERMANENT ACHIEVEMENTS */}
           {tab === 'daily' && (() => {
             const syncedDailySave = syncDailyQuestDate(save, todayKey);
+            const syncedAdsSave = syncGemsAdsDate(save, todayKey);
+            const adsWatchedToday = syncedAdsSave.gemsAds?.watchedToday ?? 0;
+            const adsRemaining = getRemainingGemsAdsCount(syncedAdsSave, todayKey);
             const dailyReadyCount =
               (nextDailyDay !== null ? 1 : 0) + getClaimableDailyQuestCount(save, todayKey);
             const achReadyCount = getClaimableAchievementCount(save);
             return (
               <div className="space-y-3 sm:space-y-4 [@media(max-height:520px)]:space-y-2">
-                {/* Compact Sub-Tab Segmented Switcher: Harian | Pencapaian */}
+                {/* Compact Sub-Tab Segmented Switcher: Daily | Gems Ads | Achievements */}
                 <div
                   data-testid="daily-subtab-bar"
                   className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#252838]"
@@ -2050,6 +2119,28 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                     </button>
                     <button
                       type="button"
+                      data-testid="daily-subtab-gems-ads"
+                      onClick={() => setDailySubTab('gems_ads')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 text-xs [@media(max-height:520px)]:text-[11px] font-bold rounded cursor-pointer transition-colors ${
+                        dailySubTab === 'gems_ads'
+                          ? 'bg-[#D97706] text-[#09090E]'
+                          : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                      }`}
+                    >
+                      <PlayCircle className="w-3.5 h-3.5" />
+                      <span>{t.dailySubTabGemsAds}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded font-mono-num text-[10px] font-extrabold leading-none ${
+                          adsRemaining > 0
+                            ? 'bg-[#FACC15] text-[#09090E]'
+                            : 'bg-[#1E2030] text-[#64748B]'
+                        }`}
+                      >
+                        {adsRemaining}/{GEMS_ADS_DAILY_LIMIT}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       data-testid="daily-subtab-achievements"
                       onClick={() => setDailySubTab('achievements')}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 [@media(max-height:520px)]:px-2.5 [@media(max-height:520px)]:py-1 text-xs [@media(max-height:520px)]:text-[11px] font-bold rounded cursor-pointer transition-colors ${
@@ -2071,7 +2162,9 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                   <span className="text-[11px] [@media(max-height:520px)]:text-[10px] font-mono-num text-[#94A3B8]">
                     {dailySubTab === 'achievements'
                       ? `${(save.claimedAchievementIds ?? []).length}/${ACHIEVEMENTS.length} ${t.dailyQuestClaimedBadge}`
-                      : `${syncedDailySave.dailyQuests.claimedIds.length}/${DAILY_QUESTS.length} ${t.dailyQuestClaimedBadge}`}
+                      : dailySubTab === 'gems_ads'
+                        ? `${adsRemaining}/${GEMS_ADS_DAILY_LIMIT} ${t.gemsAdsRemainingLabel}`
+                        : `${syncedDailySave.dailyQuests.claimedIds.length}/${DAILY_QUESTS.length} ${t.dailyQuestClaimedBadge}`}
                   </span>
                 </div>
 
@@ -2209,6 +2302,125 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                           );
                         })}
                       </div>
+                    </div>
+                  </div>
+                ) : dailySubTab === 'gems_ads' ? (
+                  /* Gems Ads Panel (+1,999 Gems per watch, max 3x per day) */
+                  <div
+                    data-testid="gems-ads-panel"
+                    className="space-y-3 sm:space-y-4 [@media(max-height:520px)]:space-y-2"
+                  >
+                    <div className="p-3.5 sm:p-5 [@media(max-height:520px)]:p-3 rounded-lg border border-[#FACC15]/45 bg-gradient-to-br from-[#1C1429] via-[#131523] to-[#0E1019] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+                      <div className="flex items-start gap-3">
+                        <div className="w-11 h-11 sm:w-12 sm:h-12 [@media(max-height:520px)]:w-9 [@media(max-height:520px)]:h-9 rounded-lg bg-[#27183B] border border-[#C084FC]/60 flex items-center justify-center shrink-0">
+                          <Gem className="w-5 h-5 sm:w-6 sm:h-6 text-[#C084FC]" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="font-display text-sm sm:text-base font-bold text-[#F8FAFC]">
+                              {t.gemsAdsTitle}
+                            </h3>
+                            <span
+                              data-testid="gems-ads-reward-badge"
+                              className="px-2 py-0.5 rounded bg-[#2A1D3D] border border-[#C084FC]/60 font-mono-num text-[11px] font-bold text-[#E9D5FF]"
+                            >
+                              {t.gemsAdsRewardLabel}
+                            </span>
+                          </div>
+                          <p className="text-[11px] sm:text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                            {t.gemsAdsSubtitle}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono-num">
+                            <span
+                              data-testid="gems-ads-remaining-badge"
+                              className={`px-2 py-0.5 rounded border font-bold ${
+                                adsRemaining > 0
+                                  ? 'bg-[#1D2518] border-[#4ADE80]/50 text-[#4ADE80]'
+                                  : 'bg-[#22161B] border-[#F43F5E]/40 text-[#FDA4AF]'
+                              }`}
+                            >
+                              {t.gemsAdsRemainingLabel}: {adsRemaining}/{GEMS_ADS_DAILY_LIMIT}
+                            </span>
+                            {adJustClaimed && (
+                              <span
+                                data-testid="gems-ads-claimed-toast"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#14261C] border border-[#4ADE80]/50 text-[#4ADE80] font-bold"
+                              >
+                                <Check className="w-3 h-3" />
+                                {t.gemsAdsClaimedToast}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col items-stretch sm:items-end gap-2 shrink-0">
+                        <button
+                          type="button"
+                          data-testid="gems-ads-watch-btn"
+                          disabled={adWatching || adsRemaining <= 0}
+                          onClick={handleStartGemsAdWatch}
+                          className={`inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 [@media(max-height:520px)]:py-1.5 text-xs sm:text-sm font-bold rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap transition-colors ${
+                            adsRemaining <= 0
+                              ? 'bg-[#1E2030] text-[#64748B] border border-[#2D3248]'
+                              : adWatching
+                                ? 'bg-[#7E22CE] text-[#F8FAFC] border border-[#C084FC]/60'
+                                : 'bg-[#FACC15] hover:bg-[#FDE047] text-[#09090E]'
+                          }`}
+                        >
+                          <PlayCircle className="w-4 h-4" />
+                          <span>
+                            {adWatching
+                              ? t.gemsAdsWatchingBtn
+                              : adsRemaining <= 0
+                                ? t.gemsAdsExhaustedBtn
+                                : t.gemsAdsWatchBtn}
+                          </span>
+                        </button>
+
+                        {adWatching && (
+                          <div className="w-full sm:w-44 h-2 rounded-sm bg-[#0B0C14] border border-[#333952] overflow-hidden">
+                            <div
+                              className="h-full bg-[#FACC15] transition-[width] duration-75"
+                              style={{ width: `${adProgressPct}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 3 Daily Ad Slots Tracker */}
+                    <div className="grid grid-cols-3 gap-2 [@media(max-height:520px)]:gap-1.5">
+                      {[1, 2, 3].map((slotNum) => {
+                        const used = adsWatchedToday >= slotNum;
+                        return (
+                          <div
+                            key={slotNum}
+                            data-testid={`gems-ads-slot-${slotNum}`}
+                            className={`p-2.5 sm:p-3 [@media(max-height:520px)]:p-2 rounded border flex flex-col justify-between gap-1 ${
+                              used
+                                ? 'bg-[#10121B] border-[#334155] opacity-75'
+                                : 'bg-[#171426] border-[#FACC15]/45'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span className="text-[#E2E8F0]">Ad #{slotNum}</span>
+                              {used ? (
+                                <span className="inline-flex items-center gap-1 text-[#4ADE80] text-[10px]">
+                                  <Check className="w-3 h-3" />
+                                  {t.gemsAdsUsedBadge}
+                                </span>
+                              ) : (
+                                <span className="text-[#FACC15] text-[10px]">Ready</span>
+                              )}
+                            </div>
+                            <div className="font-mono-num text-sm sm:text-base [@media(max-height:520px)]:text-xs font-bold text-[#C084FC]">
+                              +{GEMS_ADS_REWARD_GEMS.toLocaleString(language === 'en' ? 'en-US' : 'id-ID')}
+                            </div>
+                            <div className="text-[10px] text-[#94A3B8]">Gems</div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (

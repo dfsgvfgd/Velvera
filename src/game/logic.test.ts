@@ -29,18 +29,23 @@ import {
   claimDailyQuestReward,
   claimDailyReward,
   claimEventBannerReward,
+  claimGemsAdReward,
   DAILY_LOGIN_REWARDS,
   DAILY_QUESTS,
   EVENT_BANNERS,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
+  GEMS_ADS_DAILY_LIMIT,
+  GEMS_ADS_REWARD_GEMS,
   getAchievementProgress,
   getClaimableAchievementCount,
   getClaimableDailyQuestCount,
+  getRemainingGemsAdsCount,
   HARD_PITY_LIMIT,
   performSinglePull,
   performTenPull,
   syncDailyQuestDate,
+  syncGemsAdsDate,
   trackDailyQuestProgress,
 } from './gacha';
 import {
@@ -48,6 +53,8 @@ import {
   addRunInventoryItem,
   advanceSubStage,
   ALL_MONSTER_TYPES,
+  ALL_RUN_BUFF_IDS,
+  ALL_RUN_DEBUFF_IDS,
   ALL_RUN_ITEM_IDS,
   ALL_SUB_SKILL_IDS,
   BESTIARY_ENTRIES,
@@ -69,6 +76,8 @@ import {
   getHeroInnatePassives,
   getLocalizedActiveSkill,
   getLocalizedHeroInnatePassives,
+  getLocalizedRunBuff,
+  getLocalizedRunDebuff,
   getRunItemScaledBonuses,
   HERO_INNATE_PASSIVES,
   getStageTheme,
@@ -97,9 +106,14 @@ import {
   rollPlayerSpawnX,
   rollPortalSide,
   rollPostStageSkillDraft,
+  rollRunBuffDraftChoices,
+  rollRunDebuffModifiers,
+  rollStageRunDraft,
   rollSupplyChestCount,
   rollSupplyChestHealPct,
   rollTombActiveSkill,
+  RUN_BUFFS,
+  RUN_DEBUFFS,
   RUN_ITEMS,
   shouldResetDummyMetrics,
   shouldSpawnCatMerchant,
@@ -129,7 +143,10 @@ import {
   calculateSkillDamage,
   calculateSlashDamage,
   COMBAT_DAMAGE_SCALE,
+  computeEnemyProjectileOrigin,
   computePlayerStats,
+  computeRunModifierEffects,
+  computeStraightProjectileVelocity,
   getBasicAttackComboMultiplier,
 } from './combatMath';
 import {
@@ -152,6 +169,7 @@ import {
   LOBBY_ENCHANT_W,
   LOBBY_EXTERIOR_W,
   LOBBY_GROUND_Y,
+  LOBBY_KINGDOM_W,
   LOBBY_MAIN_W,
   resolveLobbyBoundaryTransition,
 } from './lobbyLayout';
@@ -1019,7 +1037,7 @@ test('combo timer percentage depletes proportionally and lobby/enchant rooms exp
   assert.ok(gacha.x > enchantPortal.x);
   assert.ok(gacha.x - enchantPortal.x >= 250);
 
-  // Seamless Interior <-> Exterior boundary transitions & directional spawns
+  // Seamless Interior <-> Exterior 1 <-> Exterior 2 <-> Exterior 3 <-> Exterior 4 boundary transitions
   assert.equal(resolveLobbyBoundaryTransition('main', 120, 48, -1), null);
   assert.equal(resolveLobbyBoundaryTransition('main', 20, 48, 1), null);
   assert.deepEqual(resolveLobbyBoundaryTransition('main', 24, 48, -1), {
@@ -1036,6 +1054,35 @@ test('combo timer percentage depletes proportionally and lobby/enchant rooms exp
   });
   assert.equal(getLobbyRoomSpawnX('main', 'left', 48), 110);
   assert.equal(getLobbyRoomSpawnFacing('main', 'left'), 1);
+
+  const chain: Array<['exterior' | 'exterior2' | 'exterior3', 'exterior2' | 'exterior3' | 'exterior4']> = [
+    ['exterior', 'exterior2'],
+    ['exterior2', 'exterior3'],
+    ['exterior3', 'exterior4'],
+  ];
+  for (const [eastRoom, westRoom] of chain) {
+    assert.equal(getLobbyRoomWidth(westRoom), LOBBY_EXTERIOR_W);
+    if (westRoom === 'exterior4') {
+      assert.equal(getLobbyRoomProps(westRoom, 'id')[0]?.kind, 'kingdom_portal');
+    } else {
+      assert.deepEqual(getLobbyRoomProps(westRoom, 'id'), []);
+    }
+    assert.deepEqual(resolveLobbyBoundaryTransition(eastRoom, 24, 48, -1), {
+      targetRoom: westRoom,
+      spawnSide: 'right',
+    });
+    const westSpawnX = getLobbyRoomSpawnX(westRoom, 'right', 48);
+    // Spawning inside westRoom must never immediately trigger returning right
+    assert.equal(resolveLobbyBoundaryTransition(westRoom, westSpawnX, 48, 1), null);
+    assert.deepEqual(resolveLobbyBoundaryTransition(westRoom, LOBBY_EXTERIOR_W - 70, 48, 1), {
+      targetRoom: eastRoom,
+      spawnSide: 'left',
+    });
+    const eastSpawnX = getLobbyRoomSpawnX(eastRoom, 'left', 48);
+    assert.equal(resolveLobbyBoundaryTransition(eastRoom, eastSpawnX, 48, -1), null);
+  }
+  // Outermost room ('exterior4') stops safely at far-left edge
+  assert.equal(resolveLobbyBoundaryTransition('exterior4', 10, 48, -1), null);
 
   const enchantProps = getLobbyRoomProps('enchant', 'id');
   const merchant = enchantProps.find((p) => p.kind === 'weapon_shop');
@@ -2530,6 +2577,235 @@ test('Permanent Achievements evaluate progress, prevent double-claims, and persi
     delete (globalThis as unknown as { window?: unknown }).window;
   }
 });
+
+test('9 Run Buffs & 10 Run Debuffs catalogs localize cleanly and roll without duplicates per stage advance', () => {
+  assert.equal(ALL_RUN_BUFF_IDS.length, 9);
+  assert.equal(ALL_RUN_DEBUFF_IDS.length, 10);
+
+  for (const id of ALL_RUN_BUFF_IDS) {
+    assert.ok(RUN_BUFFS[id]);
+    const idLoc = getLocalizedRunBuff(id, 'id');
+    const enLoc = getLocalizedRunBuff(id, 'en');
+    assert.ok(idLoc.name.length > 0 && idLoc.description.length > 0);
+    assert.ok(enLoc.name.length > 0 && enLoc.description.length > 0);
+  }
+  for (const id of ALL_RUN_DEBUFF_IDS) {
+    assert.ok(RUN_DEBUFFS[id]);
+    const idLoc = getLocalizedRunDebuff(id, 'id');
+    const enLoc = getLocalizedRunDebuff(id, 'en');
+    assert.ok(idLoc.name.length > 0 && idLoc.description.length > 0);
+    assert.ok(enLoc.name.length > 0 && enLoc.description.length > 0);
+  }
+
+  // Random rolls return unique Run Buff & Run Debuff IDs
+  const baseSave = createInitialSaveData();
+  for (let i = 0; i < 10; i++) {
+    let seed = i * 13 + 7;
+    const rng = () => {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      return seed / 0x80000000;
+    };
+    const buffs = rollRunBuffDraftChoices(3, [], false, rng);
+    assert.equal(buffs.length, 3);
+    assert.equal(new Set(buffs).size, 3);
+
+    const debuffs = rollRunDebuffModifiers(3, [], rng);
+    assert.equal(debuffs.length, 3);
+    assert.equal(new Set(debuffs).size, 3);
+
+    const stageDraft = rollStageRunDraft(baseSave, [], [], [], 2, rng, 'en');
+    assert.equal(stageDraft.options.length, 3);
+    assert.equal(stageDraft.debuffs.length, 2);
+    assert.equal(new Set(stageDraft.debuffs.map((d) => d.id)).size, 2);
+    assert.ok(stageDraft.options.some((o) => o.kind === 'run_buff'));
+  }
+
+  // Ren never rolls vital_ward or soul_siphon (1/1 HP invariant) and rolls all 3 choices
+  const renSave: SaveData = { ...baseSave, selectedCharacter: 'ren' };
+  for (let i = 0; i < 8; i++) {
+    let seed = i * 31 + 3;
+    const rng = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const renBuffs = rollRunBuffDraftChoices(9, [], true, rng);
+    assert.equal(renBuffs.includes('vital_ward'), false);
+    assert.equal(renBuffs.includes('soul_siphon'), false);
+
+    const renStageDraft = rollStageRunDraft(renSave, [], [], [], 1, rng, 'id');
+    assert.equal(renStageDraft.options.length, 3);
+    assert.equal(renStageDraft.options.some((o) => o.kind === 'sub'), false);
+    assert.equal(
+      renStageDraft.options.some((o) => o.id === 'vital_ward' || o.id === 'soul_siphon'),
+      false
+    );
+  }
+});
+
+test('computeRunModifierEffects & computePlayerStats respect 50% cap, enemy scaling, and Ren immunities', () => {
+  const baseSave = createInitialSaveData();
+  const baseStats = computePlayerStats(baseSave);
+
+  // Stack atk buffs past 50% cap -> clamped cleanly to +50%
+  const cappedFx = computeRunModifierEffects(
+    Array(8).fill('attack_surge'),
+    [],
+    false
+  );
+  assert.equal(cappedFx.atkPctDelta, 0.5);
+
+  // Debuffs lower stats and scale foe parameters
+  const cursedFx = computeRunModifierEffects(
+    [],
+    ['heavy_air', 'dulled_blade', 'fragile_guard', 'mana_drain', 'cursed_greed', 'frenzy_foes', 'ironclad_foes'],
+    false
+  );
+  assert.ok(cursedFx.moveSpeedDelta < 0);
+  assert.ok(cursedFx.atkPctDelta < 0);
+  assert.ok(cursedFx.incomingDmgMult > 1);
+  assert.ok(cursedFx.maxMpPenaltyPct > 0);
+  assert.ok(cursedFx.rewardMult < 1);
+  assert.ok(cursedFx.enemySpeedMult > 1);
+  assert.ok(cursedFx.enemyCdMult < 1);
+  assert.ok(cursedFx.enemyHpMult > 1);
+  assert.ok(cursedFx.enemyDmgMitigationPct > 0);
+
+  const buffedStats = computePlayerStats(
+    baseSave,
+    [],
+    { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 },
+    [],
+    0,
+    ['attack_surge', 'crit_edge', 'vital_ward', 'arcane_conduit'],
+    []
+  );
+  assert.ok(buffedStats.attack > baseStats.attack);
+  assert.ok(buffedStats.critChance > baseStats.critChance);
+  assert.ok(buffedStats.maxHp > baseStats.maxHp);
+  assert.ok(buffedStats.mpRegenPerSec > baseStats.mpRegenPerSec);
+
+  // Ren keeps 1/1 HP and is immune to mana_drain & vital_ward/soul_siphon
+  const renSave: SaveData = { ...baseSave, selectedCharacter: 'ren' };
+  const renCursedFx = computeRunModifierEffects(
+    ['vital_ward', 'soul_siphon', 'attack_surge'],
+    ['mana_drain'],
+    true
+  );
+  assert.equal(renCursedFx.maxHpBonusPct, 0);
+  assert.equal(renCursedFx.lifestealBonus, 0);
+  assert.equal(renCursedFx.maxMpPenaltyPct, 0);
+  assert.equal(renCursedFx.mpRegenPenaltyPct, 0);
+  const renStats = computePlayerStats(
+    renSave,
+    [],
+    { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 },
+    [],
+    0,
+    ['vital_ward', 'attack_surge'],
+    ['mana_drain']
+  );
+  assert.equal(renStats.maxHp, 1);
+
+  // Saved run sanitization preserves valid runBuffIds & runDebuffIds while stripping bogus entries
+  const sanitized = sanitizeSavedDungeonRun({
+    stage: 3,
+    subStage: 2,
+    characterId: 'velvera',
+    hp: 150,
+    mp: 100,
+    runBuffIds: ['attack_surge', 'bogus_buff', 'crit_edge'],
+    runDebuffIds: ['heavy_air', 'invalid_debuff', 'ironclad_foes'],
+  });
+  assert.ok(sanitized);
+  assert.deepEqual(sanitized.runBuffIds, ['attack_surge', 'crit_edge']);
+  assert.deepEqual(sanitized.runDebuffIds, ['heavy_air', 'ironclad_foes']);
+});
+
+test('Straight enemy projectile origin & velocity vector align identically with warning aim line', () => {
+  const origin = computeEnemyProjectileOrigin(400, 300, 72, 1);
+  assert.equal(origin.x, 418);
+  assert.equal(origin.y, 328);
+
+  const vel = computeStraightProjectileVelocity(origin.x, origin.y, 718, 428, 420);
+  const crossProduct = vel.vx * (428 - origin.y) - vel.vy * (718 - origin.x);
+  assert.ok(Math.abs(crossProduct) < 1e-6);
+  const speed = Math.hypot(vel.vx, vel.vy);
+  assert.ok(Math.abs(speed - 420) < 1e-6);
+});
+
+test('exterior4 white cloud portal connects to Kingdom City and Gems Ads grants +1999 Gems up to 3x/day persistently', () => {
+  const exterior4Props = getLobbyRoomProps('exterior4', 'id');
+  assert.equal(exterior4Props.length, 1);
+  assert.equal(exterior4Props[0].kind, 'kingdom_portal');
+  assert.equal(exterior4Props[0].x, 672);
+
+  assert.equal(getLobbyRoomWidth('kingdom_city'), LOBBY_KINGDOM_W);
+  assert.equal(getLobbyRoomSpawnX('kingdom_city'), 330);
+  assert.equal(getLobbyRoomSpawnFacing('kingdom_city'), 1);
+  assert.equal(getLobbyRoomSpawnX('exterior4', 'monolith'), 610);
+
+  const kingdomProps = getLobbyRoomProps('kingdom_city', 'en');
+  assert.equal(kingdomProps.length, 1);
+  assert.equal(kingdomProps[0].kind, 'return_cliff_portal');
+  assert.equal(kingdomProps[0].x, 220);
+
+  // Gems Ads +1999 reward, max 3x/day, persistence, and daily reset
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    },
+  };
+  try {
+    const day1 = '2026-12-02';
+    const day2 = '2026-12-03';
+    let save = createInitialSaveData();
+    const startGems = save.gems;
+    assert.equal(getRemainingGemsAdsCount(save, day1), GEMS_ADS_DAILY_LIMIT);
+
+    const w1 = claimGemsAdReward(save, day1);
+    assert.equal(w1.rewardGems, GEMS_ADS_REWARD_GEMS);
+    assert.equal(GEMS_ADS_REWARD_GEMS, 1999);
+    assert.equal(w1.nextSave.gems, startGems + 1999);
+    assert.equal(w1.remaining, 2);
+
+    const w2 = claimGemsAdReward(w1.nextSave, day1);
+    assert.equal(w2.nextSave.gems, startGems + 3998);
+    assert.equal(w2.remaining, 1);
+
+    const w3 = claimGemsAdReward(w2.nextSave, day1);
+    assert.equal(w3.nextSave.gems, startGems + 5997);
+    assert.equal(w3.remaining, 0);
+
+    assert.throws(() => claimGemsAdReward(w3.nextSave, day1));
+
+    // Persist & reload keeps 0/3 used count & Gems balance for day1
+    persistSaveData(w3.nextSave);
+    const reloaded = loadSaveData();
+    assert.equal(reloaded.gems, startGems + 5997);
+    assert.equal(reloaded.gemsAds?.dateKey, day1);
+    assert.equal(reloaded.gemsAds?.watchedToday, 3);
+    assert.equal(getRemainingGemsAdsCount(reloaded, day1), 0);
+
+    // Calendar date rollover resets remaining count back to 3/3
+    const nextDaySynced = syncGemsAdsDate(reloaded, day2);
+    assert.equal(getRemainingGemsAdsCount(nextDaySynced, day2), 3);
+    const wNextDay = claimGemsAdReward(nextDaySynced, day2);
+    assert.equal(wNextDay.nextSave.gems, startGems + 5997 + 1999);
+    assert.equal(wNextDay.remaining, 2);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as unknown as { window?: unknown }).window;
+    } else {
+      (globalThis as unknown as { window: unknown }).window = prevWindow;
+    }
+  }
+});
+
+
 
 
 

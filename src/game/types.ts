@@ -2,7 +2,14 @@ export type GameScreenState = 'title' | 'lobby' | 'playing' | 'paused' | 'gameov
 
 export type LanguageCode = 'id' | 'en';
 
-export type LobbyRoomId = 'main' | 'exterior' | 'enchant';
+export type LobbyRoomId =
+  | 'main'
+  | 'exterior'
+  | 'exterior2'
+  | 'exterior3'
+  | 'exterior4'
+  | 'kingdom_city'
+  | 'enchant';
 
 export type CharacterId = 'luna' | 'velvera' | 'lyra' | 'witch' | 'lyria' | 'ren';
 
@@ -314,6 +321,44 @@ export type RunTempBuffId =
   | 'run_crit_boost'
   | 'run_hp_surge';
 
+export type RunBuffId =
+  | 'attack_surge'
+  | 'crit_edge'
+  | 'crit_severance'
+  | 'swift_tempo'
+  | 'haste_stride'
+  | 'arcane_conduit'
+  | 'vital_ward'
+  | 'soul_siphon'
+  | 'bounty_pact';
+
+export type RunDebuffId =
+  | 'heavy_air'
+  | 'dulled_blade'
+  | 'fragile_guard'
+  | 'coarse_timing'
+  | 'mana_drain'
+  | 'cursed_greed'
+  | 'blind_spot'
+  | 'brittle_edge'
+  | 'frenzy_foes'
+  | 'ironclad_foes';
+
+export interface RunModifierDef<T extends string = string> {
+  id: T;
+  nameId: string;
+  nameEn: string;
+  descId: string;
+  descEn: string;
+  accentHex: string;
+  kind: 'buff' | 'debuff';
+}
+
+export interface ActiveRunModifierEntry<T extends string = string> {
+  id: T;
+  stacks: number;
+}
+
 export type PassiveNodeId =
   | 'demon_vigor'
   | 'twin_precision'
@@ -499,6 +544,8 @@ export interface SavedDungeonRun {
     critPct: number;
     maxHpFlat: number;
   };
+  runBuffIds?: RunBuffId[];
+  runDebuffIds?: RunDebuffId[];
   savedAt: number;
 }
 
@@ -550,6 +597,10 @@ export interface SaveData {
     lastClaimDate: string | null; // YYYY-MM-DD
   };
   dailyQuests: DailyQuestState;
+  gemsAds?: {
+    dateKey: string;
+    watchedToday: number; // 0..3
+  };
   claimedAchievementIds: string[];
   seenEventIds: string[];
   claimedEventRewardIds: string[];
@@ -586,12 +637,20 @@ export interface BestiaryEntryDef {
 }
 
 export interface SkillDraftOption {
-  kind: 'sub' | 'passive' | 'temp_buff';
-  id: SubSkillId | PassiveNodeId | RunTempBuffId;
+  kind: 'sub' | 'passive' | 'temp_buff' | 'run_buff';
+  id: SubSkillId | PassiveNodeId | RunTempBuffId | RunBuffId;
   name: string;
   roleLabel?: string;
   description: string;
+  accentHex?: string;
   nextLevel: number;
+}
+
+export interface StageDebuffNotice {
+  id: RunDebuffId;
+  name: string;
+  description: string;
+  accentHex: string;
 }
 
 export interface MinimapSnapshot {
@@ -616,6 +675,8 @@ export type LobbyInteractableKind =
   | 'enchant_portal'
   | 'enchant_altar'
   | 'return_portal'
+  | 'kingdom_portal'
+  | 'return_cliff_portal'
   | 'training_dummy';
 
 export interface ComboChainHudSnapshot {
@@ -685,6 +746,8 @@ export interface HudSnapshot {
   runInventory: RunInventoryEntry[];
   activeSynergies: ItemSynergyDef[];
   activeItemSubCombos: ActiveItemSubSkillCombo[];
+  activeRunBuffs?: ActiveRunModifierEntry<RunBuffId>[];
+  activeRunDebuffs?: ActiveRunModifierEntry<RunDebuffId>[];
   dashCooldown: number;
   inRunBanner: string | null;
   minimap: MinimapSnapshot;

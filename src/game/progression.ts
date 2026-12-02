@@ -37,14 +37,18 @@ import type {
   PassiveNodeDef,
   PassiveNodeId,
   RenWeaponId,
+  RunBuffId,
+  RunDebuffId,
   RunInventoryEntry,
   RunItemDef,
   RunItemId,
+  RunModifierDef,
   RunSubSkillEntry,
   RunTempBuffId,
   SaveData,
   ScytheWeaponId,
   SkillDraftOption,
+  StageDebuffNotice,
   StageWeatherType,
   SubSkillDef,
   SubSkillId,
@@ -3623,6 +3627,349 @@ export function rollPostStageSkillDraft(
   }
 
   return options.slice(0, 3);
+}
+
+export const ALL_RUN_BUFF_IDS: RunBuffId[] = [
+  'attack_surge',
+  'crit_edge',
+  'crit_severance',
+  'swift_tempo',
+  'haste_stride',
+  'arcane_conduit',
+  'vital_ward',
+  'soul_siphon',
+  'bounty_pact',
+];
+
+export const ALL_RUN_DEBUFF_IDS: RunDebuffId[] = [
+  'heavy_air',
+  'dulled_blade',
+  'fragile_guard',
+  'coarse_timing',
+  'mana_drain',
+  'cursed_greed',
+  'blind_spot',
+  'brittle_edge',
+  'frenzy_foes',
+  'ironclad_foes',
+];
+
+export const RUN_BUFFS: Record<RunBuffId, RunModifierDef<RunBuffId>> = {
+  attack_surge: {
+    id: 'attack_surge',
+    nameId: 'Attack Surge',
+    nameEn: 'Attack Surge',
+    descId: 'Menambah +10% Attack selama sisa run stage ini.',
+    descEn: 'Increases Attack by +10% for the remainder of this run.',
+    accentHex: '#F97316',
+    kind: 'buff',
+  },
+  crit_edge: {
+    id: 'crit_edge',
+    nameId: 'Crit Edge',
+    nameEn: 'Crit Edge',
+    descId: 'Menambah +6% Crit Chance (maksimal tetap terbatasi cap 50%).',
+    descEn: 'Increases Crit Chance by +6% (respecting the 50% hard cap).',
+    accentHex: '#FACC15',
+    kind: 'buff',
+  },
+  crit_severance: {
+    id: 'crit_severance',
+    nameId: 'Crit Severance',
+    nameEn: 'Crit Severance',
+    descId: 'Menambah +16% Crit Damage setiap serangan kritikal.',
+    descEn: 'Increases Critical Damage by +16% for the rest of the run.',
+    accentHex: '#FB7185',
+    kind: 'buff',
+  },
+  swift_tempo: {
+    id: 'swift_tempo',
+    nameId: 'Swift Tempo',
+    nameEn: 'Swift Tempo',
+    descId: 'Menambah +8% Attack Speed (mengikuti batas maksimal 50%).',
+    descEn: 'Increases Attack Speed by +8% (capped at +50% total bonus).',
+    accentHex: '#38BDF8',
+    kind: 'buff',
+  },
+  haste_stride: {
+    id: 'haste_stride',
+    nameId: 'Haste Stride',
+    nameEn: 'Haste Stride',
+    descId: 'Menambah +8% Move Speed (mengikuti batas maksimal 50%).',
+    descEn: 'Increases Move Speed by +8% (capped at +50% total bonus).',
+    accentHex: '#22D3EE',
+    kind: 'buff',
+  },
+  arcane_conduit: {
+    id: 'arcane_conduit',
+    nameId: 'Arcane Conduit',
+    nameEn: 'Arcane Conduit',
+    descId: 'Menambah +20% Regenerasi MP & +4% Cooldown Reduction skill.',
+    descEn: 'Grants +20% MP Regen and +4% Skill Cooldown Reduction.',
+    accentHex: '#C084FC',
+    kind: 'buff',
+  },
+  vital_ward: {
+    id: 'vital_ward',
+    nameId: 'Vital Ward',
+    nameEn: 'Vital Ward',
+    descId: 'Menambah +12% Max HP & mengurangi 6% damage diterima (pulihkan HP instan).',
+    descEn: 'Grants +12% Max HP and -6% Incoming Damage (heals gained HP).',
+    accentHex: '#4ADE80',
+    kind: 'buff',
+  },
+  soul_siphon: {
+    id: 'soul_siphon',
+    nameId: 'Soul Siphon',
+    nameEn: 'Soul Siphon',
+    descId: 'Menambah +2.5% Lifesteal dari setiap serangan ke musuh.',
+    descEn: 'Grants +2.5% Lifesteal on all hits dealt to enemies.',
+    accentHex: '#F43F5E',
+    kind: 'buff',
+  },
+  bounty_pact: {
+    id: 'bounty_pact',
+    nameId: 'Bounty Pact',
+    nameEn: 'Bounty Pact',
+    descId: 'Menambah +18% perolehan Gold, Silver & Loot selama run.',
+    descEn: 'Increases Gold, Silver, and Loot earned during this run by +18%.',
+    accentHex: '#EAB308',
+    kind: 'buff',
+  },
+};
+
+export const RUN_DEBUFFS: Record<RunDebuffId, RunModifierDef<RunDebuffId>> = {
+  heavy_air: {
+    id: 'heavy_air',
+    nameId: 'Heavy Air',
+    nameEn: 'Heavy Air',
+    descId: 'Mengurangi -7% Move Speed karakter selama run.',
+    descEn: 'Reduces Move Speed by -7% for this run.',
+    accentHex: '#94A3B8',
+    kind: 'debuff',
+  },
+  dulled_blade: {
+    id: 'dulled_blade',
+    nameId: 'Dulled Blade',
+    nameEn: 'Dulled Blade',
+    descId: 'Mengurangi -7% Attack karakter selama run.',
+    descEn: 'Reduces Attack by -7% for this run.',
+    accentHex: '#F87171',
+    kind: 'debuff',
+  },
+  fragile_guard: {
+    id: 'fragile_guard',
+    nameId: 'Fragile Guard',
+    nameEn: 'Fragile Guard',
+    descId: 'Menambah +14% damage yang diterima dari musuh & jebakan.',
+    descEn: 'Increases incoming damage taken from foes and traps by +14%.',
+    accentHex: '#EF4444',
+    kind: 'debuff',
+  },
+  coarse_timing: {
+    id: 'coarse_timing',
+    nameId: 'Coarse Timing',
+    nameEn: 'Coarse Timing',
+    descId: 'Mengurangi -7% Attack Speed karakter selama run.',
+    descEn: 'Reduces Attack Speed by -7% for this run.',
+    accentHex: '#FB923C',
+    kind: 'debuff',
+  },
+  mana_drain: {
+    id: 'mana_drain',
+    nameId: 'Mana Drain',
+    nameEn: 'Mana Drain',
+    descId: 'Mengurangi -14% Max MP & -12% Regenerasi MP (Ren Kebal ∞ MP).',
+    descEn: 'Reduces Max MP by -14% & MP Regen by -12% (Ren Immune ∞ MP).',
+    accentHex: '#60A5FA',
+    kind: 'debuff',
+  },
+  cursed_greed: {
+    id: 'cursed_greed',
+    nameId: 'Cursed Greed',
+    nameEn: 'Cursed Greed',
+    descId: 'Mengurangi -14% perolehan Gold & Silver dari stage.',
+    descEn: 'Reduces Gold & Silver acquired in the dungeon by -14%.',
+    accentHex: '#D97706',
+    kind: 'debuff',
+  },
+  blind_spot: {
+    id: 'blind_spot',
+    nameId: 'Blind Spot',
+    nameEn: 'Blind Spot',
+    descId: 'Mengurangi -5% Crit Chance selama run.',
+    descEn: 'Reduces Crit Chance by -5% for this run.',
+    accentHex: '#A78BFA',
+    kind: 'debuff',
+  },
+  brittle_edge: {
+    id: 'brittle_edge',
+    nameId: 'Brittle Edge',
+    nameEn: 'Brittle Edge',
+    descId: 'Mengurangi -12% Crit Damage karakter selama run.',
+    descEn: 'Reduces Critical Damage by -12% for this run.',
+    accentHex: '#F472B6',
+    kind: 'debuff',
+  },
+  frenzy_foes: {
+    id: 'frenzy_foes',
+    nameId: 'Frenzy Foes',
+    nameEn: 'Frenzy Foes',
+    descId: 'Monster bergerak +16% lebih cepat & jeda serangan -12% lebih singkat.',
+    descEn: 'Monsters move +16% faster and attack 12% more frequently.',
+    accentHex: '#DC2626',
+    kind: 'debuff',
+  },
+  ironclad_foes: {
+    id: 'ironclad_foes',
+    nameId: 'Ironclad Foes',
+    nameEn: 'Ironclad Foes',
+    descId: 'Max HP monster +18% & menahan 8% damage serangan pemain.',
+    descEn: 'Monsters gain +18% Max HP and mitigate 8% incoming player damage.',
+    accentHex: '#64748B',
+    kind: 'debuff',
+  },
+};
+
+export function getLocalizedRunBuff(
+  id: RunBuffId,
+  lang: LanguageCode = 'id'
+): { id: RunBuffId; name: string; description: string; accentHex: string } {
+  const def = RUN_BUFFS[id];
+  return {
+    id,
+    name: lang === 'en' ? def.nameEn : def.nameId,
+    description: lang === 'en' ? def.descEn : def.descId,
+    accentHex: def.accentHex,
+  };
+}
+
+export function getLocalizedRunDebuff(
+  id: RunDebuffId,
+  lang: LanguageCode = 'id'
+): StageDebuffNotice {
+  const def = RUN_DEBUFFS[id];
+  return {
+    id,
+    name: lang === 'en' ? def.nameEn : def.nameId,
+    description: lang === 'en' ? def.descEn : def.descId,
+    accentHex: def.accentHex,
+  };
+}
+
+function shuffleWithRng<T>(items: readonly T[], rng: () => number): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
+export function rollRunBuffDraftChoices(
+  count: number,
+  activeBuffIds: readonly RunBuffId[] = [],
+  isRen = false,
+  rng: () => number = Math.random
+): RunBuffId[] {
+  const eligible = ALL_RUN_BUFF_IDS.filter(
+    (id) => !isRen || (id !== 'vital_ward' && id !== 'soul_siphon')
+  );
+  const owned = new Set(activeBuffIds);
+  const unowned = shuffleWithRng(eligible.filter((id) => !owned.has(id)), rng);
+  const alreadyOwned = shuffleWithRng(eligible.filter((id) => owned.has(id)), rng);
+  const ordered = [...unowned, ...alreadyOwned];
+  const picked: RunBuffId[] = [];
+  const seen = new Set<RunBuffId>();
+  for (const id of ordered) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    picked.push(id);
+    if (picked.length >= count) break;
+  }
+  return picked;
+}
+
+export function rollRunDebuffModifiers(
+  count: number,
+  activeDebuffIds: readonly RunDebuffId[] = [],
+  rng: () => number = Math.random
+): RunDebuffId[] {
+  const owned = new Set(activeDebuffIds);
+  const unowned = shuffleWithRng(ALL_RUN_DEBUFF_IDS.filter((id) => !owned.has(id)), rng);
+  const alreadyOwned = shuffleWithRng(ALL_RUN_DEBUFF_IDS.filter((id) => owned.has(id)), rng);
+  const ordered = [...unowned, ...alreadyOwned];
+  const picked: RunDebuffId[] = [];
+  const seen = new Set<RunDebuffId>();
+  for (const id of ordered) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    picked.push(id);
+    if (picked.length >= count) break;
+  }
+  return picked;
+}
+
+export function rollStageRunDraft(
+  save: SaveData,
+  runSubSkills: RunSubSkillEntry[] = [],
+  activeBuffIds: readonly RunBuffId[] = [],
+  activeDebuffIds: readonly RunDebuffId[] = [],
+  debuffCount = 1,
+  rng: () => number = Math.random,
+  language: LanguageCode = save.language ?? 'id'
+): { options: SkillDraftOption[]; debuffs: StageDebuffNotice[] } {
+  const isRen = save.selectedCharacter === 'ren';
+  const options: SkillDraftOption[] = [];
+  const subLevelMap: Partial<Record<SubSkillId, number>> = {};
+  for (const s of runSubSkills) subLevelMap[s.id] = s.level;
+
+  if (!isRen) {
+    const hasFullSlots = runSubSkills.length >= MAX_RUN_SUB_SKILLS;
+    const subPool = hasFullSlots ? runSubSkills.map((s) => s.id) : ALL_SUB_SKILL_IDS;
+    const shuffledSubs = shuffleWithRng(subPool, rng);
+    for (const subId of shuffledSubs) {
+      const prevLv = subLevelMap[subId] ?? 0;
+      if (prevLv < MAX_SUB_SKILL_LEVEL) {
+        const def = getLocalizedSubSkill(subId, language);
+        options.push({
+          kind: 'sub',
+          id: subId,
+          name: def.name,
+          roleLabel: def.roleLabel,
+          description:
+            language === 'en'
+              ? `${def.description} (Auto-attacks enemies in range)`
+              : `${def.description} (Otomatis menyerang musuh di jangkauan)`,
+          nextLevel: prevLv + 1,
+        });
+        break;
+      }
+    }
+  }
+
+  const neededBuffs = Math.max(0, 3 - options.length);
+  const buffPicks = rollRunBuffDraftChoices(neededBuffs, activeBuffIds, isRen, rng);
+  for (const buffId of buffPicks) {
+    const b = getLocalizedRunBuff(buffId, language);
+    const stacks = activeBuffIds.filter((id) => id === buffId).length;
+    options.push({
+      kind: 'run_buff',
+      id: buffId,
+      name: b.name,
+      roleLabel: language === 'en' ? '9-Pool Run Buff' : 'Buff Run (9 Pool)',
+      description: b.description,
+      accentHex: b.accentHex,
+      nextLevel: stacks + 1,
+    });
+  }
+
+  const debuffPicks = rollRunDebuffModifiers(Math.max(1, debuffCount), activeDebuffIds, rng);
+  const debuffs = debuffPicks.map((id) => getLocalizedRunDebuff(id, language));
+
+  return { options: options.slice(0, 3), debuffs };
 }
 
 export function getWeaponSkillVfxPalette(save: SaveData): WeaponSkillVfxPalette {

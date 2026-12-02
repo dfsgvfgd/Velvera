@@ -82,6 +82,10 @@ function getLobbyPromptLabel(
         return `[${interactKey}] Enchant & Forge Altar`;
       case 'return_portal':
         return `[${interactKey}] Main Lobby`;
+      case 'kingdom_portal':
+        return `[${interactKey}] Enter Kingdom City`;
+      case 'return_cliff_portal':
+        return `[${interactKey}] Return to Crescent Cliff`;
       case 'training_dummy':
         return 'Training Dummy · Auto Test';
     }
@@ -101,6 +105,10 @@ function getLobbyPromptLabel(
       return `[${interactKey}] Altar Enchant & Forge`;
     case 'return_portal':
       return `[${interactKey}] Lobi Utama`;
+    case 'kingdom_portal':
+      return `[${interactKey}] Masuk Kota Kerajaan`;
+    case 'return_cliff_portal':
+      return `[${interactKey}] Kembali ke Tebing Bulan Sabit`;
     case 'training_dummy':
       return 'Orang Sawah · Tes Damage';
   }

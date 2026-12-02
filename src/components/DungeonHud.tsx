@@ -17,6 +17,8 @@ import { getUiStrings } from '../game/i18n';
 import {
   CHARACTER_ROSTER,
   getLocalizedActiveSkill,
+  getLocalizedRunBuff,
+  getLocalizedRunDebuff,
   getLocalizedStageTitle,
   MAX_RUN_INVENTORY,
 } from '../game/progression';
@@ -543,6 +545,80 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
           )}
         </div>
       )}
+
+      {(() => {
+        const buffs = hud.activeRunBuffs ?? [];
+        const debuffs = hud.activeRunDebuffs ?? [];
+        const maxInlineBuffs = typeof window !== 'undefined' && window.innerHeight <= 520 ? 2 : 4;
+        const maxInlineDebuffs = typeof window !== 'undefined' && window.innerHeight <= 520 ? 2 : 4;
+        const shownBuffs = buffs.slice(0, maxInlineBuffs);
+        const hiddenBuffs = buffs.slice(maxInlineBuffs);
+        const shownDebuffs = debuffs.slice(0, maxInlineDebuffs);
+        const hiddenDebuffs = debuffs.slice(maxInlineDebuffs);
+        return (
+          <>
+            {shownBuffs.map((buff) => {
+              const meta = getLocalizedRunBuff(buff.id, language);
+              return (
+                <div
+                  key={`rb-${buff.id}`}
+                  data-testid={`hud-run-buff-${buff.id}`}
+                  title={`${t.hudRunBuffsLabel}: ${meta.name} — ${meta.description}`}
+                  className="inline-flex items-center gap-1 bg-[#082419]/92 border border-[#22C55E]/70 rounded px-1.5 py-0.5 text-[10px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold text-[#86EFAC] whitespace-nowrap"
+                >
+                  <span>+{meta.name}</span>
+                  {buff.stacks > 1 && <span className="text-[#DCFCE7]">x{buff.stacks}</span>}
+                </div>
+              );
+            })}
+            {hiddenBuffs.length > 0 && (
+              <div
+                data-testid="hud-run-buff-overflow"
+                title={hiddenBuffs
+                  .map((b) => {
+                    const m = getLocalizedRunBuff(b.id, language);
+                    return `+${m.name}${b.stacks > 1 ? ` x${b.stacks}` : ''}: ${m.description}`;
+                  })
+                  .join('\n')}
+                className="inline-flex items-center bg-[#082419]/92 border border-[#22C55E]/70 rounded px-1.5 py-0.5 text-[10px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold text-[#DCFCE7] whitespace-nowrap"
+              >
+                +{hiddenBuffs.length} {t.hudRunBuffsLabel}
+              </div>
+            )}
+
+            {shownDebuffs.map((debuff) => {
+              const meta = getLocalizedRunDebuff(debuff.id, language);
+              const renImmune = isRen && debuff.id === 'mana_drain';
+              return (
+                <div
+                  key={`rd-${debuff.id}`}
+                  data-testid={`hud-run-debuff-${debuff.id}`}
+                  title={`${t.hudRunDebuffsLabel}: ${meta.name} — ${meta.description}`}
+                  className="inline-flex items-center gap-1 bg-[#2A0B12]/92 border border-[#EF4444]/75 rounded px-1.5 py-0.5 text-[10px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold text-[#FCA5A5] whitespace-nowrap"
+                >
+                  <span>!{meta.name}</span>
+                  {debuff.stacks > 1 && <span className="text-[#FEE2E2]">x{debuff.stacks}</span>}
+                  {renImmune && <span className="text-[#FDE047]">(MP ∞)</span>}
+                </div>
+              );
+            })}
+            {hiddenDebuffs.length > 0 && (
+              <div
+                data-testid="hud-run-debuff-overflow"
+                title={hiddenDebuffs
+                  .map((d) => {
+                    const m = getLocalizedRunDebuff(d.id, language);
+                    return `!${m.name}${d.stacks > 1 ? ` x${d.stacks}` : ''}: ${m.description}`;
+                  })
+                  .join('\n')}
+                className="inline-flex items-center bg-[#2A0B12]/92 border border-[#EF4444]/75 rounded px-1.5 py-0.5 text-[10px] [@media(max-height:520px)]:text-[9px] font-mono-num font-bold text-[#FEE2E2] whitespace-nowrap"
+              >
+                +{hiddenDebuffs.length} {t.hudRunDebuffsLabel}
+              </div>
+            )}
+          </>
+        );
+      })()}
     </>
   );
 

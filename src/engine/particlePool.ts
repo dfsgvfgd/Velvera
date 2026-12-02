@@ -8,6 +8,29 @@ export type CombatTextKind =
   | 'chain'
   | 'hurt';
 
+const MONO_FONT_CACHE = new Map<number, string>();
+const SANS_FONT_CACHE = new Map<number, string>();
+
+function getMonoFont(pxSize: number): string {
+  const clamped = Math.max(8, Math.min(34, pxSize));
+  let f = MONO_FONT_CACHE.get(clamped);
+  if (!f) {
+    f = `700 ${clamped}px "JetBrains Mono", monospace`;
+    MONO_FONT_CACHE.set(clamped, f);
+  }
+  return f;
+}
+
+function getSansFont(pxSize: number): string {
+  const clamped = Math.max(8, Math.min(24, pxSize));
+  let f = SANS_FONT_CACHE.get(clamped);
+  if (!f) {
+    f = `700 ${clamped}px "Plus Jakarta Sans", sans-serif`;
+    SANS_FONT_CACHE.set(clamped, f);
+  }
+  return f;
+}
+
 export interface PooledParticle {
   active: boolean;
   x: number;
@@ -485,6 +508,7 @@ export class VisualPool {
       const p = this.particles[i];
       if (!p.active || p.additive) continue;
       const alpha = Math.max(0, p.life / p.maxLife);
+      if (alpha < 0.03) continue;
       ctx.globalAlpha = alpha * 0.92;
       ctx.fillStyle = p.color;
       const r = Math.max(1.5, p.size * (0.45 + 0.55 * alpha));
@@ -498,6 +522,7 @@ export class VisualPool {
       const p = this.particles[i];
       if (!p.active || !p.additive) continue;
       const alpha = Math.max(0, p.life / p.maxLife);
+      if (alpha < 0.03) continue;
       const r = Math.max(1.6, p.size * (0.5 + 0.5 * alpha));
       ctx.globalAlpha = alpha * 0.28;
       ctx.fillStyle = p.color;
@@ -523,6 +548,7 @@ export class VisualPool {
         const progress = 1 - t.life / t.maxLife;
         const pop = progress < 0.16 ? 0.8 + (progress / 0.16) * 0.42 : 1.22 - (progress - 0.16) * 0.26;
         const alpha = Math.min(1, (t.life / t.maxLife) * 1.45);
+        if (alpha < 0.03) continue;
         ctx.globalAlpha = alpha;
 
         const rx = Math.round(t.x);
@@ -530,7 +556,7 @@ export class VisualPool {
         const pxSize = Math.round(14 * t.scale * pop);
 
         if (showMainText) {
-          ctx.font = `700 ${pxSize}px "JetBrains Mono", monospace`;
+          ctx.font = getMonoFont(pxSize);
           ctx.lineWidth = t.kind === 'crit' ? 4 : 3;
           ctx.strokeStyle = t.strokeColor;
           ctx.strokeText(t.text, rx, ry);
@@ -540,7 +566,7 @@ export class VisualPool {
 
         if (showSubText) {
           const subY = showMainText ? ry - Math.round(pxSize * 0.78) : ry;
-          ctx.font = `700 ${Math.max(9, Math.round(10 * t.scale))}px "Plus Jakarta Sans", sans-serif`;
+          ctx.font = getSansFont(Math.round(10 * t.scale));
           ctx.lineWidth = 2.5;
           ctx.strokeStyle = '#09090E';
           ctx.strokeText(t.subText, rx, subY);

@@ -29,6 +29,7 @@ import {
   claimDailyQuestReward,
   claimDailyReward,
   claimEventBannerReward,
+  claimGemsAdReward,
   getClaimableAchievementCount,
   getClaimableDailyQuestCount,
   getNextClaimableDailyDay,
@@ -36,6 +37,7 @@ import {
   performSinglePull,
   performTenPull,
   syncDailyQuestDate,
+  syncGemsAdsDate,
   trackDailyQuestProgress,
 } from './game/gacha';
 import { getUiStrings } from './game/i18n';
@@ -44,7 +46,7 @@ import {
   forgeWeapon,
   purchaseWeaponSkin,
   rollBossChestSkill,
-  rollPostStageSkillDraft,
+  rollStageRunDraft,
   rollTombActiveSkill,
   upgradeCharacterActiveSkill,
   upgradeCharacterLevel,
@@ -84,12 +86,14 @@ import type {
   MonsterType,
   PullRecord,
   RenWeaponId,
+  RunBuffId,
   RunItemDef,
   RunSummary,
   RunTempBuffId,
   SaveData,
   ScytheWeaponId,
   SkillDraftOption,
+  StageDebuffNotice,
   SubSkillId,
   WeaponEnchantId,
   WitchWeaponId,
@@ -229,6 +233,7 @@ export default function App() {
     nextStage: number;
     nextSubStage: number;
     options: SkillDraftOption[];
+    debuffs?: StageDebuffNotice[];
   } | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -254,13 +259,16 @@ export default function App() {
     }
   }, []);
 
-  // Sync saved audio settings & daily quest date on initial mount
+  // Sync saved audio settings, daily quest date & gems ads date on initial mount
   useEffect(() => {
     gameAudio.setAudioSettings(saveRef.current.audioSettings);
     const todayKey = getTodayDateKey();
-    if (saveRef.current.dailyQuests?.dateKey !== todayKey) {
+    if (
+      saveRef.current.dailyQuests?.dateKey !== todayKey ||
+      saveRef.current.gemsAds?.dateKey !== todayKey
+    ) {
       setSave((prev) => {
-        const next = syncDailyQuestDate(prev, todayKey);
+        const next = syncGemsAdsDate(syncDailyQuestDate(prev, todayKey), todayKey);
         saveRef.current = next;
         return next;
       });
@@ -622,13 +630,19 @@ export default function App() {
       setScreen('paused');
       document.body.dataset.state = 'paused';
       const currentSubs = engineRef.current?.getRunSubSkills() ?? [];
-      const options = rollPostStageSkillDraft(
+      const activeBuffs = engineRef.current?.getRunBuffIds() ?? [];
+      const activeDebuffs = engineRef.current?.getRunDebuffIds() ?? [];
+      const debuffCount = nextSubStage === 1 && nextStage > 1 ? 2 : 1;
+      const { options, debuffs } = rollStageRunDraft(
         saveRef.current,
         currentSubs,
+        activeBuffs,
+        activeDebuffs,
+        debuffCount,
         Math.random,
         saveRef.current.language ?? 'id'
       );
-      setStageDraft({ nextStage, nextSubStage, options });
+      setStageDraft({ nextStage, nextSubStage, options, debuffs });
     },
     onMonsterKilled: (kind: MonsterType) => {
       updateSave((prev) =>
@@ -750,11 +764,18 @@ export default function App() {
       setScreen('lobby');
       document.body.dataset.state = 'lobby';
       engine.enterLobby('main');
-    } else if (auto === 'enchant') {
+    } else if (
+      auto === 'enchant' ||
+      auto === 'exterior' ||
+      auto === 'exterior2' ||
+      auto === 'exterior3' ||
+      auto === 'exterior4' ||
+      auto === 'kingdom_city'
+    ) {
       screenRef.current = 'lobby';
       setScreen('lobby');
       document.body.dataset.state = 'lobby';
-      engine.enterLobby('enchant');
+      engine.enterLobby(auto);
     } else if (auto === 'dungeon') {
       const stageParam = Math.max(1, Math.min(10, Number(params.get('stage')) || 1));
       const subStageParam = Math.max(1, Math.min(5, Number(params.get('substage')) || 1));
@@ -980,6 +1001,17 @@ export default function App() {
     }
   };
 
+  const handleWatchGemsAd = () => {
+    try {
+      const todayKey = getTodayDateKey();
+      const res = claimGemsAdReward(saveRef.current, todayKey);
+      gameAudio.playChestOrGacha(true);
+      updateSave(() => res.nextSave);
+    } catch {
+      // Daily 3/3 limit exhausted
+    }
+  };
+
   const handleClaimAchievement = (achievementId: AchievementId) => {
     try {
       const res = claimAchievementReward(saveRef.current, achievementId);
@@ -1055,6 +1087,11 @@ export default function App() {
       engineRef.current?.applyChestSubSkill(option.id as SubSkillId, option.nextLevel);
     } else if (option.kind === 'temp_buff') {
       engineRef.current?.applyTempBuff(option.id as RunTempBuffId);
+    } else if (option.kind === 'run_buff') {
+      engineRef.current?.applyRunBuff(option.id as RunBuffId);
+    }
+    for (const debuff of stageDraft.debuffs ?? []) {
+      engineRef.current?.applyRunDebuff(debuff.id);
     }
     const { nextStage, nextSubStage } = stageDraft;
     setStageDraft(null);
@@ -1578,6 +1615,7 @@ export default function App() {
         onClaimBestiary={handleClaimBestiary}
         onClaimDaily={handleClaimDaily}
         onClaimDailyQuest={handleClaimDailyQuest}
+        onWatchGemsAd={handleWatchGemsAd}
         onClaimAchievement={handleClaimAchievement}
         onClaimEvent={handleClaimEvent}
       />

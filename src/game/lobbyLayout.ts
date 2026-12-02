@@ -4,6 +4,7 @@ import type { LanguageCode, LobbyInteractableKind, LobbyRoomId } from './types';
 export const LOBBY_MAIN_W = 2400;
 export const LOBBY_EXTERIOR_W = 2200;
 export const LOBBY_ENCHANT_W = 2200;
+export const LOBBY_KINGDOM_W = 2400;
 export const LOBBY_H = 680;
 export const LOBBY_GROUND_Y = 530;
 
@@ -18,26 +19,40 @@ export interface LobbyPropConfig {
 }
 
 export interface LobbyRoomEntryOptions {
-  spawnSide?: 'default' | 'left' | 'right';
+  spawnSide?: 'default' | 'left' | 'right' | 'monolith';
+}
+
+export function isExteriorLobbyRoom(room: LobbyRoomId): boolean {
+  return (
+    room === 'exterior' ||
+    room === 'exterior2' ||
+    room === 'exterior3' ||
+    room === 'exterior4'
+  );
 }
 
 export function getLobbyRoomWidth(room: LobbyRoomId): number {
   if (room === 'enchant') return LOBBY_ENCHANT_W;
-  if (room === 'exterior') return LOBBY_EXTERIOR_W;
+  if (room === 'kingdom_city') return LOBBY_KINGDOM_W;
+  if (isExteriorLobbyRoom(room)) return LOBBY_EXTERIOR_W;
   return LOBBY_MAIN_W;
 }
 
 export function getLobbyRoomSpawnX(
   room: LobbyRoomId,
-  spawnSide: 'default' | 'left' | 'right' = 'default',
+  spawnSide: 'default' | 'left' | 'right' | 'monolith' = 'default',
   playerWidth = 46
 ): number {
   if (room === 'enchant') {
     return 440;
   }
-  if (room === 'exterior') {
+  if (room === 'kingdom_city') {
+    return 330;
+  }
+  if (isExteriorLobbyRoom(room)) {
+    if (spawnSide === 'monolith' && room === 'exterior4') return 610;
     if (spawnSide === 'left') return 110;
-    // Entering Exterior from Interior left edge places player on the right side facing left
+    // Entering an Exterior room from the room to its right spawns near its right edge facing left
     return LOBBY_EXTERIOR_W - playerWidth - 110;
   }
   // Main Interior: returning from Exterior places player on the left side facing right
@@ -48,9 +63,11 @@ export function getLobbyRoomSpawnX(
 
 export function getLobbyRoomSpawnFacing(
   room: LobbyRoomId,
-  spawnSide: 'default' | 'left' | 'right' = 'default'
+  spawnSide: 'default' | 'left' | 'right' | 'monolith' = 'default'
 ): 1 | -1 {
-  if (room === 'exterior') {
+  if (room === 'kingdom_city') return 1;
+  if (isExteriorLobbyRoom(room)) {
+    if (spawnSide === 'monolith') return 1;
     return spawnSide === 'left' ? 1 : -1;
   }
   return spawnSide === 'right' ? -1 : 1;
@@ -62,11 +79,17 @@ export function resolveLobbyBoundaryTransition(
   playerWidth: number,
   movingDir: -1 | 0 | 1
 ): { targetRoom: LobbyRoomId; spawnSide: 'left' | 'right' } | null {
-  if (room === 'main' && movingDir === -1 && playerX <= 36) {
-    return { targetRoom: 'exterior', spawnSide: 'right' };
+  if (movingDir === -1 && playerX <= 36) {
+    if (room === 'main') return { targetRoom: 'exterior', spawnSide: 'right' };
+    if (room === 'exterior') return { targetRoom: 'exterior2', spawnSide: 'right' };
+    if (room === 'exterior2') return { targetRoom: 'exterior3', spawnSide: 'right' };
+    if (room === 'exterior3') return { targetRoom: 'exterior4', spawnSide: 'right' };
   }
-  if (room === 'exterior' && movingDir === 1 && playerX + playerWidth >= LOBBY_EXTERIOR_W - 36) {
-    return { targetRoom: 'main', spawnSide: 'left' };
+  if (movingDir === 1 && playerX + playerWidth >= getLobbyRoomWidth(room) - 36) {
+    if (room === 'exterior') return { targetRoom: 'main', spawnSide: 'left' };
+    if (room === 'exterior2') return { targetRoom: 'exterior', spawnSide: 'left' };
+    if (room === 'exterior3') return { targetRoom: 'exterior2', spawnSide: 'left' };
+    if (room === 'exterior4') return { targetRoom: 'exterior3', spawnSide: 'left' };
   }
   return null;
 }
@@ -75,8 +98,35 @@ export function getLobbyRoomProps(
   room: LobbyRoomId,
   lang: LanguageCode = 'id'
 ): LobbyPropConfig[] {
-  if (room === 'exterior') {
-    // Standalone Exterior courtyard: ancient stone pillars, crescent moon, dead trees (no exit portal clutter)
+  if (room === 'exterior4') {
+    // Crescent Cliff: white circular cloud/light portal beside the giant obsidian monolith (monoX = 540)
+    return [
+      {
+        kind: 'kingdom_portal',
+        x: 672,
+        y: LOBBY_GROUND_Y,
+        label: getLobbyPropTitle('kingdom_portal', lang),
+        subLabel: '',
+        accent: '#F8FAFC',
+        facing: 1,
+      },
+    ];
+  }
+  if (room === 'kingdom_city') {
+    return [
+      {
+        kind: 'return_cliff_portal',
+        x: 220,
+        y: LOBBY_GROUND_Y,
+        label: getLobbyPropTitle('return_cliff_portal', lang),
+        subLabel: '',
+        accent: '#E2E8F0',
+        facing: 1,
+      },
+    ];
+  }
+  if (isExteriorLobbyRoom(room)) {
+    // Standalone 16-bit Dark-Fantasy Exterior rooms: ruins, braziers, forest, abyssal cliffs
     return [];
   }
 

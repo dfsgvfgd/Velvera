@@ -3981,3 +3981,85 @@ export function getWhiteCatNpcSprite(frame: 0 | 1): HTMLCanvasElement {
   spriteCache.set(key, canvas);
   return canvas;
 }
+
+/**
+ * Luminous White Circular Cloud & Light Portal (136x144 pixels, centered hovering just above ground at y=144).
+ * Placed beside the giant monolith in Crescent Cliff (exterior4) and at the Royal Citadel arrival plaza (kingdom_city).
+ */
+export function getWhiteCloudPortalSprite(frame: 0 | 1): HTMLCanvasElement {
+  const key = `white_cloud_portal_v1:${frame}`;
+  const cached = spriteCache.get(key);
+  if (cached) return cached;
+
+  const [canvas, ctx] = makeOffscreen(136, 144);
+  const cx = 68;
+  const cy = 68;
+  const shift = frame === 1 ? 2 : 0;
+
+  // Soft outer pale-sky/ivory halo cloud wisps behind the circular ring
+  fillOval(ctx, cx, cy, 52, 52, 'rgba(224, 242, 254, 0.26)');
+  fillOval(ctx, cx, cy, 44, 44, 'rgba(248, 250, 252, 0.42)');
+
+  // Outer billowing white pixel clouds framing the top-left, top-right, and sides of the circle
+  const outerClouds: Array<[number, number, number, number, string]> = [
+    [cx - 34, cy - 26 + shift, 14, 10, '#CBD5E1'],
+    [cx - 32, cy - 28 + shift, 12, 8, '#F8FAFC'],
+    [cx + 35, cy - 24 - shift, 14, 10, '#CBD5E1'],
+    [cx + 33, cy - 26 - shift, 12, 8, '#F8FAFC'],
+    [cx - 42, cy + 8 - shift, 13, 9, '#E2E8F0'],
+    [cx - 40, cy + 6 - shift, 11, 7, '#FFFFFF'],
+    [cx + 42, cy + 10 + shift, 13, 9, '#E2E8F0'],
+    [cx + 40, cy + 8 + shift, 11, 7, '#FFFFFF'],
+    [cx, cy - 44 + (frame === 1 ? -1 : 1), 16, 8, '#E0F2FE'],
+    [cx, cy - 45 + (frame === 1 ? -1 : 1), 13, 6, '#FFFFFF'],
+  ];
+  for (const [ox, oy, rx, ry, col] of outerClouds) {
+    fillOval(ctx, ox, oy, rx, ry, col);
+  }
+
+  // Crisp luminous pure-white circular portal vortex core
+  fillOval(ctx, cx, cy, 38, 38, '#94A3B8');
+  fillOval(ctx, cx, cy, 36, 36, '#E0F2FE');
+  fillOval(ctx, cx, cy, 33, 33, '#F8FAFC');
+  fillOval(ctx, cx, cy, 29, 29, '#FFFFFF');
+
+  // Subtle pearlescent sky-silver & warm sunlit inner swirl bands (distinctly radiant white, never purple)
+  fillTaperedCurve(ctx, cx - 22, cy + 10, cx - 6, cy - 20 + shift, cx + 20, cy - 12, 3, 1, '#BAE6FD');
+  fillTaperedCurve(ctx, cx + 22, cy - 8, cx + 8, cy + 20 - shift, cx - 18, cy + 12, 3, 1, '#E2E8F0');
+  fillOval(ctx, cx, cy, 19, 19, '#FFFFFF');
+  fillOval(ctx, cx + (frame === 1 ? 1 : -1), cy - 1, 10, 10, '#FEF9C3');
+  fillOval(ctx, cx, cy, 6, 6, '#FFFFFF');
+
+  // Diagonal crisp pixel light rays radiating inside/outside the white ring
+  px(ctx, cx - 1, cy - 48, 2, 10, '#FFFFFF');
+  px(ctx, cx - 1, cy + 36, 2, 9, '#FFFFFF');
+  px(ctx, cx - 49, cy - 1, 10, 2, '#FFFFFF');
+  px(ctx, cx + 39, cy - 1, 10, 2, '#FFFFFF');
+
+  // Billowing layered snow-white cloud bank cradling the lower arc & floating above ground
+  const baseClouds: Array<[number, number, number, number, string]> = [
+    [cx - 28, cy + 34, 18, 11, '#94A3B8'],
+    [cx + 28, cy + 34, 18, 11, '#94A3B8'],
+    [cx, cy + 38, 24, 12, '#CBD5E1'],
+    [cx - 28, cy + 31, 17, 10, '#E2E8F0'],
+    [cx + 28, cy + 31, 17, 10, '#E2E8F0'],
+    [cx - 12, cy + 34, 18, 11, '#F1F5F9'],
+    [cx + 12, cy + 34, 18, 11, '#F1F5F9'],
+    [cx, cy + 30 + (frame === 1 ? -1 : 0), 21, 11, '#FFFFFF'],
+    [cx - 26, cy + 27, 13, 8, '#FFFFFF'],
+    [cx + 26, cy + 27, 13, 8, '#FFFFFF'],
+  ];
+  for (const [bx, by, rx, ry, col] of baseClouds) {
+    fillOval(ctx, bx, by, rx, ry, col);
+  }
+
+  // Sparkling light motes in the cloud halo
+  px(ctx, cx - 36, cy - 8 - shift, 3, 3, '#FEF9C3');
+  px(ctx, cx + 35, cy - 14 + shift, 3, 3, '#FFFFFF');
+  px(ctx, cx + 22, cy - 36, 2, 2, '#BAE6FD');
+  px(ctx, cx - 22, cy - 34, 2, 2, '#FFFFFF');
+
+  spriteCache.set(key, canvas);
+  return canvas;
+}
+

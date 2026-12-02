@@ -59,6 +59,45 @@ export interface PooledSkillVfx {
   trackTargetToPlayer: boolean;
 }
 
+const CACHED_GLOW_SPRITES = new Map<string, HTMLCanvasElement>();
+
+function getCachedRadialGlow(
+  key: string,
+  stops: ReadonlyArray<[number, string]>
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const existing = CACHED_GLOW_SPRITES.get(key);
+  if (existing) return existing;
+  const size = 128;
+  const half = size * 0.5;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const grad = gctx.createRadialGradient(half, half, 0, half, half, half);
+  for (let i = 0; i < stops.length; i++) {
+    grad.addColorStop(stops[i][0], stops[i][1]);
+  }
+  gctx.fillStyle = grad;
+  gctx.fillRect(0, 0, size, size);
+  CACHED_GLOW_SPRITES.set(key, c);
+  return c;
+}
+
+function drawCachedGlow(
+  ctx: CanvasRenderingContext2D,
+  key: string,
+  stops: ReadonlyArray<[number, string]>,
+  cx: number,
+  cy: number,
+  radius: number
+): void {
+  const sprite = getCachedRadialGlow(key, stops);
+  if (!sprite || radius <= 0) return;
+  ctx.drawImage(sprite, cx - radius, cy - radius, radius * 2, radius * 2);
+}
+
 /**
  * Zero-GC ring buffer for mechanically & geometrically distinct skill VFX silhouettes.
  * Keeps actors readable by using crisp dark silhouettes, sharp razor cores, and controlled alpha.
@@ -279,20 +318,25 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // 1. Eclipsed Total-Dark Moon Disc + Luminous Rim Corona
+    // 1. Eclipsed Total-Dark Moon Disc + Luminous Rim Corona (cached offscreen sprite)
     const moonR = r * 0.56;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const corona = ctx.createRadialGradient(0, -18, moonR * 0.65, 0, -18, moonR * 1.48);
-    corona.addColorStop(0, 'rgba(244, 63, 94, 0)');
-    corona.addColorStop(0.68, 'rgba(168, 85, 247, 0.42)');
-    corona.addColorStop(0.84, 'rgba(251, 146, 60, 0.55)');
-    corona.addColorStop(1, 'rgba(129, 140, 248, 0)');
     ctx.globalAlpha = alpha * 0.92;
-    ctx.fillStyle = corona;
-    ctx.beginPath();
-    ctx.arc(0, -18, moonR * 1.48, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'scythe_eclipse_corona',
+      [
+        [0, 'rgba(244, 63, 94, 0)'],
+        [0.44, 'rgba(244, 63, 94, 0)'],
+        [0.68, 'rgba(168, 85, 247, 0.42)'],
+        [0.84, 'rgba(251, 146, 60, 0.55)'],
+        [1, 'rgba(129, 140, 248, 0)'],
+      ],
+      0,
+      -18,
+      moonR * 1.48
+    );
     ctx.restore();
 
     // Pitch-black shadow moon silhouette
@@ -423,17 +467,21 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // Translucent lunar eclipse dome veil (low alpha so characters remain sharp)
-    const domeGrad = ctx.createRadialGradient(0, 0, r * 0.12, 0, 0, r);
-    domeGrad.addColorStop(0, 'rgba(10, 8, 26, 0.04)');
-    domeGrad.addColorStop(0.68, 'rgba(30, 27, 75, 0.16)');
-    domeGrad.addColorStop(0.92, 'rgba(129, 140, 248, 0.24)');
-    domeGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    // Translucent lunar eclipse dome veil (cached radial sprite)
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = domeGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'eclipse_dome_veil',
+      [
+        [0, 'rgba(10, 8, 26, 0.04)'],
+        [0.68, 'rgba(30, 27, 75, 0.16)'],
+        [0.92, 'rgba(129, 140, 248, 0.24)'],
+        [1, 'rgba(56, 189, 248, 0)'],
+      ],
+      0,
+      0,
+      r
+    );
 
     // Outer dark ink silhouette ring + crisp bright rim
     ctx.globalAlpha = alpha * 0.6;
@@ -537,18 +585,22 @@ export class SkillVfxPool {
       ctx.quadraticCurveTo(0, width * 1.2, -len, 0);
       ctx.fill();
 
-      // Multi-stop gradient luminous slash blade (bright core -> vibrant mid -> deep outer)
+      // Layered luminous slash blade (outer mid tone + bright core crescent)
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * 0.94;
-      const slashGrad = ctx.createLinearGradient(-len, -width, len, width);
-      slashGrad.addColorStop(0, v.accentColor);
-      slashGrad.addColorStop(0.5, v.coreColor);
-      slashGrad.addColorStop(1, v.color);
-      ctx.fillStyle = slashGrad;
+      ctx.globalAlpha = alpha * 0.65;
+      ctx.fillStyle = v.color;
       ctx.beginPath();
       ctx.moveTo(-len, 0);
-      ctx.quadraticCurveTo(0, -width * 0.85, len, 0);
-      ctx.quadraticCurveTo(0, width * 0.85, -len, 0);
+      ctx.quadraticCurveTo(0, -width * 0.9, len, 0);
+      ctx.quadraticCurveTo(0, width * 0.9, -len, 0);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.fillStyle = v.accentColor;
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.84, 0);
+      ctx.quadraticCurveTo(0, -width * 0.56, len * 0.84, 0);
+      ctx.quadraticCurveTo(0, width * 0.56, -len * 0.84, 0);
       ctx.fill();
 
       // Razor white/cyan center gleam
@@ -582,13 +634,9 @@ export class SkillVfxPool {
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.rotate(ang);
 
-    // Multi-stop gradient shadow-to-energy dash ribbon
-    const wakeGrad = ctx.createLinearGradient(0, 0, len, 0);
-    wakeGrad.addColorStop(0, 'rgba(9, 7, 20, 0.1)');
-    wakeGrad.addColorStop(0.45, 'rgba(15, 10, 30, 0.65)');
-    wakeGrad.addColorStop(1, v.accentColor);
-    ctx.globalAlpha = alpha * 0.72;
-    ctx.fillStyle = wakeGrad;
+    // Crisp 2-layer dash wake ribbon (shadow sheath + vibrant trail)
+    ctx.globalAlpha = alpha * 0.48;
+    ctx.fillStyle = '#0F0A1E';
     ctx.beginPath();
     ctx.moveTo(0, -14 * alpha);
     ctx.lineTo(len, -3);
@@ -597,20 +645,36 @@ export class SkillVfxPool {
     ctx.closePath();
     ctx.fill();
 
+    ctx.globalAlpha = alpha * 0.42;
+    ctx.fillStyle = v.accentColor;
+    ctx.beginPath();
+    ctx.moveTo(len * 0.3, -9 * alpha);
+    ctx.lineTo(len, -2);
+    ctx.lineTo(len, 2);
+    ctx.lineTo(len * 0.3, 9 * alpha);
+    ctx.closePath();
+    ctx.fill();
+
     // Glowing multi-layered streaks along dash vector
     ctx.globalCompositeOperation = 'lighter';
     for (let s = -1; s <= 1; s++) {
       const yOff = s * 9 * alpha;
-      ctx.globalAlpha = alpha * (s === 0 ? 0.95 : 0.7);
-      const streakGrad = ctx.createLinearGradient(0, yOff, len, yOff);
-      streakGrad.addColorStop(0, v.accentColor);
-      streakGrad.addColorStop(0.6, v.color);
-      streakGrad.addColorStop(1, v.coreColor);
-      ctx.strokeStyle = streakGrad;
+      const midX = len * 0.45;
+      const midY = yOff + (s === 0 ? 0 : Math.sin(v.seed + s) * 6);
+      ctx.globalAlpha = alpha * (s === 0 ? 0.88 : 0.62);
+      ctx.strokeStyle = s === 0 ? v.color : v.accentColor;
       ctx.lineWidth = s === 0 ? 3.8 : 2.1;
       ctx.beginPath();
       ctx.moveTo(len * progress * 0.3, yOff);
-      ctx.lineTo(len * 0.45, yOff + (s === 0 ? 0 : Math.sin(v.seed + s) * 6));
+      ctx.lineTo(midX, midY);
+      ctx.lineTo(len, yOff * 0.25);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = v.coreColor;
+      ctx.lineWidth = s === 0 ? 1.8 : 1.0;
+      ctx.beginPath();
+      ctx.moveTo(midX, midY);
       ctx.lineTo(len, yOff * 0.25);
       ctx.stroke();
     }
@@ -979,14 +1043,13 @@ export class SkillVfxPool {
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.globalCompositeOperation = 'lighter';
 
-    // Vertical astral starlight beam
-    const grad = ctx.createLinearGradient(0, -h, 0, 10);
-    grad.addColorStop(0, 'rgba(250, 204, 21, 0)');
-    grad.addColorStop(0.55, v.color);
-    grad.addColorStop(1, v.coreColor);
-    ctx.globalAlpha = alpha * 0.65;
-    ctx.fillStyle = grad;
+    // Vertical astral starlight beam (layered solid rectangles)
+    ctx.globalAlpha = alpha * 0.36;
+    ctx.fillStyle = v.color;
     ctx.fillRect(-w * 0.5, -h, w, h);
+    ctx.globalAlpha = alpha * 0.65;
+    ctx.fillStyle = v.coreColor;
+    ctx.fillRect(-w * 0.32, -h * 0.62, w * 0.64, h * 0.62);
 
     // Bright center ray
     ctx.globalAlpha = alpha * 0.95;
@@ -1014,17 +1077,21 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // Accretion gravity field
-    const field = ctx.createRadialGradient(0, 0, 12, 0, 0, r * pulse);
-    field.addColorStop(0, 'rgba(8, 4, 18, 0.92)');
-    field.addColorStop(0.28, 'rgba(88, 28, 135, 0.5)');
-    field.addColorStop(0.75, 'rgba(192, 132, 252, 0.16)');
-    field.addColorStop(1, 'rgba(192, 132, 252, 0)');
+    // Accretion gravity field (cached sprite)
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = field;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'singularity_field',
+      [
+        [0, 'rgba(8, 4, 18, 0.92)'],
+        [0.28, 'rgba(88, 28, 135, 0.5)'],
+        [0.75, 'rgba(192, 132, 252, 0.16)'],
+        [1, 'rgba(192, 132, 252, 0)'],
+      ],
+      0,
+      0,
+      r * pulse
+    );
 
     // Spiraling inward gravity arcs
     ctx.globalCompositeOperation = 'lighter';
@@ -1347,13 +1414,12 @@ export class SkillVfxPool {
     ctx.fillRect(-w * 0.62, -h, w * 1.24, h);
 
     ctx.globalCompositeOperation = 'lighter';
-    const grad = ctx.createLinearGradient(0, -h, 0, 8);
-    grad.addColorStop(0, 'rgba(168, 85, 247, 0)');
-    grad.addColorStop(0.4, v.color);
-    grad.addColorStop(1, v.coreColor);
-    ctx.globalAlpha = alpha * 0.9;
-    ctx.fillStyle = grad;
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.fillStyle = v.color;
     ctx.fillRect(-w * 0.45, -h, w * 0.9, h);
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.fillStyle = v.coreColor;
+    ctx.fillRect(-w * 0.28, -h * 0.65, w * 0.56, h * 0.65);
 
     // Jagged inner lightning bolt down pillar center
     ctx.strokeStyle = '#FFFFFF';
@@ -1702,34 +1768,41 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    const aura = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r);
-    aura.addColorStop(0, 'rgba(255, 255, 255, 0.88)');
-    aura.addColorStop(0.35, v.coreColor);
-    aura.addColorStop(0.7, v.color);
-    aura.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha * 0.85;
-    ctx.fillStyle = aura;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      `astral_cross_${v.color}_${v.coreColor}`,
+      [
+        [0, 'rgba(255, 255, 255, 0.88)'],
+        [0.35, v.coreColor],
+        [0.7, v.color],
+        [1, 'rgba(15, 23, 42, 0)'],
+      ],
+      0,
+      0,
+      r
+    );
 
-    // 4-point sharp celestial cross flare
+    // 4-point sharp celestial cross flare (layered crisp fills)
     ctx.rotate(v.angle);
     for (const rot of [0, Math.PI * 0.5]) {
       ctx.save();
       ctx.rotate(rot);
-      const beamG = ctx.createLinearGradient(-r, 0, r, 0);
-      beamG.addColorStop(0, 'rgba(56, 189, 248, 0)');
-      beamG.addColorStop(0.25, v.color);
-      beamG.addColorStop(0.5, '#FFFFFF');
-      beamG.addColorStop(0.75, v.accentColor);
-      beamG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = beamG;
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.fillStyle = v.color;
       ctx.beginPath();
       ctx.moveTo(-r * 1.12, 0);
       ctx.quadraticCurveTo(0, -14 * alpha, r * 1.12, 0);
       ctx.quadraticCurveTo(0, 14 * alpha, -r * 1.12, 0);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha * 0.96;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.72, 0);
+      ctx.quadraticCurveTo(0, -6 * alpha, r * 0.72, 0);
+      ctx.quadraticCurveTo(0, 6 * alpha, -r * 0.72, 0);
       ctx.fill();
       ctx.restore();
     }
@@ -1748,16 +1821,21 @@ export class SkillVfxPool {
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.globalCompositeOperation = 'lighter';
 
-    const ringGrad = ctx.createRadialGradient(0, 0, r * 0.48, 0, 0, r);
-    ringGrad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-    ringGrad.addColorStop(0.72, 'rgba(250, 204, 21, 0.25)');
-    ringGrad.addColorStop(0.9, 'rgba(125, 211, 252, 0.45)');
-    ringGrad.addColorStop(1, 'rgba(56, 189, 248, 0)');
     ctx.globalAlpha = alpha * 0.9;
-    ctx.fillStyle = ringGrad;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'divine_halo_ring',
+      [
+        [0, 'rgba(56, 189, 248, 0)'],
+        [0.48, 'rgba(56, 189, 248, 0)'],
+        [0.72, 'rgba(250, 204, 21, 0.25)'],
+        [0.9, 'rgba(125, 211, 252, 0.45)'],
+        [1, 'rgba(56, 189, 248, 0)'],
+      ],
+      0,
+      0,
+      r
+    );
 
     ctx.strokeStyle = v.coreColor;
     ctx.lineWidth = 3;
@@ -1776,14 +1854,18 @@ export class SkillVfxPool {
       const a = rot + (i * Math.PI) / 2;
       const ox = Math.cos(a) * r * 0.84;
       const oy = Math.sin(a) * r * 0.84;
-      const orbG = ctx.createRadialGradient(ox, oy, 1, ox, oy, 11);
-      orbG.addColorStop(0, '#FFFFFF');
-      orbG.addColorStop(0.45, v.accentColor);
-      orbG.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = orbG;
-      ctx.beginPath();
-      ctx.arc(ox, oy, 11, 0, Math.PI * 2);
-      ctx.fill();
+      drawCachedGlow(
+        ctx,
+        `divine_orb_${v.accentColor}`,
+        [
+          [0, '#FFFFFF'],
+          [0.45, v.accentColor],
+          [1, 'rgba(56, 189, 248, 0)'],
+        ],
+        ox,
+        oy,
+        11
+      );
     }
     ctx.restore();
   }
@@ -1799,16 +1881,20 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    const sealG = ctx.createRadialGradient(0, 0, 8, 0, 0, r);
-    sealG.addColorStop(0, 'rgba(45, 212, 191, 0.35)');
-    sealG.addColorStop(0.6, 'rgba(14, 165, 233, 0.24)');
-    sealG.addColorStop(1, 'rgba(15, 23, 42, 0)');
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = alpha * 0.9;
-    ctx.fillStyle = sealG;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'dark_tome_seal',
+      [
+        [0, 'rgba(45, 212, 191, 0.35)'],
+        [0.6, 'rgba(14, 165, 233, 0.24)'],
+        [1, 'rgba(15, 23, 42, 0)'],
+      ],
+      0,
+      0,
+      r
+    );
 
     ctx.rotate(v.seed + progress * 2.5);
     ctx.strokeStyle = v.coreColor;
@@ -1886,15 +1972,15 @@ export class SkillVfxPool {
       buildCrescent(r + 1.5, belly + 4);
       ctx.fill();
 
-      // Layer 2: rich crimson -> ember orange -> molten gold layered gradient body
-      const bladeG = ctx.createLinearGradient(0, -r * 0.9, r, r * 0.9);
-      bladeG.addColorStop(0, v.accentColor || '#DC2626');
-      bladeG.addColorStop(0.45, v.color || '#F59E0B');
-      bladeG.addColorStop(0.85, '#FDE047');
-      bladeG.addColorStop(1, v.coreColor || '#FEF9C3');
-      ctx.globalAlpha = alpha * (k === 0 || offsets.length === 1 ? 0.95 : 0.78);
-      ctx.fillStyle = bladeG;
+      // Layer 2: rich crimson -> ember orange -> molten gold layered solid crescents
+      ctx.globalAlpha = alpha * (k === 0 || offsets.length === 1 ? 0.88 : 0.72);
+      ctx.fillStyle = v.accentColor || '#DC2626';
       buildCrescent(r, belly);
+      ctx.fill();
+
+      ctx.globalAlpha = alpha * (k === 0 || offsets.length === 1 ? 0.92 : 0.75);
+      ctx.fillStyle = v.color || '#F59E0B';
+      buildCrescent(r + 1.2, belly * 0.56);
       ctx.fill();
 
       // Layer 3: razor-thin luminous white-gold cutting edge along outer rim
@@ -1952,12 +2038,6 @@ export class SkillVfxPool {
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.scale(v.facing, 1);
 
-    const waveG = ctx.createRadialGradient(-10, 0, r * 0.45, 8, 0, r);
-    waveG.addColorStop(0, 'rgba(112, 26, 117, 0.15)');
-    waveG.addColorStop(0.55, v.color);
-    waveG.addColorStop(0.85, v.accentColor);
-    waveG.addColorStop(1, '#FDF4FF');
-
     ctx.globalAlpha = alpha * 0.78;
     ctx.fillStyle = '#1B072E';
     ctx.beginPath();
@@ -1967,11 +2047,19 @@ export class SkillVfxPool {
     ctx.fill();
 
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = alpha * 0.94;
-    ctx.fillStyle = waveG;
+    ctx.globalAlpha = alpha * 0.86;
+    ctx.fillStyle = v.color;
     ctx.beginPath();
     ctx.arc(4, 0, r * 0.95, -1.16, 1.16);
     ctx.arc(-11, 0, r * 0.78, 1.16, -1.16, true);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.fillStyle = v.accentColor;
+    ctx.beginPath();
+    ctx.arc(6, 0, r * 0.95, -1.04, 1.04);
+    ctx.arc(-4, 0, r * 0.84, 1.04, -1.04, true);
     ctx.closePath();
     ctx.fill();
 
@@ -2004,16 +2092,20 @@ export class SkillVfxPool {
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.globalCompositeOperation = 'lighter';
 
-    const shieldG = ctx.createRadialGradient(0, 0, r * 0.35, 0, 0, r);
-    shieldG.addColorStop(0, 'rgba(192, 132, 252, 0.04)');
-    shieldG.addColorStop(0.68, 'rgba(217, 70, 239, 0.28)');
-    shieldG.addColorStop(0.92, 'rgba(244, 114, 182, 0.45)');
-    shieldG.addColorStop(1, 'rgba(217, 70, 239, 0)');
     ctx.globalAlpha = alpha * 0.9;
-    ctx.fillStyle = shieldG;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    drawCachedGlow(
+      ctx,
+      'arcane_rune_shield_glow',
+      [
+        [0, 'rgba(192, 132, 252, 0.04)'],
+        [0.68, 'rgba(217, 70, 239, 0.28)'],
+        [0.92, 'rgba(244, 114, 182, 0.45)'],
+        [1, 'rgba(217, 70, 239, 0)'],
+      ],
+      0,
+      0,
+      r
+    );
 
     ctx.strokeStyle = v.accentColor;
     ctx.lineWidth = 3.2;
@@ -2052,15 +2144,19 @@ export function drawWeaknessSightReticle(
   ctx.translate(Math.round(cx), Math.round(cy));
   ctx.globalCompositeOperation = 'lighter';
 
-  // Radial fiery glow
-  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, r * 1.35);
-  glow.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
-  glow.addColorStop(0.55, 'rgba(239, 68, 68, 0.25)');
-  glow.addColorStop(1, 'rgba(220, 38, 38, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
-  ctx.fill();
+  // Cached radial fiery glow
+  drawCachedGlow(
+    ctx,
+    'weakness_sight_reticle',
+    [
+      [0, 'rgba(254, 240, 138, 0.45)'],
+      [0.55, 'rgba(239, 68, 68, 0.25)'],
+      [1, 'rgba(220, 38, 38, 0)'],
+    ],
+    0,
+    0,
+    r * 1.35
+  );
 
   // Outer dashed target circle
   ctx.strokeStyle = '#EF4444';

@@ -77,6 +77,11 @@ export interface UiStrings {
   draftSubSkillBadge: string;
   draftPassiveBadge: string;
   draftBuffBadge: string;
+  draftRunBuffBadge: string;
+  draftRunDebuffHeader: string;
+  draftRunDebuffBadge: string;
+  hudRunBuffsLabel: string;
+  hudRunDebuffsLabel: string;
   bossChestModalTitle: string;
   bossChestModalSubtitle: string;
   tombModalTitle: string;
@@ -200,9 +205,19 @@ export interface UiStrings {
   bgmRestoreDefaultsBtn: string;
   bgmEmptyPlaylistTitle: string;
   bgmEmptyPlaylistHint: string;
-  // Achievements & Ren Item/Sub-Skill Lock
+  // Achievements, Gems Ads & Ren Item/Sub-Skill Lock
   dailySubTabDaily: string;
+  dailySubTabGemsAds: string;
   dailySubTabAchievements: string;
+  gemsAdsTitle: string;
+  gemsAdsSubtitle: string;
+  gemsAdsRewardLabel: string;
+  gemsAdsRemainingLabel: string;
+  gemsAdsWatchBtn: string;
+  gemsAdsWatchingBtn: string;
+  gemsAdsExhaustedBtn: string;
+  gemsAdsUsedBadge: string;
+  gemsAdsClaimedToast: string;
   achievementsTitle: string;
   achievementsSubtitle: string;
   achievementInProgressBadge: string;
@@ -287,6 +302,11 @@ const ID_STRINGS: UiStrings = {
   draftSubSkillBadge: 'Sub-Skill',
   draftPassiveBadge: 'Pasif Permanen',
   draftBuffBadge: 'Buff Run',
+  draftRunBuffBadge: 'Buff Run',
+  draftRunDebuffHeader: 'Kutukan Stage Aktif (Debuff Run)',
+  draftRunDebuffBadge: 'DEBUFF STAGE',
+  hudRunBuffsLabel: 'Buff Run',
+  hudRunDebuffsLabel: 'Debuff Run',
   bossChestModalTitle: 'PETI BOSS TERBUKA',
   bossChestModalSubtitle: 'Memperoleh Sub-Skill otomatis untuk membantu di dalam stage!',
   tombModalTitle: 'MAKAM KUNO TERUNGKAP',
@@ -404,8 +424,18 @@ const ID_STRINGS: UiStrings = {
   bgmRestoreDefaultsBtn: 'Pulihkan Bawaan',
   bgmEmptyPlaylistTitle: 'Daftar putar BGM kosong',
   bgmEmptyPlaylistHint: 'Tambahkan file MP3 dari perangkat atau pulihkan soundtrack bawaan.',
-  dailySubTabDaily: 'Harian',
+  dailySubTabDaily: 'Daily',
+  dailySubTabGemsAds: 'Gems Ads',
   dailySubTabAchievements: 'Pencapaian',
+  gemsAdsTitle: 'Gems Ads · Hadiah Harian',
+  gemsAdsSubtitle: 'Tonton iklan singkat untuk memperoleh +1.999 Gems secara instan (maksimal 3 kali per hari).',
+  gemsAdsRewardLabel: 'Hadiah Per Tontonan',
+  gemsAdsRemainingLabel: 'Sisa Hari Ini',
+  gemsAdsWatchBtn: 'Tonton Iklan (+1.999 Gems)',
+  gemsAdsWatchingBtn: 'Menayangkan Iklan...',
+  gemsAdsExhaustedBtn: 'Batas Harian Tercapai (3/3)',
+  gemsAdsUsedBadge: 'Terpakai Hari Ini',
+  gemsAdsClaimedToast: '+1.999 Gems berhasil ditambahkan!',
   achievementsTitle: 'Pencapaian Abadi',
   achievementsSubtitle: 'Selesaikan target jangka panjang sekali untuk klaim Gems, Gold, Shard & Essence permanen.',
   achievementInProgressBadge: 'Berjalan',
@@ -490,6 +520,11 @@ const EN_STRINGS: UiStrings = {
   draftSubSkillBadge: 'Sub-Skill',
   draftPassiveBadge: 'Passive',
   draftBuffBadge: 'Run Buff',
+  draftRunBuffBadge: 'Run Buff',
+  draftRunDebuffHeader: 'Active Stage Curse (Run Debuff)',
+  draftRunDebuffBadge: 'STAGE DEBUFF',
+  hudRunBuffsLabel: 'Run Buffs',
+  hudRunDebuffsLabel: 'Run Debuffs',
   bossChestModalTitle: 'BOSS CHEST OPENED',
   bossChestModalSubtitle: 'Auto-casting Sub-Skill acquired for this dungeon run!',
   tombModalTitle: 'ANCIENT TOMB UNSEALED',
@@ -608,7 +643,17 @@ const EN_STRINGS: UiStrings = {
   bgmEmptyPlaylistTitle: 'BGM playlist is empty',
   bgmEmptyPlaylistHint: 'Upload MP3 files from your device or restore the default soundtrack.',
   dailySubTabDaily: 'Daily',
+  dailySubTabGemsAds: 'Gems Ads',
   dailySubTabAchievements: 'Achievements',
+  gemsAdsTitle: 'Gems Ads · Daily Sponsor Reward',
+  gemsAdsSubtitle: 'Watch a short sponsor ad to claim +1,999 Gems instantly (up to 3 times per day).',
+  gemsAdsRewardLabel: 'Reward Per Ad',
+  gemsAdsRemainingLabel: 'Remaining Today',
+  gemsAdsWatchBtn: 'Watch Ad (+1,999 Gems)',
+  gemsAdsWatchingBtn: 'Playing Ad...',
+  gemsAdsExhaustedBtn: 'Daily Limit Reached (3/3)',
+  gemsAdsUsedBadge: 'Watched Today',
+  gemsAdsClaimedToast: '+1,999 Gems claimed!',
   achievementsTitle: 'Permanent Achievements',
   achievementsSubtitle: 'Reach lifetime milestones once to claim permanent Gems, Gold, Shards & Skill Essence.',
   achievementInProgressBadge: 'In Progress',
@@ -645,6 +690,10 @@ export function getLobbyPropTitle(kind: LobbyInteractableKind, lang: LanguageCod
         return 'Altar';
       case 'return_portal':
         return 'Lobby';
+      case 'kingdom_portal':
+        return 'Kingdom City';
+      case 'return_cliff_portal':
+        return 'Crescent Cliff';
     }
   }
   switch (kind) {
@@ -664,6 +713,10 @@ export function getLobbyPropTitle(kind: LobbyInteractableKind, lang: LanguageCod
       return 'Altar';
     case 'return_portal':
       return 'Lobi';
+    case 'kingdom_portal':
+      return 'Kota Kerajaan';
+    case 'return_cliff_portal':
+      return 'Tebing Bulan Sabit';
   }
 }
 

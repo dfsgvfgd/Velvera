@@ -12,12 +12,18 @@ import type {
   PullRecord,
   SaveData,
 } from './types';
-import { createInitialDailyQuestsState, isCharacterUnlocked } from './storage';
+import {
+  createInitialDailyQuestsState,
+  createInitialGemsAdsState,
+  isCharacterUnlocked,
+} from './storage';
 
 export const GACHA_COST_SINGLE = 160;
 export const GACHA_COST_TEN = 1600;
 export const HARD_PITY_LIMIT = 80;
 export const SOFT_PITY_START = 65;
+export const GEMS_ADS_REWARD_GEMS = 1999;
+export const GEMS_ADS_DAILY_LIMIT = 3;
 
 export const FEATURED_LUNA: GachaPoolItem = {
   id: 'char_luna_ssr',
@@ -553,6 +559,52 @@ export function getClaimableDailyQuestCount(save: SaveData, todayKey: string): n
       !synced.dailyQuests.claimedIds.includes(q.id) &&
       (synced.dailyQuests.progress[q.metric] ?? 0) >= q.target
   ).length;
+}
+
+export function syncGemsAdsDate(save: SaveData, todayKey: string): SaveData {
+  if (save.gemsAds && save.gemsAds.dateKey === todayKey) {
+    const clamped = Math.max(0, Math.min(GEMS_ADS_DAILY_LIMIT, Math.floor(save.gemsAds.watchedToday || 0)));
+    if (clamped === save.gemsAds.watchedToday) return save;
+    return {
+      ...save,
+      gemsAds: { dateKey: todayKey, watchedToday: clamped },
+    };
+  }
+  return {
+    ...save,
+    gemsAds: createInitialGemsAdsState(todayKey),
+  };
+}
+
+export function getRemainingGemsAdsCount(save: SaveData, todayKey: string): number {
+  const synced = syncGemsAdsDate(save, todayKey);
+  const watched = synced.gemsAds?.watchedToday ?? 0;
+  return Math.max(0, GEMS_ADS_DAILY_LIMIT - watched);
+}
+
+export function claimGemsAdReward(
+  save: SaveData,
+  todayKey: string
+): { nextSave: SaveData; rewardGems: number; watchedToday: number; remaining: number } {
+  const synced = syncGemsAdsDate(save, todayKey);
+  const currentWatched = synced.gemsAds?.watchedToday ?? 0;
+  if (currentWatched >= GEMS_ADS_DAILY_LIMIT) {
+    throw new Error('Batas harian Gems Ads (3/3) sudah habis.');
+  }
+  const nextWatched = currentWatched + 1;
+  return {
+    rewardGems: GEMS_ADS_REWARD_GEMS,
+    watchedToday: nextWatched,
+    remaining: Math.max(0, GEMS_ADS_DAILY_LIMIT - nextWatched),
+    nextSave: {
+      ...synced,
+      gems: synced.gems + GEMS_ADS_REWARD_GEMS,
+      gemsAds: {
+        dateKey: todayKey,
+        watchedToday: nextWatched,
+      },
+    },
+  };
 }
 
 export const ACHIEVEMENTS: AchievementDef[] = [
