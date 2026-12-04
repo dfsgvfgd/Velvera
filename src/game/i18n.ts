@@ -229,6 +229,29 @@ export interface UiStrings {
   weaknessSightHudLabel: string;
   weaknessSight50HudBadge: string;
   weaknessSightDrainTag: string;
+  // Story Mode
+  storyModeBtn: string;
+  storyModeTitle: string;
+  storyModeSubtitle: string;
+  storySelectHeroLabel: string;
+  storyBackstoryLabel: string;
+  storyChaptersLabel: string;
+  storyChapterPrefix: string;
+  storyStartChapterBtn: string;
+  storyReplayChapterBtn: string;
+  storyLockedChapterBtn: string;
+  storyCompletedBadge: string;
+  storyClearedTag: string;
+  storyProgressLabel: string;
+  storyRewardLabel: string;
+  storyNextBtn: string;
+  storyEnterBattleBtn: string;
+  storySkipBtn: string;
+  storyEpilogueBadge: string;
+  storyContinueNextChapterBtn: string;
+  storyBackToChaptersBtn: string;
+  storyResetProgressBtn: string;
+  storyDefeatSubtitle: string;
 }
 
 const ID_STRINGS: UiStrings = {
@@ -447,6 +470,28 @@ const ID_STRINGS: UiStrings = {
   weaknessSightHudLabel: 'Weakness Sight',
   weaknessSight50HudBadge: '+50% CRIT AKTIF',
   weaknessSightDrainTag: '3-Hit 5% Drain',
+  storyModeBtn: 'Mode Story',
+  storyModeTitle: 'MODE STORY KARAKTER',
+  storyModeSubtitle: 'Pilih pahlawan, telusuri kisah Luar Kuil hingga Dalam Kuil, dan simpan progres tiap karakter.',
+  storySelectHeroLabel: 'Pilih Karakter',
+  storyBackstoryLabel: 'Latar Belakang',
+  storyChaptersLabel: 'Daftar Babak Cerita',
+  storyChapterPrefix: 'Babak',
+  storyStartChapterBtn: 'Mulai Babak',
+  storyReplayChapterBtn: 'Main Ulang',
+  storyLockedChapterBtn: 'Terkunci',
+  storyCompletedBadge: 'Tamat',
+  storyClearedTag: 'Selesai',
+  storyProgressLabel: 'Progres Cerita',
+  storyRewardLabel: 'Hadiah Tuntas Pertama',
+  storyNextBtn: 'Lanjut',
+  storyEnterBattleBtn: 'Masuk Pertempuran',
+  storySkipBtn: 'Lewati',
+  storyEpilogueBadge: 'EPILOG CERITA',
+  storyContinueNextChapterBtn: 'Babak Berikutnya',
+  storyBackToChaptersBtn: 'Daftar Babak',
+  storyResetProgressBtn: 'Ulang Cerita',
+  storyDefeatSubtitle: 'Bangkit kembali di babak cerita aktif tanpa kehilangan progres sebelumnya.',
 };
 
 const EN_STRINGS: UiStrings = {
@@ -665,6 +710,28 @@ const EN_STRINGS: UiStrings = {
   weaknessSightHudLabel: 'Weakness Sight',
   weaknessSight50HudBadge: '+50% CRIT ACTIVE',
   weaknessSightDrainTag: '3-Hit 5% Drain',
+  storyModeBtn: 'Story Mode',
+  storyModeTitle: 'CHARACTER STORY MODE',
+  storyModeSubtitle: 'Choose a hero, chronicle their journey across Outer & Inner Temple, with per-character saved progress.',
+  storySelectHeroLabel: 'Select Hero',
+  storyBackstoryLabel: 'Background Lore',
+  storyChaptersLabel: 'Story Chapters',
+  storyChapterPrefix: 'Chapter',
+  storyStartChapterBtn: 'Start Chapter',
+  storyReplayChapterBtn: 'Replay',
+  storyLockedChapterBtn: 'Locked',
+  storyCompletedBadge: 'Completed',
+  storyClearedTag: 'Cleared',
+  storyProgressLabel: 'Story Progress',
+  storyRewardLabel: 'First-Clear Reward',
+  storyNextBtn: 'Next',
+  storyEnterBattleBtn: 'Enter Battle',
+  storySkipBtn: 'Skip',
+  storyEpilogueBadge: 'STORY EPILOGUE',
+  storyContinueNextChapterBtn: 'Next Chapter',
+  storyBackToChaptersBtn: 'Chapter Select',
+  storyResetProgressBtn: 'Reset Story',
+  storyDefeatSubtitle: 'Rise again in this story chapter without losing prior character progress.',
 };
 
 export function getUiStrings(lang: LanguageCode = 'id'): UiStrings {

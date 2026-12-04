@@ -204,11 +204,14 @@ interface PauseModalProps {
   language?: LanguageCode;
   stage: number;
   subStage: number;
+  storyMode?: boolean;
+  storyLabel?: string | null;
   onResume: () => void;
   onOpenSanctum: () => void;
   onOpenSettings: () => void;
   onRestart: () => void;
   onExitLobby?: () => void;
+  onExitStoryChapters?: () => void;
   onExitTitle: () => void;
 }
 
@@ -217,11 +220,14 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   language = 'id',
   stage,
   subStage,
+  storyMode = false,
+  storyLabel = null,
   onResume,
   onOpenSanctum,
   onOpenSettings,
   onRestart,
   onExitLobby,
+  onExitStoryChapters,
   onExitTitle,
 }) => {
   if (!open) return null;
@@ -236,7 +242,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     >
       <div className="df-modal-frame w-full max-w-sm max-h-[92dvh] overflow-y-auto abyss-scroll rounded-lg p-6 [@media(max-height:520px)]:p-3.5 text-center shadow-2xl">
         <div className="text-xs font-mono-num text-[#B09567] uppercase tracking-widest">
-          {t.stageLabel} {stage}-{subStage}
+          {storyMode && storyLabel ? storyLabel : `${t.stageLabel} ${stage}-${subStage}`}
         </div>
         <h2 className="font-display text-2xl [@media(max-height:520px)]:text-lg font-bold text-[#F8FAFC] mt-1 mb-5 [@media(max-height:520px)]:mb-2.5">
           {t.pauseTitle}
@@ -253,16 +259,18 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             {t.pauseResume}
           </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenSanctum();
-            }}
-            className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#F8FAFC] border border-[#2F3347] cursor-pointer"
-          >
-            {t.sanctumTitle}
-          </button>
+          {!storyMode && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onOpenSanctum();
+              }}
+              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#F8FAFC] border border-[#2F3347] cursor-pointer"
+            >
+              {t.sanctumTitle}
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
@@ -284,17 +292,30 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             {t.pauseRestart}
           </button>
-          {onExitLobby && (
+          {storyMode && onExitStoryChapters ? (
             <button
               type="button"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onExitLobby();
+                onExitStoryChapters();
               }}
-              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#E9D5FF] border border-[#8A7656]/50 cursor-pointer"
+              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#FACC15] border border-[#8A7656]/60 cursor-pointer"
             >
-              {t.pauseLobby}
+              {t.storyBackToChaptersBtn}
             </button>
+          ) : (
+            onExitLobby && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onExitLobby();
+                }}
+                className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#E9D5FF] border border-[#8A7656]/50 cursor-pointer"
+              >
+                {t.pauseLobby}
+              </button>
+            )
           )}
           <button
             type="button"
@@ -757,9 +778,12 @@ interface EndRunModalProps {
   summary: RunSummary | null;
   language?: LanguageCode;
   bestScore: number;
+  storyMode?: boolean;
+  storyLabel?: string | null;
   onPlayAgain: () => void;
   onOpenSanctum: () => void;
   onExitLobby?: () => void;
+  onExitStoryChapters?: () => void;
   onExitTitle: () => void;
 }
 
@@ -767,9 +791,12 @@ export const EndRunModal: React.FC<EndRunModalProps> = ({
   summary,
   language = 'id',
   bestScore,
+  storyMode = false,
+  storyLabel = null,
   onPlayAgain,
   onOpenSanctum,
   onExitLobby,
+  onExitStoryChapters,
   onExitTitle,
 }) => {
   if (!summary) return null;
@@ -789,11 +816,17 @@ export const EndRunModal: React.FC<EndRunModalProps> = ({
             isVictory ? 'text-[#FACC15]' : 'text-[#EF4444]'
           }`}
         >
-          {t.stageLabel} {summary.stageReached}-{summary.subStageReached}
+          {storyMode && storyLabel ? storyLabel : `${t.stageLabel} ${summary.stageReached}-${summary.subStageReached}`}
         </div>
-        <h2 className="font-display text-2xl [@media(max-height:520px)]:text-lg font-bold text-[#F8FAFC] mt-1 mb-5 [@media(max-height:520px)]:mb-2.5">
+        <h2 className="font-display text-2xl [@media(max-height:520px)]:text-lg font-bold text-[#F8FAFC] mt-1 mb-2">
           {isVictory ? t.victoryTitle : t.defeatTitle}
         </h2>
+        {storyMode && !isVictory && (
+          <p className="text-[11px] text-[#94A3B8] mb-3 [@media(max-height:520px)]:mb-2">
+            {t.storyDefeatSubtitle}
+          </p>
+        )}
+        {!storyMode && <div className="mb-3 [@media(max-height:520px)]:mb-1.5" />}
 
         <div className="grid grid-cols-3 gap-2.5 [@media(max-height:520px)]:gap-2 mb-4 [@media(max-height:520px)]:mb-2.5 text-left">
           <div className="p-3 [@media(max-height:520px)]:p-2 bg-[#141622] rounded border border-[#26293A]">
@@ -843,27 +876,42 @@ export const EndRunModal: React.FC<EndRunModalProps> = ({
           >
             {t.retryStageBtn}
           </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenSanctum();
-            }}
-            className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#F8FAFC] border border-[#2F3347] cursor-pointer"
-          >
-            {t.sanctumTitle}
-          </button>
-          {onExitLobby && (
+          {!storyMode && (
             <button
               type="button"
               onClick={(e) => {
                 e.currentTarget.blur();
-                onExitLobby();
+                onOpenSanctum();
               }}
-              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#E9D5FF] border border-[#8A7656]/50 cursor-pointer"
+              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#F8FAFC] border border-[#2F3347] cursor-pointer"
             >
-              {t.returnLobbyBtn}
+              {t.sanctumTitle}
             </button>
+          )}
+          {storyMode && onExitStoryChapters ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                onExitStoryChapters();
+              }}
+              className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#FACC15] border border-[#8A7656]/60 cursor-pointer"
+            >
+              {t.storyBackToChaptersBtn}
+            </button>
+          ) : (
+            onExitLobby && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onExitLobby();
+                }}
+                className="w-full py-2.5 [@media(max-height:520px)]:py-1.5 text-sm [@media(max-height:520px)]:text-xs font-semibold rounded bg-[#181A28] hover:bg-[#23263A] text-[#E9D5FF] border border-[#8A7656]/50 cursor-pointer"
+              >
+                {t.returnLobbyBtn}
+              </button>
+            )
           )}
           <button
             type="button"

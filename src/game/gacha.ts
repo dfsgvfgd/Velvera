@@ -8,6 +8,7 @@ import type {
   DailyRewardDef,
   EventBannerNotice,
   GachaPoolItem,
+  GachaRarity,
   LanguageCode,
   PullRecord,
   SaveData,
@@ -103,18 +104,18 @@ export const ALL_SSR_HERO_POOL: readonly GachaPoolItem[] = [
 export const GACHA_STANDARD_POOL: GachaPoolItem[] = [
   {
     id: 'skin_amethyst_crescent',
-    name: 'Amethyst Crescent Blades',
+    name: 'Soulfire Daggers',
     rarity: 'SR',
     category: 'Weapon Skin',
-    description: 'Bentuk Dual Blade sabit amethyst tajam dengan tebasan ungu lebih luas.',
+    description: 'Dwi-belati api biru dingin Velvera dengan tebasan dan Vortex api es.',
     atkBonus: 14,
   },
   {
     id: 'skin_eclipse_edge',
-    name: 'Eclipse Silver Twin Edge',
+    name: 'Crimson Thorn Blades',
     rarity: 'SR',
     category: 'Weapon Skin',
-    description: 'Dual Blade perak-obsidian selaras rambut perak Velvera.',
+    description: 'Dwi-belati duri merah darah Velvera dengan efek badai duri crimson.',
     atkBonus: 16,
   },
   {
@@ -800,9 +801,9 @@ const GACHA_ITEM_EN_DESC: Record<string, string> = {
   char_ren_ssr:
     'Master katana swordsman with tri-color ember slashes, 1/1 HP, Endless MP, Weakness Sight & Blink.',
   skin_amethyst_crescent:
-    'Sharp amethyst crescent dual blades with wide violet slash arcs.',
+    'Cold-blue flame dual daggers transforming Velvera’s Twin Slash, Vortex, and Demon Step into Soulfire.',
   skin_eclipse_edge:
-    'Silver-obsidian dual blades forged to match Velvera’s silver hair.',
+    'Blood-crimson thorny dual blades transforming Velvera’s skills into Crimson Thorn strikes.',
   rune_abyssal_horn:
     'Violet horn crystal rune that empowers Skill Damage by +6%.',
   rune_shadow_feather:
@@ -852,4 +853,61 @@ export function getLocalizedEventBanner(
   }
   return banner;
 }
+
+export type GachaHistorySortMode = 'newest' | 'rarity';
+
+export const GACHA_RARITY_RANK: Record<GachaRarity, number> = {
+  SSR: 3,
+  SR: 2,
+  R: 1,
+};
+
+export interface PullRecordRarityCounts {
+  ALL: number;
+  SSR: number;
+  SR: number;
+  R: number;
+}
+
+export function getPullRecordRarityCounts(records: readonly PullRecord[]): PullRecordRarityCounts {
+  let ssr = 0;
+  let sr = 0;
+  let r = 0;
+  for (let i = 0; i < records.length; i++) {
+    const rar = records[i]?.rarity;
+    if (rar === 'SSR') ssr++;
+    else if (rar === 'SR') sr++;
+    else if (rar === 'R') r++;
+  }
+  return {
+    ALL: records.length,
+    SSR: ssr,
+    SR: sr,
+    R: r,
+  };
+}
+
+export function filterAndSortPullRecords(
+  records: readonly PullRecord[],
+  rarityFilter: 'ALL' | GachaRarity = 'ALL',
+  sortMode: GachaHistorySortMode = 'newest'
+): PullRecord[] {
+  const filtered =
+    rarityFilter === 'ALL'
+      ? [...records]
+      : records.filter((rec) => rec.rarity === rarityFilter);
+
+  filtered.sort((a, b) => {
+    if (sortMode === 'rarity') {
+      const rankDiff = (GACHA_RARITY_RANK[b.rarity] ?? 0) - (GACHA_RARITY_RANK[a.rarity] ?? 0);
+      if (rankDiff !== 0) return rankDiff;
+    }
+    const idxDiff = (b.pullIndex ?? 0) - (a.pullIndex ?? 0);
+    if (idxDiff !== 0) return idxDiff;
+    return (b.timestamp ?? 0) - (a.timestamp ?? 0);
+  });
+
+  return filtered;
+}
+
 

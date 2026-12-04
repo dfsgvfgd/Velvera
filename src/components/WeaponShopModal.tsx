@@ -8,6 +8,7 @@ import {
   formatPctValue,
   getLocalizedCharacterMeta,
   getLocalizedWeaponSubtitle,
+  getVelveraSkinVisualColors,
   LUNA_SCYTHE_ART_PATH,
   LUNA_SCYTHE_STYLES,
   LYRA_CHI_AURA_PATH,
@@ -17,7 +18,6 @@ import {
   REN_KATANA_ART_PATH,
   REN_WEAPON_STYLES,
   SERAPHINA_STAFF_ART_PATH,
-  VELVERA_DUAL_BLADES_ART_PATH,
   WITCH_WEAPON_STYLES,
 } from '../game/progression';
 import type {
@@ -36,6 +36,7 @@ import {
   getLyraSprite,
   getLyriaSprite,
   getRenSprite,
+  getVelveraDualBladeArtCanvas,
   getVelveraSprite,
   getWeaponNpcSprite,
   getWitchSprite,
@@ -79,6 +80,7 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
   const [hoveredRen, setHoveredRen] = useState<RenWeaponId | null>(null);
   const npcCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const velveraBladeArtCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -155,6 +157,28 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
       const dw = Math.round(spr.width * scale);
       const dh = Math.round(spr.height * scale);
       ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+      if (activeTab === 'velvera' && velveraBladeArtCanvasRef.current) {
+        const bc = velveraBladeArtCanvasRef.current;
+        const bctx = bc.getContext('2d');
+        if (bctx) {
+          bctx.imageSmoothingEnabled = false;
+          bctx.clearRect(0, 0, bc.width, bc.height);
+          const art = getVelveraDualBladeArtCanvas(
+            hoveredVelvera ?? save.weapon.style,
+            save.weapon.aura
+          );
+          const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
+          const bw = Math.round(art.width * bs);
+          const bh = Math.round(art.height * bs);
+          bctx.drawImage(
+            art,
+            Math.round((bc.width - bw) * 0.5),
+            Math.round((bc.height - bh) * 0.5),
+            bw,
+            bh
+          );
+        }
+      }
     };
     drawPreview();
     if (activeTab === 'velvera') {
@@ -237,13 +261,15 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
         accentHex: '#F97316',
       };
     }
-    const def = BLADE_STYLES[hoveredVelvera ?? save.weapon.style];
+    const activeStyleId = hoveredVelvera ?? save.weapon.style;
+    const def = BLADE_STYLES[activeStyleId];
+    const vCol = getVelveraSkinVisualColors(activeStyleId, save.weapon.aura);
     return {
       name: def.name,
       atkBonus: def.atkBonus,
       critBonus: def.critBonus,
       speedBonus: def.speedBonus,
-      accentHex: '#C084FC',
+      accentHex: vCol.bright,
     };
   })();
 
@@ -376,6 +402,42 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
     }
     return (Object.keys(BLADE_STYLES) as BladeStyleId[]).map((id) => {
       const st = BLADE_STYLES[id];
+      const theme = getVelveraSkinVisualColors(id, save.weapon.aura).theme;
+      const themeStyles =
+        theme === 'soulfire'
+          ? {
+              activeBg: 'bg-[#081F33]',
+              activeBorder: 'border-[#38BDF8]',
+              buttonBg: 'bg-[#0284C7] hover:bg-[#0EA5E9]',
+              accentText: 'text-[#38BDF8]',
+            }
+          : theme === 'thundersoul'
+            ? {
+                activeBg: 'bg-[#261D07]',
+                activeBorder: 'border-[#FACC15]',
+                buttonBg: 'bg-[#CA8A04] hover:bg-[#EAB308]',
+                accentText: 'text-[#FACC15]',
+              }
+            : theme === 'crimson_thorn'
+              ? {
+                  activeBg: 'bg-[#2B0914]',
+                  activeBorder: 'border-[#F43F5E]',
+                  buttonBg: 'bg-[#E11D48] hover:bg-[#F43F5E]',
+                  accentText: 'text-[#FB7185]',
+                }
+              : theme === 'starfall'
+                ? {
+                    activeBg: 'bg-[#082230]',
+                    activeBorder: 'border-[#22D3EE]',
+                    buttonBg: 'bg-[#0891B2] hover:bg-[#06B6D4]',
+                    accentText: 'text-[#67E8F9]',
+                  }
+                : {
+                    activeBg: 'bg-[#221536]',
+                    activeBorder: 'border-[#C084FC]',
+                    buttonBg: 'bg-[#7E22CE] hover:bg-[#9333EA]',
+                    accentText: 'text-[#C084FC]',
+                  };
       return {
         id,
         name: st.name,
@@ -387,10 +449,7 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
         unlocked: save.unlockedBladeStyles.includes(id),
         equipped: save.weapon.style === id,
         equipLabel: language === 'en' ? 'Equip Dual Blades' : 'Pasang Dual Blade',
-        activeBg: 'bg-[#221536]',
-        activeBorder: 'border-[#C084FC]',
-        buttonBg: 'bg-[#7E22CE] hover:bg-[#9333EA]',
-        accentText: 'text-[#C084FC]',
+        ...themeStyles,
         onHover: (h) => setHoveredVelvera(h ? id : null),
       };
     });
@@ -537,10 +596,15 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
                 </div>
               )}
               {activeTab === 'velvera' && (
-                <div className="w-20 h-[160px] rounded border border-[#C084FC]/45 bg-[#09090E] flex items-center justify-center p-1">
-                  <img
-                    src={VELVERA_DUAL_BLADES_ART_PATH}
-                    alt={language === 'en' ? 'Velvera Dual Blades' : 'Dual Blades Velvera'}
+                <div
+                  className="w-20 h-[160px] rounded border bg-[#09090E] flex items-center justify-center p-1"
+                  style={{ borderColor: `${activePreviewWeapon.accentHex}77` }}
+                >
+                  <canvas
+                    ref={velveraBladeArtCanvasRef}
+                    width={72}
+                    height={148}
+                    aria-label={language === 'en' ? 'Velvera Dual Blades' : 'Dual Blades Velvera'}
                     className="w-full h-full object-contain pixelated"
                   />
                 </div>

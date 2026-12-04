@@ -6,18 +6,222 @@ import {
   SERAPHINA_SKILL_ICON_PATHS,
 } from '../engine/heroSheetAssets';
 import { LUNA_SKILL_ICON_PATHS } from '../engine/lunaAssets';
-import { VELVERA_SKILL_ICON_PATHS } from '../engine/velveraAssets';
-import type { ActiveSkillId, CharacterId, LanguageCode } from '../game/types';
+import {
+  resolveVelveraIconSkinTheme,
+  VELVERA_SKILL_ICON_PATHS,
+} from '../engine/velveraAssets';
+import type { ActiveSkillId, BladeStyleId, CharacterId, LanguageCode, VelveraSkinTheme } from '../game/types';
 
 interface SkillIconProps {
   skillId: ActiveSkillId;
+  bladeStyle?: BladeStyleId;
   className?: string;
 }
 
+const VELVERA_SKIN_ICON_PALETTES: Record<
+  Exclude<VelveraSkinTheme, 'abyss'>,
+  { bg: string; dark: string; mid: string; bright: string; core: string; border: string }
+> = {
+  soulfire: {
+    bg: '#061426',
+    dark: '#0369A1',
+    mid: '#0EA5E9',
+    bright: '#38BDF8',
+    core: '#E0F2FE',
+    border: '#38BDF8',
+  },
+  thundersoul: {
+    bg: '#181204',
+    dark: '#A16207',
+    mid: '#EAB308',
+    bright: '#FACC15',
+    core: '#FEF9C3',
+    border: '#FACC15',
+  },
+  crimson_thorn: {
+    bg: '#18040A',
+    dark: '#7F1D1D',
+    mid: '#BE123C',
+    bright: '#F43F5E',
+    core: '#FFE4E6',
+    border: '#F43F5E',
+  },
+  starfall: {
+    bg: '#050F24',
+    dark: '#0E7490',
+    mid: '#06B6D4',
+    bright: '#67E8F9',
+    core: '#FFFFFF',
+    border: '#67E8F9',
+  },
+};
+
+const VelveraSkinnedSkillSvg: React.FC<{
+  skillId: ActiveSkillId;
+  theme: Exclude<VelveraSkinTheme, 'abyss'>;
+  className: string;
+}> = ({ skillId, theme, className }) => {
+  const pal = VELVERA_SKIN_ICON_PALETTES[theme];
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      shapeRendering="crispEdges"
+      className={`${className} rounded-[4px] select-none pointer-events-none`}
+      data-skill-skin={theme}
+      aria-hidden="true"
+    >
+      <rect width="32" height="32" fill={pal.bg} />
+      <rect x="0.5" y="0.5" width="31" height="31" fill="none" stroke={pal.border} strokeOpacity="0.48" strokeWidth="1" />
+      {skillId === 'abyssal_crescent' && (
+        <>
+          {theme === 'soulfire' && (
+            <>
+              <path d="M5 7C12 4 21 7 26 14C20 11 13 10 7 12Z" fill={pal.mid} />
+              <path d="M7 8C13 6 20 8 24 13C18 11 12 10 8 11Z" fill={pal.core} />
+              <path d="M27 25C20 28 11 25 6 18C12 21 19 22 25 20Z" fill={pal.bright} />
+              <path d="M25 24C19 26 12 24 8 19C14 21 20 22 24 21Z" fill={pal.core} />
+              <rect x="9" y="14" width="2" height="2" fill={pal.bright} />
+              <rect x="21" y="16" width="2" height="2" fill={pal.core} />
+            </>
+          )}
+          {theme === 'thundersoul' && (
+            <>
+              <path d="M5 23L13 14L10 12L26 6L17 17L20 19L5 25Z" fill={pal.mid} />
+              <path d="M7 22L14 15L12 13L24 8L16 16L18 18L7 23Z" fill={pal.core} />
+              <path d="M6 9L14 14L16 11L26 23L16 18L14 20L6 9Z" fill={pal.bright} />
+              <rect x="23" y="8" width="2" height="2" fill="#FFFFFF" />
+              <rect x="7" y="23" width="2" height="2" fill={pal.core} />
+            </>
+          )}
+          {theme === 'crimson_thorn' && (
+            <>
+              <path d="M4 9C11 6 19 10 26 18C19 14 12 12 6 13Z" fill={pal.mid} />
+              <path d="M6 10C12 8 18 11 24 17" stroke={pal.core} strokeWidth="1.5" fill="none" />
+              <path d="M28 23C21 26 13 22 6 14C13 18 20 20 26 19Z" fill={pal.bright} />
+              <path d="M26 22C20 24 14 21 8 15" stroke={pal.core} strokeWidth="1.5" fill="none" />
+              <rect x="11" y="7" width="2" height="2" fill={pal.bright} />
+              <rect x="19" y="22" width="2" height="2" fill={pal.bright} />
+              <rect x="23" y="11" width="2" height="2" fill={pal.mid} />
+              <rect x="8" y="20" width="2" height="2" fill={pal.mid} />
+            </>
+          )}
+          {theme === 'starfall' && (
+            <>
+              <path d="M5 10L21 15L6 13Z" fill={pal.mid} />
+              <path d="M7 11L20 15L9 13Z" fill={pal.core} />
+              <path d="M27 22L11 17L26 19Z" fill={pal.bright} />
+              <path d="M22 6L23 10L27 11L23 12L22 16L21 12L17 11L21 10Z" fill={pal.core} />
+              <path d="M10 18L11 21L14 22L11 23L10 26L9 23L6 22L9 21Z" fill={pal.bright} />
+              <rect x="14" y="9" width="1.5" height="1.5" fill="#FFFFFF" />
+              <rect x="18" y="23" width="1.5" height="1.5" fill="#FFFFFF" />
+            </>
+          )}
+        </>
+      )}
+
+      {skillId === 'void_tempest' && (
+        <>
+          <circle cx="16" cy="16" r="10" fill={pal.dark} fillOpacity="0.65" />
+          <path d="M16 6A10 10 0 0 1 26 16A6 6 0 0 0 16 10Z" fill={pal.mid} />
+          <path d="M26 16A10 10 0 0 1 16 26A6 6 0 0 0 22 16Z" fill={pal.bright} />
+          <path d="M16 26A10 10 0 0 1 6 16A6 6 0 0 0 16 22Z" fill={pal.mid} />
+          <path d="M6 16A10 10 0 0 1 16 6A6 6 0 0 0 10 16Z" fill={pal.bright} />
+          <circle cx="16" cy="16" r="3.5" fill={theme === 'starfall' ? pal.core : pal.bg} stroke={pal.core} strokeWidth="1.2" />
+          {theme === 'soulfire' && (
+            <>
+              <polygon points="7,4 9,7 7,10 5,7" fill={pal.core} />
+              <polygon points="25,4 27,7 25,10 23,7" fill={pal.core} />
+              <polygon points="7,22 9,25 7,28 5,25" fill={pal.bright} />
+              <polygon points="25,22 27,25 25,28 23,25" fill={pal.bright} />
+            </>
+          )}
+          {theme === 'thundersoul' && (
+            <polygon
+              points="16,4 24,7 28,16 24,25 16,28 8,25 4,16 8,7"
+              fill="none"
+              stroke={pal.core}
+              strokeWidth="1.4"
+              strokeDasharray="3 2"
+            />
+          )}
+          {theme === 'crimson_thorn' && (
+            <>
+              <rect x="6" y="6" width="2" height="2" fill={pal.core} />
+              <rect x="24" y="7" width="2" height="2" fill={pal.core} />
+              <rect x="24" y="23" width="2" height="2" fill={pal.core} />
+              <rect x="6" y="23" width="2" height="2" fill={pal.core} />
+            </>
+          )}
+          {theme === 'starfall' && (
+            <>
+              <rect x="7" y="6" width="1.5" height="1.5" fill="#FFFFFF" />
+              <rect x="24" y="8" width="1.5" height="1.5" fill="#FFFFFF" />
+              <rect x="23" y="24" width="1.5" height="1.5" fill="#FFFFFF" />
+              <rect x="7" y="24" width="1.5" height="1.5" fill="#FFFFFF" />
+            </>
+          )}
+        </>
+      )}
+
+      {skillId === 'phantom_blink' && (
+        <>
+          <path d="M4 18H18V22H5Z" fill={pal.mid} />
+          <path d="M6 14H20V18H8Z" fill={pal.bright} />
+          <path d="M10 10H21V13H11Z" fill={pal.core} />
+          {/* Horned demon silhouette */}
+          <path d="M18 6L20 11H24L26 6L27 12L28 24H18L20 16Z" fill="#07070E" stroke={pal.bright} strokeWidth="1" />
+          <rect x="22" y="14" width="2" height="2" fill={pal.core} />
+          <rect x="25" y="14" width="2" height="2" fill={pal.core} />
+          {theme === 'thundersoul' && (
+            <path d="M4 22L11 17L9 15L19 11" stroke={pal.core} strokeWidth="1.6" fill="none" />
+          )}
+          {theme === 'starfall' && (
+            <path d="M25 12L26 15L29 16L26 17L25 20L24 17L21 16L24 15Z" fill={pal.core} />
+          )}
+        </>
+      )}
+
+      {skillId === 'demon_eclipse' && (
+        <>
+          <path d="M16 4L19 16L25 8L22 25H10L7 8L13 16Z" fill={pal.mid} />
+          <path d="M16 7L18 18L22 12L20 25H12L10 12L14 18Z" fill={pal.bright} />
+          <path d="M16 11L18 25H14Z" fill={pal.core} />
+          <path d="M8 26H24" stroke={pal.core} strokeWidth="2" />
+        </>
+      )}
+
+      {skillId === 'soul_rend' && (
+        <>
+          <path
+            d="M16 4L25 8V16C25 22 20 26 16 28C12 26 7 22 7 16V8Z"
+            fill={pal.dark}
+            stroke={pal.bright}
+            strokeWidth="1.8"
+          />
+          <path
+            d="M16 7L22 10V16C22 20 18.5 23 16 24.5C13.5 23 10 20 10 16V10Z"
+            fill="none"
+            stroke={pal.core}
+            strokeWidth="1.4"
+          />
+          <path d="M16 10L17.5 14.5L22 16L17.5 17.5L16 22L14.5 17.5L10 16L14.5 14.5Z" fill={pal.core} />
+        </>
+      )}
+    </svg>
+  );
+};
+
 export const SkillFantasyIcon: React.FC<SkillIconProps> = ({
   skillId,
+  bladeStyle,
   className = 'w-5 h-5',
 }) => {
+  const isVelveraSkill = skillId in VELVERA_SKILL_ICON_PATHS;
+  const velTheme = isVelveraSkill ? resolveVelveraIconSkinTheme(bladeStyle) : 'abyss';
+  if (isVelveraSkill && velTheme !== 'abyss') {
+    return <VelveraSkinnedSkillSvg skillId={skillId} theme={velTheme} className={className} />;
+  }
+
   const pixelIconSrc =
     VELVERA_SKILL_ICON_PATHS[skillId] ??
     LUNA_SKILL_ICON_PATHS[skillId] ??

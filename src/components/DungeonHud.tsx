@@ -32,6 +32,7 @@ import type {
   MobileControlsSettings,
 } from '../game/types';
 import { gameAudio } from '../engine/audio';
+import { getVelveraSkillAccentHex } from '../engine/velveraAssets';
 import { PixelMusicNoteIcon, PixelPlayPauseIcon } from './BgmLibraryModal';
 import { CleanPortrait } from './CleanPortrait';
 import {
@@ -47,6 +48,7 @@ import { SilverCoinIcon, SubSkillIcon } from './ItemSkillIcons';
 interface DungeonHudProps {
   hud: HudSnapshot;
   isPlaying?: boolean;
+  storyBanner?: string | null;
   equippedSkills: [ActiveSkillId, ActiveSkillId, ActiveSkillId];
   keybindings: Keybindings;
   language: LanguageCode;
@@ -98,6 +100,7 @@ function getLayerColor(layer: number): string {
 export const DungeonHud: React.FC<DungeonHudProps> = ({
   hud,
   isPlaying = true,
+  storyBanner = null,
   equippedSkills,
   keybindings,
   language,
@@ -744,6 +747,15 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
           >
             {renderUtilityButtons()}
 
+            {storyBanner && (
+              <div
+                data-testid="hud-story-banner"
+                className="px-2.5 py-0.5 rounded bg-[#231636]/95 border border-[#FACC15]/70 text-[10px] [@media(max-height:520px)]:text-[9px] font-display font-bold text-[#FDE047] truncate max-w-full"
+              >
+                {storyBanner}
+              </div>
+            )}
+
             {hud.isBossRoom && hud.bossName ? (
               renderBossBar()
             ) : (
@@ -1176,6 +1188,10 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
                 const btnId = (`skill${idx + 1}`) as MobileControlButtonId;
+                const dynAccent =
+                  hud.characterId === 'velvera'
+                    ? getVelveraSkillAccentHex(skillId, hud.velveraBladeStyle, def.accentHex)
+                    : def.accentHex;
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -1186,7 +1202,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
                     ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
                     title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
-                    accentHex={def.accentHex}
+                    accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
@@ -1195,7 +1211,11 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                     roleLabel={compactSkillRoleLabel(def.roleLabel, language)}
                     wrapperStyle={getBtnStyle(btnId)}
                   >
-                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                    <SkillFantasyIcon
+                      skillId={skillId}
+                      bladeStyle={hud.velveraBladeStyle}
+                      className="w-full h-full"
+                    />
                   </StoneActionButton>
                 );
               })}
@@ -1293,6 +1313,10 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                 const maxCd = hud.skillMaxCooldowns[idx] ?? def.cooldown;
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
+                const dynAccent =
+                  hud.characterId === 'velvera'
+                    ? getVelveraSkillAccentHex(skillId, hud.velveraBladeStyle, def.accentHex)
+                    : def.accentHex;
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -1300,7 +1324,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
                     ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
                     title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
-                    accentHex={def.accentHex}
+                    accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
@@ -1308,7 +1332,11 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}MP`}
                     roleLabel={compactSkillRoleLabel(def.roleLabel, language)}
                   >
-                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                    <SkillFantasyIcon
+                      skillId={skillId}
+                      bladeStyle={hud.velveraBladeStyle}
+                      className="w-full h-full"
+                    />
                   </StoneActionButton>
                 );
               })}

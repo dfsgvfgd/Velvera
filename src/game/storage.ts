@@ -1,3 +1,4 @@
+import { createInitialStoryProgress, sanitizeStoryProgress } from './story';
 import type {
   CharacterId,
   DailyQuestState,
@@ -486,6 +487,7 @@ export function createInitialSaveData(): SaveData {
     mobileControls: normalizeMobileControls(DEFAULT_MOBILE_CONTROLS),
     keybindings: { ...DEFAULT_KEYBINDINGS },
     savedDungeonRun: null,
+    storyProgress: createInitialStoryProgress(),
   };
 }
 
@@ -804,6 +806,7 @@ export function loadSaveData(): SaveData {
       seenEventIds: safeStringList(parsed.seenEventIds, []),
       claimedEventRewardIds: safeStringList(parsed.claimedEventRewardIds, []),
       savedDungeonRun: sanitizeSavedDungeonRun(parsed.savedDungeonRun),
+      storyProgress: sanitizeStoryProgress(parsed.storyProgress),
     };
   } catch (err) {
     console.error('[storage] Failed to load SaveData cleanly; falling back to defaults:', err);

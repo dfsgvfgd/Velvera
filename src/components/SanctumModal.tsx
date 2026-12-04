@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpDown,
   Bell,
   BookOpen,
   Calendar,
@@ -22,8 +23,10 @@ import {
   DAILY_LOGIN_REWARDS,
   DAILY_QUESTS,
   EVENT_BANNERS,
+  filterAndSortPullRecords,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
+  type GachaHistorySortMode,
   GEMS_ADS_DAILY_LIMIT,
   GEMS_ADS_REWARD_GEMS,
   getAchievementProgress,
@@ -32,6 +35,7 @@ import {
   getLocalizedDailyRewardLabel,
   getLocalizedEventBanner,
   getNextClaimableDailyDay,
+  getPullRecordRarityCounts,
   getRemainingGemsAdsCount,
   HARD_PITY_LIMIT,
   SOFT_PITY_START,
@@ -56,6 +60,7 @@ import {
   getLocalizedCharacterMeta,
   getLocalizedWeaponEnchant,
   getLocalizedWeaponSubtitle,
+  getVelveraSkinVisualColors,
   LUNA_SCYTHE_ART_PATH,
   LUNA_SCYTHE_STYLES,
   LYRA_CHI_AURA_PATH,
@@ -67,7 +72,6 @@ import {
   REN_PASSIVE_SKILLS,
   REN_WEAPON_STYLES,
   SERAPHINA_STAFF_ART_PATH,
-  VELVERA_DUAL_BLADES_ART_PATH,
   WEAPON_ENCHANTS,
   WITCH_WEAPON_STYLES,
 } from '../game/progression';
@@ -99,6 +103,7 @@ import {
   getLyriaSprite,
   getMonsterSprite,
   getRenSprite,
+  getVelveraDualBladeArtCanvas,
   getVelveraSprite,
   getWitchSprite,
 } from '../engine/pixelSprites';
@@ -107,7 +112,14 @@ import {
   subscribeHeroSheetAssetsReady,
 } from '../engine/heroSheetAssets';
 import { subscribeLunaAssetsReady } from '../engine/lunaAssets';
-import { subscribeVelveraAssetsReady } from '../engine/velveraAssets';
+import {
+  subscribeMonsterAssetsReady,
+  subscribeMonsterPreviewTick,
+} from '../engine/monsterAssets';
+import {
+  getVelveraSkillAccentHex,
+  subscribeVelveraAssetsReady,
+} from '../engine/velveraAssets';
 import { CleanPortrait } from './CleanPortrait';
 import { SkillFantasyIcon } from './FantasyActionUi';
 import { PassivePixelIcon } from './PassivePixelIcon';
@@ -128,8 +140,9 @@ const MonsterPreviewCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterT
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    let tick = 0;
-    const renderFrame = () => {
+    let lastTick = 0;
+    const renderFrame = (tick: number = lastTick) => {
+      lastTick = tick;
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, c.width, c.height);
       const frame = tick % 4;
@@ -140,12 +153,12 @@ const MonsterPreviewCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterT
       const dh = Math.round(spr.height * scale);
       ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
     };
-    renderFrame();
-    const timer = window.setInterval(() => {
-      tick = (tick + 1) % (PREVIEW_POSES.length * 4);
-      renderFrame();
-    }, 160);
-    return () => window.clearInterval(timer);
+    const unsubTick = subscribeMonsterPreviewTick(renderFrame);
+    const unsubMonster = subscribeMonsterAssetsReady(() => renderFrame(lastTick));
+    return () => {
+      unsubTick();
+      unsubMonster();
+    };
   }, [monsterType]);
 
   return (
@@ -233,11 +246,15 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onWatchGemsAdRef.current = onWatchGemsAd;
   const [showHistory, setShowHistory] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<'ALL' | GachaRarity>('ALL');
+  const [historySort, setHistorySort] = useState<GachaHistorySortMode>('newest');
+  const [latestFilter, setLatestFilter] = useState<'ALL' | GachaRarity>('ALL');
+  const [latestSort, setLatestSort] = useState<GachaHistorySortMode>('newest');
   const [selectedSkillSlot, setSelectedSkillSlot] = useState<0 | 1 | 2>(0);
   const [inspectedHero, setInspectedHero] = useState<CharacterId>(
     save.selectedCharacter ?? 'velvera'
   );
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const velveraBladeArtCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const stopAdPlayback = () => {
     if (adTimerRef.current !== null) {
@@ -332,6 +349,25 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
         dw,
         dh
       );
+      if (save.selectedCharacter === 'velvera' && velveraBladeArtCanvasRef.current) {
+        const bc = velveraBladeArtCanvasRef.current;
+        const bctx = bc.getContext('2d');
+        if (bctx) {
+          bctx.imageSmoothingEnabled = false;
+          bctx.clearRect(0, 0, bc.width, bc.height);
+          const art = getVelveraDualBladeArtCanvas(save.weapon.style, save.weapon.aura);
+          const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
+          const bw = Math.round(art.width * bs);
+          const bh = Math.round(art.height * bs);
+          bctx.drawImage(
+            art,
+            Math.round((bc.width - bw) * 0.5),
+            Math.round((bc.height - bh) * 0.5),
+            bw,
+            bh
+          );
+        }
+      }
     };
     drawPreview();
     if (save.selectedCharacter === 'velvera') {
@@ -379,9 +415,10 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   const todayKey = getTodayDateKey();
   const nextDailyDay = getNextClaimableDailyDay(save, todayKey);
 
-  const filteredHistory = save.pullHistory.filter((r) =>
-    historyFilter === 'ALL' ? true : r.rarity === historyFilter
-  );
+  const latestCounts = getPullRecordRarityCounts(latestPulls);
+  const filteredLatestPulls = filterAndSortPullRecords(latestPulls, latestFilter, latestSort);
+  const historyCounts = getPullRecordRarityCounts(save.pullHistory);
+  const filteredHistory = filterAndSortPullRecords(save.pullHistory, historyFilter, historySort);
 
   const t = getUiStrings(language);
   const navConfig = getSanctumNavForScope(scope);
@@ -775,13 +812,62 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       </div>
                     </div>
 
-                    {/* Latest Pull Reveal */}
+                    {/* Latest Pull Reveal (Pull Record) */}
                     <div
                       data-testid="gacha-latest-results"
                       className="border-t border-[#252838] pt-2 [@media(max-height:520px)]:pt-1.5"
                     >
-                      <div className="text-[10.5px] font-semibold text-[#94A3B8] mb-1">
-                        {language === 'en' ? 'Latest Pull Results' : 'Hasil Tarikan Terakhir'}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1.5 [@media(max-height:520px)]:mb-1">
+                        <div className="text-[10.5px] font-semibold text-[#94A3B8]">
+                          {language === 'en' ? 'Pull Record' : 'Catatan Tarikan'}
+                        </div>
+                        {latestPulls.length > 0 && (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <div className="flex items-center gap-0.5 p-0.5 bg-[#141621] border border-[#252838] rounded">
+                              {(['ALL', 'SSR', 'SR', 'R'] as const).map((r) => (
+                                <button
+                                  key={r}
+                                  type="button"
+                                  data-testid={`gacha-latest-filter-${r}`}
+                                  onClick={() => setLatestFilter(r)}
+                                  className={`px-1.5 py-[1px] text-[9px] font-semibold rounded cursor-pointer transition-colors ${
+                                    latestFilter === r
+                                      ? r === 'SSR'
+                                        ? 'bg-[#B45309] text-[#FEF08A]'
+                                        : 'bg-[#7E22CE] text-white'
+                                      : 'text-[#94A3B8] hover:text-white'
+                                  }`}
+                                >
+                                  {r === 'ALL' ? (language === 'en' ? 'All' : 'Semua') : r}
+                                  <span className="ml-0.5 font-mono-num opacity-80">
+                                    ({latestCounts[r]})
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="gacha-latest-sort-toggle"
+                              onClick={() =>
+                                setLatestSort((prev) => (prev === 'newest' ? 'rarity' : 'newest'))
+                              }
+                              className={`inline-flex items-center gap-1 px-1.5 py-[2px] text-[9px] font-semibold rounded border cursor-pointer transition-colors ${
+                                latestSort === 'rarity'
+                                  ? 'bg-[#2B1740] border-[#FACC15]/60 text-[#FDE047]'
+                                  : 'bg-[#141621] border-[#252838] text-[#CBD5E1] hover:text-white'
+                              }`}
+                            >
+                              <ArrowUpDown className="w-2.5 h-2.5" />
+                              <span>
+                                {latestSort === 'rarity'
+                                  ? 'SSR → R'
+                                  : language === 'en'
+                                    ? 'Newest'
+                                    : 'Terbaru'}
+                              </span>
+                            </button>
+                          </div>
+                        )}
                       </div>
                       {latestPulls.length === 0 ? (
                         <p className="text-[10.5px] text-[#64748B] leading-snug">
@@ -789,11 +875,22 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                             ? 'Claim Abyssal Gems from Daily Login or Events, then summon!'
                             : 'Klaim Abyssal Gems dari Login Harian atau Event lalu lakukan tarikan!'}
                         </p>
+                      ) : filteredLatestPulls.length === 0 ? (
+                        <p
+                          data-testid="gacha-latest-empty"
+                          className="text-[10.5px] text-[#64748B] leading-snug py-1"
+                        >
+                          {language === 'en'
+                            ? `No ${latestFilter} pulls in this record.`
+                            : `Tidak ada hasil ${latestFilter} pada tarikan ini.`}
+                        </p>
                       ) : (
                         <div className="grid grid-cols-5 gap-1">
-                          {latestPulls.map((rec) => (
+                          {filteredLatestPulls.map((rec) => (
                             <div
                               key={rec.id}
+                              data-testid="gacha-latest-card"
+                              data-rarity={rec.rarity}
                               className={`p-1 [@media(max-height:520px)]:px-1 [@media(max-height:520px)]:py-0.5 rounded border text-left ${
                                 rec.rarity === 'SSR'
                                   ? 'bg-[#2B1740] border-[#FACC15]'
@@ -802,7 +899,15 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                     : 'bg-[#141621] border-[#2C3042]'
                               }`}
                             >
-                              <div className="font-mono-num text-[9.5px] font-bold text-[#FACC15] leading-none">
+                              <div
+                                className={`font-mono-num text-[9.5px] font-bold leading-none ${
+                                  rec.rarity === 'SSR'
+                                    ? 'text-[#FACC15]'
+                                    : rec.rarity === 'SR'
+                                      ? 'text-[#C084FC]'
+                                      : 'text-[#94A3B8]'
+                                }`}
+                              >
                                 {rec.rarity}
                               </div>
                               <div className="text-[9.5px] font-semibold text-[#F8FAFC] truncate mt-0.5 leading-tight">
@@ -824,31 +929,63 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                 </div>
               ) : (
                 /* Pull History Panel */
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                <div data-testid="gacha-history-panel" className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <h3 className="font-display text-base font-bold text-[#F8FAFC]">
                       {language === 'en' ? 'Gacha Pull History' : 'Riwayat Tarikan Gacha'}
                     </h3>
-                    <div className="flex items-center gap-1 p-1 bg-[#141621] rounded">
-                      {(['ALL', 'SSR', 'SR', 'R'] as const).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setHistoryFilter(r)}
-                          className={`px-3 py-1 text-xs font-semibold rounded cursor-pointer ${
-                            historyFilter === r
-                              ? 'bg-[#7E22CE] text-white'
-                              : 'text-[#94A3B8] hover:text-white'
-                          }`}
-                        >
-                          {r === 'ALL' ? (language === 'en' ? 'All' : 'Semua') : r}
-                        </button>
-                      ))}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1 p-1 bg-[#141621] border border-[#252838] rounded">
+                        {(['ALL', 'SSR', 'SR', 'R'] as const).map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            data-testid={`gacha-history-filter-${r}`}
+                            onClick={() => setHistoryFilter(r)}
+                            className={`px-2.5 py-1 text-xs font-semibold rounded cursor-pointer transition-colors ${
+                              historyFilter === r
+                                ? r === 'SSR'
+                                  ? 'bg-[#B45309] text-[#FEF08A]'
+                                  : 'bg-[#7E22CE] text-white'
+                                : 'text-[#94A3B8] hover:text-white'
+                            }`}
+                          >
+                            {r === 'ALL' ? (language === 'en' ? 'All' : 'Semua') : r}
+                            <span className="ml-1 font-mono-num text-[11px] opacity-85">
+                              ({historyCounts[r]})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        data-testid="gacha-history-sort-toggle"
+                        onClick={() =>
+                          setHistorySort((prev) => (prev === 'newest' ? 'rarity' : 'newest'))
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded border cursor-pointer transition-colors ${
+                          historySort === 'rarity'
+                            ? 'bg-[#2B1740] border-[#FACC15]/60 text-[#FDE047]'
+                            : 'bg-[#141621] border-[#252838] text-[#CBD5E1] hover:text-white'
+                        }`}
+                      >
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        <span>
+                          {historySort === 'rarity'
+                            ? 'Rarity: SSR → SR → R'
+                            : language === 'en'
+                              ? 'Order: Newest'
+                              : 'Urutan: Terbaru'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
                   {filteredHistory.length === 0 ? (
-                    <p className="text-sm text-[#64748B] py-8 text-center">
+                    <p
+                      data-testid="gacha-history-empty"
+                      className="text-sm text-[#64748B] py-8 text-center"
+                    >
                       {language === 'en'
                         ? 'No pull history found for this filter.'
                         : 'Belum ada riwayat tarikan untuk filter ini.'}
@@ -873,7 +1010,12 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                         </thead>
                         <tbody className="divide-y divide-[#1E2130]">
                           {filteredHistory.slice(0, 40).map((row) => (
-                            <tr key={row.id} className="hover:bg-[#141622]">
+                            <tr
+                              key={row.id}
+                              data-testid="gacha-history-row"
+                              data-rarity={row.rarity}
+                              className="hover:bg-[#141622]"
+                            >
                               <td className="py-2 px-3 font-mono-num text-[#94A3B8]">
                                 {row.pullIndex}
                               </td>
@@ -1011,15 +1153,23 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       />
                     </div>
                   )}
-                  {!isLuna && !isLyra && !isWitch && !isLyria && !isRen && (
-                    <div className="w-24 h-[170px] [@media(max-height:520px)]:h-[120px] [@media(max-height:520px)]:w-20 rounded border border-[#C084FC]/45 bg-[#0B0C12] flex items-center justify-center p-1.5">
-                      <img
-                        src={VELVERA_DUAL_BLADES_ART_PATH}
-                        alt={language === 'en' ? 'Velvera Dual Blades' : 'Dual Blades Velvera'}
-                        className="w-full h-full object-contain pixelated"
-                      />
-                    </div>
-                  )}
+                  {!isLuna && !isLyra && !isWitch && !isLyria && !isRen && (() => {
+                    const vCol = getVelveraSkinVisualColors(save.weapon.style, save.weapon.aura);
+                    return (
+                      <div
+                        className="w-24 h-[170px] [@media(max-height:520px)]:h-[120px] [@media(max-height:520px)]:w-20 rounded border bg-[#0B0C12] flex items-center justify-center p-1.5"
+                        style={{ borderColor: `${vCol.bright}77` }}
+                      >
+                        <canvas
+                          ref={velveraBladeArtCanvasRef}
+                          width={84}
+                          height={156}
+                          aria-label={language === 'en' ? 'Velvera Dual Blades' : 'Dual Blades Velvera'}
+                          className="w-full h-full object-contain pixelated"
+                        />
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="w-full space-y-1.5 sm:space-y-2 text-xs font-mono-num">
@@ -1278,6 +1428,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                           const st = BLADE_STYLES[id];
                           const unlocked = save.unlockedBladeStyles.includes(id);
                           const selected = save.weapon.style === id;
+                          const skinCol = getVelveraSkinVisualColors(id, save.weapon.aura);
                           return (
                             <button
                               key={id}
@@ -1286,13 +1437,26 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                               onClick={() => onChangeWeaponStyle(id)}
                               className={`p-2.5 sm:p-3 rounded border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                                 selected
-                                  ? 'bg-[#221536] border-[#C084FC]'
+                                  ? 'bg-[#171326]'
                                   : 'bg-[#131520] border-[#26293A] hover:border-[#8A7656]'
                               }`}
+                              style={
+                                selected
+                                  ? {
+                                      borderColor: skinCol.bright,
+                                      backgroundColor: skinCol.vfxBgDark,
+                                    }
+                                  : undefined
+                              }
                             >
                               <div className="flex items-center justify-between text-xs font-bold text-[#F8FAFC]">
                                 <span>{st.name}</span>
-                                <span className="font-mono-num text-[#C084FC]">+{st.atkBonus} ATK</span>
+                                <span
+                                  className="font-mono-num"
+                                  style={{ color: skinCol.bright }}
+                                >
+                                  +{st.atkBonus} ATK
+                                </span>
                               </div>
                               <div className="text-[11px] text-[#94A3B8] mt-1">
                                 {unlocked
@@ -1780,6 +1944,10 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                     >
                       {viewedActiveSkills.map((skillId) => {
                         const def = getLocalizedActiveSkill(skillId, language);
+                        const skillAccentHex =
+                          viewedHero === 'velvera'
+                            ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
+                            : def.accentHex;
                         const lv = save.skillLevels[skillId] ?? 0;
                         const equippedIdx = activeBar.indexOf(skillId);
                         const targetSlot = viewedIsRen ? 0 : selectedSkillSlot;
@@ -1803,9 +1971,13 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                 <div className="flex items-center gap-2 min-w-0">
                                   <div
                                     className="w-9 h-9 [@media(max-height:520px)]:w-8 [@media(max-height:520px)]:h-8 rounded-[4px] border border-[#8A7656]/60 bg-[#080A12] flex items-center justify-center shrink-0 overflow-hidden"
-                                    style={{ color: def.accentHex }}
+                                    style={{ color: skillAccentHex }}
                                   >
-                                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                                    <SkillFantasyIcon
+                                      skillId={skillId}
+                                      bladeStyle={viewedHero === 'velvera' ? save.weapon.style : undefined}
+                                      className="w-full h-full"
+                                    />
                                   </div>
                                   <span className="text-xs font-bold text-[#F8FAFC] leading-tight line-clamp-1">
                                     {def.name}
@@ -1813,7 +1985,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                 </div>
                                 <span
                                   className="font-mono-num text-[11px] font-bold shrink-0"
-                                  style={{ color: def.accentHex }}
+                                  style={{ color: skillAccentHex }}
                                 >
                                   {lv > 0
                                     ? `Lv.${lv}/${MAX_ACTIVE_SKILL_LEVEL}`

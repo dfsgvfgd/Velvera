@@ -31,11 +31,19 @@ export type MonsterType =
   | 'crimson_cultist'
   | 'mana_leech';
 
+export type VelveraSkinTheme =
+  | 'abyss'
+  | 'soulfire'
+  | 'thundersoul'
+  | 'crimson_thorn'
+  | 'starfall';
+
 export type BladeStyleId =
   | 'abyss_fang'
   | 'amethyst_crescent'
   | 'obsidian_claw'
-  | 'eclipse_edge';
+  | 'eclipse_edge'
+  | 'starfall_reaver';
 
 export type LyraWeaponId =
   | 'iron_knuckle'
@@ -617,6 +625,57 @@ export interface SaveData {
   mobileControls: MobileControlsSettings;
   keybindings: Keybindings;
   savedDungeonRun?: SavedDungeonRun | null;
+  storyProgress?: Record<CharacterId, StoryProgressEntry>;
+}
+
+export type StoryLocationTag = 'luar_kuil' | 'dalam_kuil';
+
+export interface StoryDialogueLine {
+  speakerId: CharacterId | 'narrator' | 'boss';
+  speakerNameId: string;
+  speakerNameEn: string;
+  textId: string;
+  textEn: string;
+}
+
+export interface StoryChapterDef {
+  chapterNumber: number; // 1..4
+  stageNumber: number; // Dungeon stage mapping (e.g. 1, 3, 5, 8)
+  startSubStage: number; // e.g. 4 -> enters boss at 5
+  endSubStage: number; // e.g. 5
+  locationTag: StoryLocationTag;
+  locationLabelId: string;
+  locationLabelEn: string;
+  titleId: string;
+  titleEn: string;
+  summaryId: string;
+  summaryEn: string;
+  rewardGems: number;
+  rewardGold: number;
+  rewardEssence: number;
+  prologue: StoryDialogueLine[];
+  outro: StoryDialogueLine[];
+}
+
+export interface StoryCharacterCampaign {
+  characterId: CharacterId;
+  epithetId: string;
+  epithetEn: string;
+  backstoryId: string;
+  backstoryEn: string;
+  specialRuleNoteId?: string;
+  specialRuleNoteEn?: string;
+  epilogueTitleId: string;
+  epilogueTitleEn: string;
+  epilogueLines: StoryDialogueLine[];
+  chapters: StoryChapterDef[];
+}
+
+export interface StoryProgressEntry {
+  unlockedChapter: number; // 1..4
+  completedChapters: number[]; // sorted unique 1..4
+  storyCompleted: boolean;
+  lastPlayedAt?: number;
 }
 
 export type StageWeatherType =
@@ -690,6 +749,7 @@ export interface ComboChainHudSnapshot {
 
 export interface HudSnapshot {
   characterId: CharacterId;
+  velveraBladeStyle?: BladeStyleId;
   lobbyRoom: LobbyRoomId;
   lobbyTransition?: {
     phase: 'none' | 'fade_out' | 'hold' | 'fade_in';

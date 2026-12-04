@@ -24,7 +24,7 @@ export const LUNA_SKILL_ICON_PATHS: Partial<Record<ActiveSkillId, string>> = {
 
 export function getLunaPoseKey(frame: string): LunaPoseKey {
   if (frame === 'jump' || frame === 'fall') return 'jump';
-  if (frame.startsWith('run') || frame === 'dash') {
+  if (frame.startsWith('walk') || frame.startsWith('run') || frame === 'dash') {
     return 'run';
   }
   if (frame === 'slash1') return 'slash';

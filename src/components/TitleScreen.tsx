@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogOut, Play, RotateCcw, Settings } from 'lucide-react';
+import { BookOpen, LogOut, Play, RotateCcw, Settings } from 'lucide-react';
 import { getUiStrings } from '../game/i18n';
 import type { LanguageCode } from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,6 +9,7 @@ interface TitleScreenProps {
   language?: LanguageCode;
   onPlayNewGame: () => void;
   onContinue: () => void;
+  onOpenStoryMode?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -21,6 +22,7 @@ interface TabletButtonProps {
   isPrimary?: boolean;
   isDangerHover?: boolean;
   dataStart?: boolean;
+  testId?: string;
 }
 
 const BasaltTabletButton: React.FC<TabletButtonProps> = ({
@@ -32,15 +34,17 @@ const BasaltTabletButton: React.FC<TabletButtonProps> = ({
   isPrimary = false,
   isDangerHover = false,
   dataStart,
+  testId,
 }) => {
   return (
     <button
       type="button"
       data-start={dataStart ? 'true' : undefined}
+      data-testid={testId}
       disabled={disabled}
       aria-disabled={disabled}
       onClick={onClick}
-      className={`group relative w-full h-[64px] [@media(max-height:520px)]:h-[44px] flex items-center text-left transition-transform duration-150 select-none ${
+      className={`group relative w-full h-[58px] [@media(max-height:520px)]:h-[38px] flex items-center text-left transition-transform duration-150 select-none ${
         disabled
           ? 'opacity-65 cursor-not-allowed'
           : 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5'
@@ -197,6 +201,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   language = 'id',
   onPlayNewGame,
   onContinue,
+  onOpenStoryMode,
   onOpenSettings,
 }) => {
   const [exitOverlayOpen, setExitOverlayOpen] = useState(false);
@@ -259,20 +264,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <h1 className="font-display text-5xl sm:text-6xl [@media(max-height:520px)]:text-3xl [@media(max-height:520px)]:leading-none font-extrabold tracking-[0.14em] text-[#F8FAFC] drop-shadow-[0_6px_24px_rgba(0,0,0,0.9)]">
           VELVERA
         </h1>
-        <div className="font-display text-xs sm:text-sm [@media(max-height:520px)]:text-[11px] font-semibold uppercase tracking-[0.3em] text-[#C084FC] mt-2 mb-7 [@media(max-height:520px)]:mt-0.5 [@media(max-height:520px)]:mb-2.5 hud-stroke">
+        <div className="font-display text-xs sm:text-sm [@media(max-height:520px)]:text-[11px] font-semibold uppercase tracking-[0.3em] text-[#C084FC] mt-2 mb-5 [@media(max-height:520px)]:mt-0.5 [@media(max-height:520px)]:mb-2 hud-stroke">
           Abyssal Sanctuary
         </div>
 
-        <div className="w-full max-w-[310px] [@media(max-height:520px)]:max-w-[270px] flex flex-col gap-3 [@media(max-height:520px)]:gap-1.5">
+        <div className="w-full max-w-[310px] [@media(max-height:520px)]:max-w-[270px] flex flex-col gap-2.5 [@media(max-height:520px)]:gap-1">
           <BasaltTabletButton
             dataStart
             isPrimary
+            testId="title-new-game-btn"
             label={language === 'en' ? 'Play New Game' : 'Main Baru'}
             icon={<Play className="w-4 h-4 fill-current" />}
             onClick={onPlayNewGame}
           />
 
           <BasaltTabletButton
+            testId="title-continue-btn"
             disabled={!hasSave}
             label={language === 'en' ? 'Continue' : 'Lanjutkan'}
             subLabel={
@@ -286,13 +293,24 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             onClick={onContinue}
           />
 
+          {onOpenStoryMode && (
+            <BasaltTabletButton
+              testId="title-story-btn"
+              label={t.storyModeBtn}
+              icon={<BookOpen className="w-4 h-4" />}
+              onClick={onOpenStoryMode}
+            />
+          )}
+
           <BasaltTabletButton
+            testId="title-settings-btn"
             label={t.settings}
             icon={<Settings className="w-4 h-4" />}
             onClick={onOpenSettings}
           />
 
           <BasaltTabletButton
+            testId="title-exit-btn"
             isDangerHover
             label={language === 'en' ? 'Exit' : 'Keluar'}
             icon={<LogOut className="w-4 h-4" />}

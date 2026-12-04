@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Skull, Sparkles, X } from 'lucide-react';
+import {
+  subscribeMonsterAssetsReady,
+  subscribeMonsterPreviewTick,
+} from '../engine/monsterAssets';
 import { type EnemyAnimPose, getMonsterSprite } from '../engine/pixelSprites';
 import {
   getItemCategoryLabel,
@@ -40,8 +44,9 @@ const CatalogMonsterSpriteCanvas: React.FC<{ monsterType: MonsterType }> = ({ mo
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    let tick = 0;
-    const renderFrame = () => {
+    let lastTick = 0;
+    const renderFrame = (tick: number = lastTick) => {
+      lastTick = tick;
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, c.width, c.height);
       const frame = tick % 4;
@@ -52,12 +57,12 @@ const CatalogMonsterSpriteCanvas: React.FC<{ monsterType: MonsterType }> = ({ mo
       const dh = Math.round(spr.height * scale);
       ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
     };
-    renderFrame();
-    const timer = window.setInterval(() => {
-      tick = (tick + 1) % (CATALOG_POSES.length * 4);
-      renderFrame();
-    }, 160);
-    return () => window.clearInterval(timer);
+    const unsubTick = subscribeMonsterPreviewTick(renderFrame);
+    const unsubMonster = subscribeMonsterAssetsReady(() => renderFrame(lastTick));
+    return () => {
+      unsubTick();
+      unsubMonster();
+    };
   }, [monsterType]);
 
   return (

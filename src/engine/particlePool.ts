@@ -90,6 +90,31 @@ export interface PooledAfterimage {
   tint: string;
 }
 
+export interface PooledSlotCursor {
+  value: number;
+}
+
+/**
+ * Zero-GC fixed-capacity slot acquisition: prefers inactive slots first,
+ * falling back to ring-buffer overwrite of the oldest slot when saturated.
+ */
+export function acquirePooledSlot<T extends { active: boolean }>(
+  pool: readonly T[],
+  cursor: PooledSlotCursor
+): T {
+  const len = pool.length;
+  for (let offset = 0; offset < len; offset++) {
+    const idx = (cursor.value + offset) % len;
+    if (!pool[idx].active) {
+      cursor.value = (idx + 1) % len;
+      return pool[idx];
+    }
+  }
+  const slot = pool[cursor.value % len];
+  cursor.value = (cursor.value + 1) % len;
+  return slot;
+}
+
 /**
  * Zero-GC fixed-capacity ring buffers for smooth 60fps performance on mid-range mobile devices.
  */
@@ -108,10 +133,10 @@ export class VisualPool {
   private iCursor = 0;
 
   constructor(
-    particleCap = 420,
-    arcCap = 28,
-    textCap = 72,
-    afterimageCap = 18
+    particleCap = 240,
+    arcCap = 22,
+    textCap = 44,
+    afterimageCap = 14
   ) {
     for (let i = 0; i < particleCap; i++) {
       this.particles.push({
@@ -183,6 +208,31 @@ export class VisualPool {
     for (let i = 0; i < this.afterimages.length; i++) this.afterimages[i].active = false;
   }
 
+  getActiveStats(): {
+    activeParticles: number;
+    activeArcs: number;
+    activeTexts: number;
+    activeAfterimages: number;
+  } {
+    let activeParticles = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      if (this.particles[i].active) activeParticles++;
+    }
+    let activeArcs = 0;
+    for (let i = 0; i < this.arcs.length; i++) {
+      if (this.arcs[i].active) activeArcs++;
+    }
+    let activeTexts = 0;
+    for (let i = 0; i < this.texts.length; i++) {
+      if (this.texts[i].active) activeTexts++;
+    }
+    let activeAfterimages = 0;
+    for (let i = 0; i < this.afterimages.length; i++) {
+      if (this.afterimages[i].active) activeAfterimages++;
+    }
+    return { activeParticles, activeArcs, activeTexts, activeAfterimages };
+  }
+
   spawnParticle(
     x: number,
     y: number,
@@ -219,7 +269,8 @@ export class VisualPool {
     size = 4,
     additive = false
   ): void {
-    for (let i = 0; i < count; i++) {
+    const cappedCount = Math.min(24, Math.max(1, count));
+    for (let i = 0; i < cappedCount; i++) {
       const ang = Math.random() * Math.PI * 2;
       const spd = speedMin + Math.random() * (speedMax - speedMin);
       const col = colors[i % colors.length];
@@ -368,12 +419,20 @@ export class VisualPool {
     }
   }
 
-  render(ctx: CanvasRenderingContext2D): void {
+  render(
+    ctx: CanvasRenderingContext2D,
+    viewLeft = -Infinity,
+    viewRight = Infinity
+  ): void {
+    const cullLeft = viewLeft - 90;
+    const cullRight = viewRight + 90;
+
     // 1. Tapered Crescent Slash Arcs (Basic vs Skill vs Sub-Skill hierarchy)
-    const ARC_SEGMENTS = 14;
+    const ARC_SEGMENTS = 12;
     for (let i = 0; i < this.arcs.length; i++) {
       const a = this.arcs[i];
       if (!a.active) continue;
+      if (a.x + a.radius < cullLeft || a.x - a.radius > cullRight) continue;
       const alpha = Math.max(0, a.life / a.maxLife);
       const progress = 1 - alpha;
       ctx.save();
@@ -381,21 +440,45 @@ export class VisualPool {
       ctx.scale(a.facing, 1);
 
       if (a.variant === 'sub') {
-        // Compact, clean distinct ring for auto sub-skills without obscuring actors
-        ctx.globalAlpha = alpha * 0.48;
-        ctx.strokeStyle = a.glowColor;
-        ctx.lineWidth = Math.max(3, a.thickness * 0.85);
-        ctx.setLineDash([10, 6]);
+        // Compact, sharp tapered crescent for auto sub-skills without obscuring actors
+        const subSpan = a.angleEnd - a.angleStart;
+        const subR = a.radius * (0.86 + progress * 0.22);
+        const subThick = Math.max(4, a.thickness * 1.15) * alpha;
         ctx.beginPath();
-        ctx.arc(0, 0, a.radius * (0.85 + progress * 0.25), a.angleStart, a.angleEnd);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        for (let s = 0; s <= 8; s++) {
+          const t = s / 8;
+          const ang = a.angleStart + subSpan * t;
+          const bulge = Math.sin(t * Math.PI) * subThick;
+          const ro = subR + bulge * 0.45;
+          const px = Math.cos(ang) * ro;
+          const py = Math.sin(ang) * ro;
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        for (let s = 8; s >= 0; s--) {
+          const t = s / 8;
+          const ang = a.angleStart + subSpan * t;
+          const bulge = Math.sin(t * Math.PI) * subThick;
+          const ri = Math.max(6, subR - bulge * 0.72);
+          ctx.lineTo(Math.cos(ang) * ri, Math.sin(ang) * ri);
+        }
+        ctx.closePath();
 
-        ctx.globalAlpha = alpha * 0.85;
-        ctx.strokeStyle = a.coreColor;
+        ctx.globalAlpha = alpha * 0.48;
+        ctx.strokeStyle = '#090714';
         ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.fillStyle = a.glowColor;
+        ctx.fill();
+
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = a.coreColor;
+        ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.arc(0, 0, a.radius * (0.82 + progress * 0.25), a.angleStart, a.angleEnd);
+        ctx.arc(0, 0, subR + subThick * 0.28, a.angleStart + subSpan * 0.12, a.angleEnd - subSpan * 0.12);
         ctx.stroke();
         ctx.restore();
         continue;
@@ -428,21 +511,21 @@ export class VisualPool {
       ctx.closePath();
 
       // Subtle dark outer contrast edge so luminous slash pops over dark stone & fire
-      ctx.globalAlpha = alpha * 0.5;
+      ctx.globalAlpha = alpha * 0.56;
       ctx.strokeStyle = '#090714';
-      ctx.lineWidth = a.variant === 'skill' ? 4 : 2.5;
+      ctx.lineWidth = a.variant === 'skill' ? 4.2 : 2.8;
       ctx.stroke();
 
       // Luminous energy fill
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * (a.variant === 'skill' ? 0.85 : 0.72);
+      ctx.globalAlpha = alpha * (a.variant === 'skill' ? 0.88 : 0.75);
       ctx.fillStyle = a.glowColor;
       ctx.fill();
 
       // Razor-sharp inner highlight core along the outer cutting rim
-      ctx.globalAlpha = alpha * 0.96;
+      ctx.globalAlpha = alpha * 0.98;
       ctx.strokeStyle = a.coreColor;
-      ctx.lineWidth = Math.max(2, a.thickness * (a.variant === 'skill' ? 0.55 : 0.42));
+      ctx.lineWidth = Math.max(2, a.thickness * (a.variant === 'skill' ? 0.58 : 0.44));
       ctx.lineCap = 'round';
       ctx.beginPath();
       for (let s = 1; s < ARC_SEGMENTS; s++) {
@@ -456,14 +539,32 @@ export class VisualPool {
       }
       ctx.stroke();
 
-      // Secondary dramatic inner shock arc for Main Skills
+      // Secondary dramatic inner shock arc + tip glint for Main Skills
       if (a.variant === 'skill') {
-        ctx.globalAlpha = alpha * 0.55;
+        ctx.globalAlpha = alpha * 0.58;
         ctx.strokeStyle = a.coreColor;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(0, 0, Math.max(12, rBase * 0.72), a.angleStart + span * 0.14, a.angleEnd - span * 0.14);
         ctx.stroke();
+
+        const midAng = a.angleStart + span * 0.5;
+        const gx = Math.cos(midAng) * (rBase + outerThickness * alpha * 0.45);
+        const gy = Math.sin(midAng) * (rBase + outerThickness * alpha * 0.45);
+        const gSize = 7 * alpha;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - gSize);
+        ctx.lineTo(gx + gSize * 0.3, gy - gSize * 0.3);
+        ctx.lineTo(gx + gSize, gy);
+        ctx.lineTo(gx + gSize * 0.3, gy + gSize * 0.3);
+        ctx.lineTo(gx, gy + gSize);
+        ctx.lineTo(gx - gSize * 0.3, gy + gSize * 0.3);
+        ctx.lineTo(gx - gSize, gy);
+        ctx.lineTo(gx - gSize * 0.3, gy - gSize * 0.3);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -473,22 +574,38 @@ export class VisualPool {
       py: number,
       vx: number,
       vy: number,
-      radius: number
+      radius: number,
+      starGlint: boolean
     ) => {
-      const spd = Math.hypot(vx, vy);
-      if (spd > 42) {
-        const nx = vx / spd;
-        const ny = vy / spd;
+      const spdSq = vx * vx + vy * vy;
+      if (spdSq > 1764) {
+        const invSpd = 1 / Math.sqrt(spdSq);
+        const nx = vx * invSpd;
+        const ny = vy * invSpd;
         const pxPerp = -ny;
         const pyPerp = nx;
-        const lead = radius * 1.95;
-        const tail = radius * 2.45;
-        const width = Math.max(1.1, radius * 0.58);
+        const lead = radius * 2.05;
+        const tail = radius * 2.6;
+        const width = Math.max(1.15, radius * 0.56);
         ctx.beginPath();
         ctx.moveTo(px + nx * lead, py + ny * lead);
         ctx.lineTo(px + pxPerp * width, py + pyPerp * width);
         ctx.lineTo(px - nx * tail, py - ny * tail);
         ctx.lineTo(px - pxPerp * width, py - pyPerp * width);
+        ctx.closePath();
+        ctx.fill();
+      } else if (starGlint) {
+        const r = Math.max(2.2, radius * 1.15);
+        const inner = r * 0.34;
+        ctx.beginPath();
+        ctx.moveTo(px, py - r);
+        ctx.lineTo(px + inner, py - inner);
+        ctx.lineTo(px + r, py);
+        ctx.lineTo(px + inner, py + inner);
+        ctx.lineTo(px, py + r);
+        ctx.lineTo(px - inner, py + inner);
+        ctx.lineTo(px - r, py);
+        ctx.lineTo(px - inner, py - inner);
         ctx.closePath();
         ctx.fill();
       } else {
@@ -503,32 +620,32 @@ export class VisualPool {
       }
     };
 
-    // 2. Crisp angled spark & diamond pixel particles (no rigid square boxes)
+    // 2. Crisp angled spark & diamond pixel particles (viewport culled)
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       if (!p.active || p.additive) continue;
+      if (p.x < cullLeft || p.x > cullRight) continue;
       const alpha = Math.max(0, p.life / p.maxLife);
-      if (alpha < 0.03) continue;
+      if (alpha < 0.04) continue;
       ctx.globalAlpha = alpha * 0.92;
       ctx.fillStyle = p.color;
       const r = Math.max(1.5, p.size * (0.45 + 0.55 * alpha));
-      drawSparkShape(p.x, p.y, p.vx, p.vy, r);
+      drawSparkShape(p.x, p.y, p.vx, p.vy, r, false);
     }
 
-    // 2b. Additive luminous ember & arcane diamond sparks
+    // 2b. Single-pass additive luminous ember & arcane diamond sparks (avoids double path rasterization)
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       if (!p.active || !p.additive) continue;
+      if (p.x < cullLeft || p.x > cullRight) continue;
       const alpha = Math.max(0, p.life / p.maxLife);
-      if (alpha < 0.03) continue;
-      const r = Math.max(1.6, p.size * (0.5 + 0.5 * alpha));
-      ctx.globalAlpha = alpha * 0.28;
+      if (alpha < 0.04) continue;
+      const r = Math.max(1.6, p.size * (0.52 + 0.52 * alpha)) * 1.12;
+      ctx.globalAlpha = alpha * 0.88;
       ctx.fillStyle = p.color;
-      drawSparkShape(p.x, p.y, p.vx, p.vy, r * 1.55);
-      ctx.globalAlpha = alpha * 0.86;
-      drawSparkShape(p.x, p.y, p.vx, p.vy, r * 0.92);
+      drawSparkShape(p.x, p.y, p.vx, p.vy, r, p.size >= 4);
     }
     ctx.restore();
     ctx.globalAlpha = 1;
@@ -540,6 +657,7 @@ export class VisualPool {
       for (let i = 0; i < this.texts.length; i++) {
         const t = this.texts[i];
         if (!t.active) continue;
+        if (t.x < cullLeft || t.x > cullRight) continue;
 
         const showMainText = t.isDamageNumber ? this.showDamageNumbers : this.showCombatText;
         const showSubText = Boolean(t.subText) && this.showCombatText;
@@ -548,7 +666,7 @@ export class VisualPool {
         const progress = 1 - t.life / t.maxLife;
         const pop = progress < 0.16 ? 0.8 + (progress / 0.16) * 0.42 : 1.22 - (progress - 0.16) * 0.26;
         const alpha = Math.min(1, (t.life / t.maxLife) * 1.45);
-        if (alpha < 0.03) continue;
+        if (alpha < 0.04) continue;
         ctx.globalAlpha = alpha;
 
         const rx = Math.round(t.x);

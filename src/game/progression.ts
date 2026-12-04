@@ -52,6 +52,7 @@ import type {
   StageWeatherType,
   SubSkillDef,
   SubSkillId,
+  VelveraSkinTheme,
   WeaponEnchantId,
   WitchWeaponId,
 } from './types';
@@ -290,18 +291,18 @@ export interface DualBladeWeaponDef {
 export const BLADE_STYLES: Record<BladeStyleId, DualBladeWeaponDef> = {
   abyss_fang: {
     id: 'abyss_fang',
-    name: 'Abyssal Twin Fang',
-    subtitle: 'Dual Blade iblis klasik milik Velvera',
+    name: 'Abyssal Blades',
+    subtitle: 'Dwi-belati ungu abyssal klasik bawaan Velvera',
     atkBonus: 12,
     critBonus: 0.02,
     speedBonus: 0,
     shopPrice: 0,
-    unlockNote: 'Bawaan Awal',
+    unlockNote: 'Bawaan Awal (Base)',
   },
   amethyst_crescent: {
     id: 'amethyst_crescent',
-    name: 'Amethyst Crescent',
-    subtitle: 'Bilah sabit kembar dengan jangkauan tebasan lebar',
+    name: 'Soulfire Daggers',
+    subtitle: 'Dwi-belati api biru dingin pengubah seluruh VFX menjadi Soulfire es',
     atkBonus: 20,
     critBonus: 0.032,
     speedBonus: 0.02,
@@ -310,9 +311,9 @@ export const BLADE_STYLES: Record<BladeStyleId, DualBladeWeaponDef> = {
   },
   obsidian_claw: {
     id: 'obsidian_claw',
-    name: 'Obsidian Gauntlet Claws',
-    subtitle: 'Dual Blade cakar ungu sangat cepat dengan crit tinggi',
-    atkBonus: 19,
+    name: 'Thundersoul Edge',
+    subtitle: 'Dwi-bilah petir kuning keemasan berkecepatan & crit tinggi',
+    atkBonus: 23,
     critBonus: 0.056,
     speedBonus: 0.048,
     shopPrice: 3200,
@@ -320,13 +321,23 @@ export const BLADE_STYLES: Record<BladeStyleId, DualBladeWeaponDef> = {
   },
   eclipse_edge: {
     id: 'eclipse_edge',
-    name: 'Eclipse Silver Edge',
-    subtitle: 'Dual Blade perak-obsidian peningkat damage skill demon',
+    name: 'Crimson Thorn',
+    subtitle: 'Dwi-bilah duri merah darah pengubah Vortex & tebasan berduri',
     atkBonus: 28,
     critBonus: 0.044,
     speedBonus: 0.036,
     shopPrice: 5400,
     unlockNote: 'Beli di Toko NPC Portal Kanan (5.400G) atau Forge Lv.5',
+  },
+  starfall_reaver: {
+    id: 'starfall_reaver',
+    name: 'Starfall Reaver',
+    subtitle: 'Dwi-belati kristal bintang cyan dengan pusaran galaksi Starfall',
+    atkBonus: 32,
+    critBonus: 0.06,
+    speedBonus: 0.044,
+    shopPrice: 6800,
+    unlockNote: 'Beli di Toko NPC Portal Kanan (6.800G) atau Forge Lv.7',
   },
 };
 
@@ -2834,6 +2845,9 @@ export function forgeWeapon(save: SaveData): SaveData {
   if (nextLevel >= 5 && !nextStyles.includes('eclipse_edge')) {
     nextStyles.push('eclipse_edge');
   }
+  if (nextLevel >= 7 && !nextStyles.includes('starfall_reaver')) {
+    nextStyles.push('starfall_reaver');
+  }
 
   return {
     ...save,
@@ -4029,24 +4043,31 @@ export function getWeaponSkillVfxPalette(save: SaveData): WeaponSkillVfxPalette 
   switch (styleId) {
     case 'amethyst_crescent':
       return {
-        primary: '#E879F9',
-        core: '#FAE8FF',
-        accent: '#C084FC',
-        trail: '#701A75',
+        primary: '#0EA5E9',
+        core: '#E0F2FE',
+        accent: '#38BDF8',
+        trail: '#0C4A6E',
       };
     case 'obsidian_claw':
       return {
-        primary: '#F43F5E',
-        core: '#FECDD3',
-        accent: '#A855F7',
-        trail: '#4C0519',
+        primary: '#FACC15',
+        core: '#FEF9C3',
+        accent: '#F59E0B',
+        trail: '#713F12',
       };
     case 'eclipse_edge':
       return {
-        primary: '#E2E8F0',
+        primary: '#E11D48',
+        core: '#FFE4E6',
+        accent: '#FB7185',
+        trail: '#4C0519',
+      };
+    case 'starfall_reaver':
+      return {
+        primary: '#22D3EE',
         core: '#FFFFFF',
-        accent: '#818CF8',
-        trail: '#312E81',
+        accent: '#67E8F9',
+        trail: '#164E63',
       };
     case 'abyss_fang':
     default:
@@ -4055,6 +4076,174 @@ export function getWeaponSkillVfxPalette(save: SaveData): WeaponSkillVfxPalette 
         core: aura.coreHex,
         accent: aura.glowHex,
         trail: aura.trailHex,
+      };
+  }
+}
+
+export function getVelveraSkinTheme(style: BladeStyleId | undefined): VelveraSkinTheme {
+  switch (style) {
+    case 'amethyst_crescent':
+      return 'soulfire';
+    case 'obsidian_claw':
+      return 'thundersoul';
+    case 'eclipse_edge':
+      return 'crimson_thorn';
+    case 'starfall_reaver':
+      return 'starfall';
+    case 'abyss_fang':
+    default:
+      return 'abyss';
+  }
+}
+
+export interface VelveraSkinVisualColors {
+  theme: VelveraSkinTheme;
+  dark: string;
+  mid: string;
+  bright: string;
+  core: string;
+  vfxBgDark: string;
+}
+
+export function getVelveraSkinVisualColors(
+  style: BladeStyleId | undefined,
+  aura: BladeAuraId = 'violet_abyss'
+): VelveraSkinVisualColors {
+  const theme = getVelveraSkinTheme(style);
+  if (theme === 'soulfire') {
+    return {
+      theme,
+      dark: '#0C4A6E',
+      mid: '#0EA5E9',
+      bright: '#38BDF8',
+      core: '#E0F2FE',
+      vfxBgDark: '#061A2B',
+    };
+  }
+  if (theme === 'thundersoul') {
+    return {
+      theme,
+      dark: '#713F12',
+      mid: '#EAB308',
+      bright: '#FACC15',
+      core: '#FEF9C3',
+      vfxBgDark: '#1F1605',
+    };
+  }
+  if (theme === 'crimson_thorn') {
+    return {
+      theme,
+      dark: '#4C0519',
+      mid: '#BE123C',
+      bright: '#F43F5E',
+      core: '#FFE4E6',
+      vfxBgDark: '#1C050D',
+    };
+  }
+  if (theme === 'starfall') {
+    return {
+      theme,
+      dark: '#164E63',
+      mid: '#06B6D4',
+      bright: '#67E8F9',
+      core: '#FFFFFF',
+      vfxBgDark: '#061529',
+    };
+  }
+  const auraDef = BLADE_AURAS[aura] ?? BLADE_AURAS.violet_abyss;
+  return {
+    theme: 'abyss',
+    dark: auraDef.trailHex,
+    mid: '#7E22CE',
+    bright: auraDef.glowHex,
+    core: auraDef.coreHex,
+    vfxBgDark: '#11061E',
+  };
+}
+
+export interface CharacterMovementProfile {
+  characterId: CharacterId;
+  movementKind:
+    | 'demon_sprint'
+    | 'instant_blink'
+    | 'reaper_rush'
+    | 'chi_dash'
+    | 'mage_blink'
+    | 'astral_glide';
+  usesRunningFramesDuringSkill: boolean;
+  usesDashSlideFrame: boolean;
+  dashPose: 'run_stride' | 'instant_slash' | 'reaper_sweep' | 'martial_lunge' | 'mage_hover' | 'grimoire_glide';
+  dashDistancePx: number;
+  vfxKind:
+    | 'demon_step_wake'
+    | 'ren_blink_tear'
+    | 'reaper_shadow_wake'
+    | 'chi_flame_surge'
+    | 'starlight_blink_sigil'
+    | 'astral_sigil_glide';
+}
+
+export function getCharacterMovementProfile(charId: CharacterId): CharacterMovementProfile {
+  switch (charId) {
+    case 'ren':
+      return {
+        characterId: 'ren',
+        movementKind: 'instant_blink',
+        usesRunningFramesDuringSkill: false,
+        usesDashSlideFrame: false,
+        dashPose: 'instant_slash',
+        dashDistancePx: 265,
+        vfxKind: 'ren_blink_tear',
+      };
+    case 'velvera':
+      return {
+        characterId: 'velvera',
+        movementKind: 'demon_sprint',
+        usesRunningFramesDuringSkill: true,
+        usesDashSlideFrame: false,
+        dashPose: 'run_stride',
+        dashDistancePx: 215,
+        vfxKind: 'demon_step_wake',
+      };
+    case 'luna':
+      return {
+        characterId: 'luna',
+        movementKind: 'reaper_rush',
+        usesRunningFramesDuringSkill: false,
+        usesDashSlideFrame: false,
+        dashPose: 'reaper_sweep',
+        dashDistancePx: 245,
+        vfxKind: 'reaper_shadow_wake',
+      };
+    case 'lyra':
+      return {
+        characterId: 'lyra',
+        movementKind: 'chi_dash',
+        usesRunningFramesDuringSkill: true,
+        usesDashSlideFrame: false,
+        dashPose: 'martial_lunge',
+        dashDistancePx: 190,
+        vfxKind: 'chi_flame_surge',
+      };
+    case 'witch':
+      return {
+        characterId: 'witch',
+        movementKind: 'mage_blink',
+        usesRunningFramesDuringSkill: false,
+        usesDashSlideFrame: false,
+        dashPose: 'mage_hover',
+        dashDistancePx: 145,
+        vfxKind: 'starlight_blink_sigil',
+      };
+    case 'lyria':
+      return {
+        characterId: 'lyria',
+        movementKind: 'astral_glide',
+        usesRunningFramesDuringSkill: false,
+        usesDashSlideFrame: false,
+        dashPose: 'grimoire_glide',
+        dashDistancePx: 230,
+        vfxKind: 'astral_sigil_glide',
       };
   }
 }
@@ -4106,10 +4295,11 @@ const WEAPON_SUBTITLE_EN: Record<string, string> = {
   crimson_reaper_scythe: 'Crimson-violet nightfall scythe with soul-draining edge',
   astral_eclipse_scythe: 'High-velocity galaxy starlight scythe with lethal crit',
   void_cosmos_scythe: 'Grand eclipse greatscythe with cosmic supernova core',
-  abyss_fang: 'Velvera’s classic demonic twin blades',
-  amethyst_crescent: 'Twin amethyst crescent blades with wider slash arcs',
-  obsidian_claw: 'Ultra-fast violet claw blades with boosted critical rate',
-  eclipse_edge: 'Silver-obsidian dual blades amplifying demon skill damage',
+  abyss_fang: 'Velvera’s classic violet abyssal dual blades',
+  amethyst_crescent: 'Cold-blue Soulfire dual daggers transforming all skill VFX into icy flames',
+  obsidian_claw: 'Jagged golden Thundersoul twin edges crackling with high-speed yellow lightning',
+  eclipse_edge: 'Blood-crimson thorny dual blades unleashing dark crimson thorn storms',
+  starfall_reaver: 'Cyan crystalline Starfall twin blades summoning starlight & galaxy vortices',
   iron_knuckle: 'Lyra’s signature martial hand wraps & golden-orange Chi aura',
   crimson_wraps: 'Blazing crimson hand wraps & agile combat greaves',
   golden_cestus: 'Solar bronze cestus & winged greaves for heavy impacts',
@@ -4129,10 +4319,11 @@ const WEAPON_SUBTITLE_EN: Record<string, string> = {
 };
 
 const BLADE_UNLOCK_EN: Record<BladeStyleId, string> = {
-  abyss_fang: 'Starter Weapon',
+  abyss_fang: 'Starter Weapon (Base)',
   amethyst_crescent: 'Buy at Right Portal NPC Shop (1,850G) or Forge Lv.2',
   obsidian_claw: 'Buy at Right Portal NPC Shop (3,200G) or Forge Lv.3',
   eclipse_edge: 'Buy at Right Portal NPC Shop (5,400G) or Forge Lv.5',
+  starfall_reaver: 'Buy at Right Portal NPC Shop (6,800G) or Forge Lv.7',
 };
 
 export function getLocalizedWeaponSubtitle(id: string, fallback: string, language: LanguageCode = 'id'): string {

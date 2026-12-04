@@ -1,5 +1,7 @@
 import {
   BLADE_AURAS,
+  getVelveraSkinTheme,
+  getVelveraSkinVisualColors,
   LUNA_SCYTHE_STYLES,
   LYRA_WEAPON_STYLES,
   LYRIA_WEAPON_STYLES,
@@ -14,6 +16,7 @@ import type {
   MonsterType,
   RenWeaponId,
   ScytheWeaponId,
+  VelveraSkinTheme,
   WitchWeaponId,
 } from '../game/types';
 import {
@@ -30,14 +33,29 @@ import {
   preloadLunaImages,
 } from './lunaAssets';
 import {
+  getLoadedVelveraDualBladesImage,
+  getLoadedVelveraLocomotionSheet,
   getLoadedVelveraPoseImage,
+  getVelveraLocomotionCell,
   getVelveraPoseKey,
   preloadVelveraImages,
+  VELVERA_LOCOMOTION_CELL_H,
+  VELVERA_LOCOMOTION_CELL_W,
 } from './velveraAssets';
+import {
+  getLoadedMonsterCellCanvas,
+  preloadMonsterSheet,
+} from './monsterAssets';
 
 export type VelveraAnimFrame =
   | 'idle0'
   | 'idle1'
+  | 'walk0'
+  | 'walk1'
+  | 'walk2'
+  | 'walk3'
+  | 'walk4'
+  | 'walk5'
   | 'run0'
   | 'run1'
   | 'run2'
@@ -933,6 +951,391 @@ export function getLunaSprite(
   return canvas;
 }
 
+interface BladeRegionInfo {
+  count: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  sumX: number;
+  sumY: number;
+  outerTipX: number;
+  outerTipY: number;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  const num = parseInt(clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function lerpRgb(
+  a: [number, number, number],
+  b: [number, number, number],
+  t: number
+): [number, number, number] {
+  const k = Math.max(0, Math.min(1, t));
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * k),
+    Math.round(a[1] + (b[1] - a[1]) * k),
+    Math.round(a[2] + (b[2] - a[2]) * k),
+  ];
+}
+
+function drawFourPointStarPx(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  fillHex: string,
+  coreHex: string
+): void {
+  const ix = Math.round(cx);
+  const iy = Math.round(cy);
+  const inner = Math.max(2, Math.round(r * 0.34));
+  ctx.fillStyle = fillHex;
+  ctx.beginPath();
+  ctx.moveTo(ix, iy - r);
+  ctx.lineTo(ix + inner, iy - inner);
+  ctx.lineTo(ix + r, iy);
+  ctx.lineTo(ix + inner, iy + inner);
+  ctx.lineTo(ix, iy + r);
+  ctx.lineTo(ix - inner, iy + inner);
+  ctx.lineTo(ix - r, iy);
+  ctx.lineTo(ix - inner, iy - inner);
+  ctx.closePath();
+  ctx.fill();
+
+  const cr = Math.max(2, Math.round(r * 0.52));
+  const ci = Math.max(1, Math.round(cr * 0.36));
+  ctx.fillStyle = coreHex;
+  ctx.beginPath();
+  ctx.moveTo(ix, iy - cr);
+  ctx.lineTo(ix + ci, iy - ci);
+  ctx.lineTo(ix + cr, iy);
+  ctx.lineTo(ix + ci, iy + ci);
+  ctx.lineTo(ix, iy + cr);
+  ctx.lineTo(ix - ci, iy + ci);
+  ctx.lineTo(ix - cr, iy);
+  ctx.lineTo(ix - ci, iy - ci);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawSkinWeaponOverlay(
+  ctx: CanvasRenderingContext2D,
+  theme: VelveraSkinTheme,
+  region: BladeRegionInfo,
+  side: 'left' | 'right',
+  scale = 1
+): void {
+  if (region.count < 12 || theme === 'abyss') return;
+  const cx = region.sumX / region.count;
+  const cy = region.sumY / region.count;
+  const dir = side === 'left' ? -1 : 1;
+  const tipX = region.outerTipX;
+  const tipY = region.outerTipY;
+  const span = Math.max(22, Math.hypot(region.maxX - region.minX, region.maxY - region.minY));
+
+  ctx.save();
+  if (theme === 'soulfire') {
+    // Blazing cold-blue fire tongues & sparks wrapping the daggers
+    ctx.globalCompositeOperation = 'lighter';
+    const flamePoints: Array<[number, number, number]> = [
+      [cx, cy - 4 * scale, 11 * scale],
+      [tipX, tipY - 3 * scale, 9 * scale],
+      [(cx + tipX) * 0.5, (cy + tipY) * 0.5 - 6 * scale, 10 * scale],
+      [cx + dir * 7 * scale, cy + 5 * scale, 7 * scale],
+    ];
+    for (let i = 0; i < flamePoints.length; i++) {
+      const [fx, fy, fh] = flamePoints[i];
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = '#0EA5E9';
+      ctx.beginPath();
+      ctx.moveTo(fx - 5 * scale, fy + 3 * scale);
+      ctx.quadraticCurveTo(fx + dir * 2 * scale, fy - fh * 1.25, fx + dir * 4 * scale, fy - fh * 1.45);
+      ctx.quadraticCurveTo(fx + 5 * scale, fy - fh * 0.35, fx + 5 * scale, fy + 3 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = '#38BDF8';
+      ctx.beginPath();
+      ctx.moveTo(fx - 3 * scale, fy + 2 * scale);
+      ctx.quadraticCurveTo(fx + dir * 1.5 * scale, fy - fh * 0.85, fx + dir * 3 * scale, fy - fh);
+      ctx.quadraticCurveTo(fx + 3 * scale, fy - fh * 0.25, fx + 3 * scale, fy + 2 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(Math.round(fx - 1), Math.round(fy - fh * 0.45), Math.max(2, Math.round(2 * scale)), Math.max(3, Math.round(4 * scale)));
+    }
+    // Floating icy fire embers
+    ctx.globalAlpha = 0.92;
+    ctx.fillStyle = '#E0F2FE';
+    ctx.fillRect(Math.round(tipX + dir * 4 * scale), Math.round(tipY - 12 * scale), 3, 3);
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(Math.round(cx - dir * 4 * scale), Math.round(cy - 15 * scale), 3, 3);
+  } else if (theme === 'thundersoul') {
+    // Crackling golden-yellow jagged lightning arcs around blades
+    ctx.globalCompositeOperation = 'lighter';
+    const xA = cx - dir * span * 0.26;
+    const yA = cy - span * 0.14;
+    const xB = tipX + dir * 6 * scale;
+    const yB = tipY - 3 * scale;
+    const midX = (xA + xB) * 0.5;
+    const midY = (yA + yB) * 0.5;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'square';
+
+    ctx.globalAlpha = 0.82;
+    ctx.strokeStyle = '#EAB308';
+    ctx.lineWidth = 3.2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(xA, yA);
+    ctx.lineTo(midX - 5 * scale, midY - 10 * scale);
+    ctx.lineTo(midX + 4 * scale, midY + 7 * scale);
+    ctx.lineTo(xB, yB);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.98;
+    ctx.strokeStyle = '#FEF9C3';
+    ctx.lineWidth = 1.5 * scale;
+    ctx.beginPath();
+    ctx.moveTo(xA, yA);
+    ctx.lineTo(midX - 5 * scale, midY - 10 * scale);
+    ctx.lineTo(midX + 4 * scale, midY + 7 * scale);
+    ctx.lineTo(xB, yB);
+    ctx.stroke();
+
+    // Jagged electric fork teeth
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2 * scale;
+    ctx.beginPath();
+    ctx.moveTo(midX - 5 * scale, midY - 10 * scale);
+    ctx.lineTo(midX - 11 * scale, midY - 18 * scale);
+    ctx.moveTo(midX + 4 * scale, midY + 7 * scale);
+    ctx.lineTo(midX + 10 * scale, midY + 15 * scale);
+    ctx.stroke();
+  } else if (theme === 'crimson_thorn') {
+    // Dark crimson thorny brambles & rose spikes protruding from blade silhouette
+    const x0 = cx - dir * span * 0.24;
+    const y0 = cy + span * 0.12;
+    const x1 = tipX;
+    const y1 = tipY;
+    ctx.globalAlpha = 0.94;
+    ctx.strokeStyle = '#4C0519';
+    ctx.lineWidth = 3 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cx, cy - 11 * scale, x1, y1);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#E11D48';
+    ctx.lineWidth = 1.6 * scale;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(cx, cy - 11 * scale, x1, y1);
+    ctx.stroke();
+
+    const thorns: Array<[number, number, number, number]> = [
+      [cx - dir * 8 * scale, cy - 5 * scale, -dir * 7 * scale, -9 * scale],
+      [cx + dir * 2 * scale, cy - 7 * scale, dir * 5 * scale, -10 * scale],
+      [(cx + tipX) * 0.5, (cy + tipY) * 0.5 + 4 * scale, dir * 8 * scale, 8 * scale],
+      [tipX - dir * 4 * scale, tipY - 3 * scale, dir * 6 * scale, -7 * scale],
+    ];
+    for (const [bx, by, tx, ty] of thorns) {
+      ctx.fillStyle = '#4C0519';
+      ctx.beginPath();
+      ctx.moveTo(bx - 2.5 * scale, by);
+      ctx.lineTo(bx + tx, by + ty);
+      ctx.lineTo(bx + 2.5 * scale, by + 2 * scale);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#F43F5E';
+      ctx.beginPath();
+      ctx.moveTo(bx - 1.2 * scale, by);
+      ctx.lineTo(bx + tx * 0.85, by + ty * 0.85);
+      ctx.lineTo(bx + 1.2 * scale, by + 1 * scale);
+      ctx.closePath();
+      ctx.fill();
+    }
+  } else if (theme === 'starfall') {
+    // Cyan crystalline 4-point star heads mounted at blade tips + bright crystal facets
+    const starR = Math.round(Math.max(9, Math.min(18, span * 0.28)) * scale);
+    ctx.globalAlpha = 0.96;
+    drawFourPointStarPx(ctx, tipX, tipY, starR, '#06B6D4', '#FFFFFF');
+    drawFourPointStarPx(ctx, cx, cy, Math.max(6, Math.round(starR * 0.58)), '#67E8F9', '#FFFFFF');
+  }
+  ctx.restore();
+}
+
+function recolorVelveraBladesAndOverlay(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  style: BladeStyleId,
+  aura: BladeAuraId,
+  excludeEyeBox: boolean,
+  overlayScale = 1
+): void {
+  const theme = getVelveraSkinTheme(style);
+  if (theme === 'abyss' && aura === 'violet_abyss') {
+    return;
+  }
+  const palette = getVelveraSkinVisualColors(style, aura);
+  const cDark = parseHexRgb(palette.dark);
+  const cMid = parseHexRgb(palette.mid);
+  const cBright = parseHexRgb(palette.bright);
+  const cCore = parseHexRgb(palette.core);
+
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const splitX = Math.round(w * 0.52);
+
+  const leftRegion: BladeRegionInfo = {
+    count: 0,
+    minX: w,
+    minY: h,
+    maxX: 0,
+    maxY: 0,
+    sumX: 0,
+    sumY: 0,
+    outerTipX: 0,
+    outerTipY: 0,
+  };
+  const rightRegion: BladeRegionInfo = {
+    count: 0,
+    minX: w,
+    minY: h,
+    maxX: 0,
+    maxY: 0,
+    sumX: 0,
+    sumY: 0,
+    outerTipX: 0,
+    outerTipY: 0,
+  };
+  let bestLeftEdgeDist = -1;
+  let bestRightEdgeDist = -1;
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (excludeEyeBox && x >= 170 && x <= 238 && y >= 78 && y <= 114) {
+        continue;
+      }
+      const idx = (y * w + x) * 4;
+      const a = d[idx + 3];
+      if (a < 24) continue;
+      const r = d[idx];
+      const g = d[idx + 1];
+      const b = d[idx + 2];
+
+      // Detect purple / magenta energy & blade pixels strictly while leaving silver hair & charcoal armor intact
+      const isBladePurple =
+        b > 82 &&
+        r > 48 &&
+        b > g * 1.18 &&
+        b - g > 28 &&
+        r >= g * 0.92;
+      if (!isBladePurple) continue;
+
+      const lum = (r * 0.28 + g * 0.34 + b * 0.38) / 255;
+      let rgb: [number, number, number];
+      if (lum < 0.42) {
+        rgb = lerpRgb(cDark, cMid, lum / 0.42);
+      } else if (lum < 0.72) {
+        rgb = lerpRgb(cMid, cBright, (lum - 0.42) / 0.3);
+      } else {
+        rgb = lerpRgb(cBright, cCore, (lum - 0.72) / 0.28);
+      }
+      d[idx] = rgb[0];
+      d[idx + 1] = rgb[1];
+      d[idx + 2] = rgb[2];
+
+      if (a > 120) {
+        const reg = x < splitX ? leftRegion : rightRegion;
+        reg.count++;
+        if (x < reg.minX) reg.minX = x;
+        if (x > reg.maxX) reg.maxX = x;
+        if (y < reg.minY) reg.minY = y;
+        if (y > reg.maxY) reg.maxY = y;
+        reg.sumX += x;
+        reg.sumY += y;
+
+        const distFromCenter = Math.hypot(x - splitX, y - h * 0.52);
+        if (x < splitX) {
+          if (distFromCenter > bestLeftEdgeDist) {
+            bestLeftEdgeDist = distFromCenter;
+            reg.outerTipX = x;
+            reg.outerTipY = y;
+          }
+        } else if (distFromCenter > bestRightEdgeDist) {
+          bestRightEdgeDist = distFromCenter;
+          reg.outerTipX = x;
+          reg.outerTipY = y;
+        }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  if (theme !== 'abyss') {
+    drawSkinWeaponOverlay(ctx, theme, leftRegion, 'left', overlayScale);
+    drawSkinWeaponOverlay(ctx, theme, rightRegion, 'right', overlayScale);
+  }
+}
+
+/**
+ * Renders Velvera's dual-blade showcase weapon art tinted & stylized for each of the 5 skins
+ * (used in Sanctum Weapon Forge & Weapon Shop preview panels).
+ */
+export function getVelveraDualBladeArtCanvas(
+  style: BladeStyleId,
+  aura: BladeAuraId = 'violet_abyss'
+): HTMLCanvasElement {
+  const key = `velvera_blade_art_v1:${style}:${aura}`;
+  const cached = spriteCache.get(key);
+  if (cached) return cached;
+
+  const img = getLoadedVelveraDualBladesImage();
+  if (img) {
+    const w = img.naturalWidth || 128;
+    const h = img.naturalHeight || 160;
+    const [canvas, ctx] = makeOffscreen(w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    recolorVelveraBladesAndOverlay(ctx, w, h, style, aura, false, Math.max(0.85, w / 160));
+    spriteCache.set(key, canvas);
+    return canvas;
+  }
+
+  preloadVelveraImages();
+  const [canvas, ctx] = makeOffscreen(96, 160);
+  const pal = getVelveraSkinVisualColors(style, aura);
+  const theme = pal.theme;
+  // Crisp fallback dual daggers silhouette
+  for (const dir of [-1, 1] as const) {
+    const bx = 48 + dir * 18;
+    const by = 128;
+    const tx = 48 + dir * 28;
+    const ty = 22;
+    fillTaperedCurve(ctx, bx, by, 48 + dir * 32, 76, tx, ty, 6, 1.5, pal.dark);
+    fillTaperedCurve(ctx, bx, by, 48 + dir * 30, 76, tx, ty, 4, 1, pal.mid);
+    fillTaperedCurve(ctx, bx, by, 48 + dir * 28, 76, tx, ty + 3, 2, 1, pal.bright);
+    fillOval(ctx, bx, by, 5, 4, '#B09567');
+    if (theme === 'starfall') {
+      drawFourPointStarPx(ctx, tx, ty + 6, 12, '#06B6D4', '#FFFFFF');
+    } else if (theme === 'thundersoul') {
+      linePx(ctx, bx, by - 12, tx - dir * 5, ty + 20, 2, '#FEF9C3');
+    } else if (theme === 'crimson_thorn') {
+      fillOval(ctx, bx + dir * 12, 76, 4, 2, '#E11D48');
+    }
+  }
+  return canvas;
+}
+
 /**
  * Smooth Dungeon-Slasher Style 112x128 Pixel Art for Velvera (Curved Horns, Flowing Cloak, 4-Frame Run)
  */
@@ -943,53 +1346,55 @@ export function getVelveraSprite(
   hurtFlash = false
 ): HTMLCanvasElement {
   const poseKey = getVelveraPoseKey(frame);
-  const key = `velvera_ref_v1:${poseKey}:${frame}:${style}:${aura}:${hurtFlash ? '1' : '0'}`;
+  const locoCell = getVelveraLocomotionCell(frame);
+  const key = `velvera_ref_v3:${poseKey}:${frame}:${style}:${aura}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
 
+  const locoSheet = locoCell ? getLoadedVelveraLocomotionSheet() : null;
   const poseImg = getLoadedVelveraPoseImage(poseKey);
+  if (locoCell && locoSheet) {
+    const [canvas, ctx] = makeOffscreen(VELVERA_LOCOMOTION_CELL_W, VELVERA_LOCOMOTION_CELL_H);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      locoSheet,
+      locoCell.col * VELVERA_LOCOMOTION_CELL_W,
+      locoCell.row * VELVERA_LOCOMOTION_CELL_H,
+      VELVERA_LOCOMOTION_CELL_W,
+      VELVERA_LOCOMOTION_CELL_H,
+      0,
+      0,
+      VELVERA_LOCOMOTION_CELL_W,
+      VELVERA_LOCOMOTION_CELL_H
+    );
+
+    recolorVelveraBladesAndOverlay(
+      ctx,
+      VELVERA_LOCOMOTION_CELL_W,
+      VELVERA_LOCOMOTION_CELL_H,
+      style,
+      aura,
+      true,
+      0.85
+    );
+
+    if (hurtFlash) {
+      applySoftHurtTint(ctx, VELVERA_LOCOMOTION_CELL_W, VELVERA_LOCOMOTION_CELL_H);
+    }
+    spriteCache.set(key, canvas);
+    return canvas;
+  }
+
   if (poseImg) {
     const [canvas, ctx] = makeOffscreen(360, 300);
     const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
+    if (poseKey === 'run' && (frame.startsWith('run') || frame.startsWith('walk'))) {
       drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.velvera);
     } else {
       ctx.drawImage(poseImg, dx, bobY, 360, 300);
     }
 
-    // Subtle blade-aura spark accents for alternate Dual Blade skins without altering pixel face/body
-    if (style !== 'abyss_fang' || aura !== 'violet_abyss') {
-      const auraDef = BLADE_AURAS[aura];
-      const sparkColor =
-        style === 'amethyst_crescent'
-          ? '#E879F9'
-          : style === 'obsidian_claw'
-            ? '#F43F5E'
-            : style === 'eclipse_edge'
-              ? '#818CF8'
-              : auraDef.glowHex;
-      const coreColor =
-        style === 'eclipse_edge' ? '#F8FAFC' : style === 'obsidian_claw' ? '#FECDD3' : auraDef.coreHex;
-      const glintPts: Array<[number, number]> =
-        poseKey === 'lunge'
-          ? [[286 + dx, 142 + bobY], [252 + dx, 152 + bobY]]
-          : poseKey === 'sweep'
-            ? [[278 + dx, 224 + bobY], [84 + dx, 126 + bobY]]
-            : poseKey === 'jump'
-              ? [[108 + dx, 134 + bobY], [238 + dx, 136 + bobY]]
-              : [[266 + dx, 204 + bobY], [108 + dx, 158 + bobY]];
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.65;
-      for (const [gx, gy] of glintPts) {
-        ctx.fillStyle = sparkColor;
-        ctx.fillRect(gx - 5, gy - 1, 10, 3);
-        ctx.fillRect(gx - 1, gy - 5, 3, 10);
-        ctx.fillStyle = coreColor;
-        ctx.fillRect(gx - 1, gy - 1, 3, 3);
-      }
-      ctx.restore();
-    }
+    recolorVelveraBladesAndOverlay(ctx, 360, 300, style, aura, true, 1.0);
 
     if (hurtFlash) {
       applySoftHurtTint(ctx, 360, 300);
@@ -1234,32 +1639,39 @@ export function getVelveraSprite(
     fillOval(ctx, bx, by, 4, 4, BRONZE);
 
     if (style === 'amethyst_crescent') {
+      // Soulfire Daggers (api biru dingin)
+      const cMidX = (bx + endX) / 2 - dirY * 6;
+      const cMidY = (by + endY) / 2 + dirX * 6;
+      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 5, 1, '#0C4A6E');
+      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 3.5, 1, '#0EA5E9');
+      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX - dirX * 2, endY - dirY * 2, 1.8, 1, '#E0F2FE');
+      fillOval(ctx, cMidX, cMidY - 3, 3, 4, '#38BDF8');
+      px(ctx, cMidX - 1, cMidY - 5, 2, 3, '#E0F2FE');
+    } else if (style === 'obsidian_claw') {
+      // Thundersoul Edge (listrik kuning)
+      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 5, 1.5, '#713F12');
+      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 3.2, 1, '#FACC15');
+      linePx(ctx, bx + dirX * 3, by + dirY * 3, endX, endY, 2, '#FEF9C3');
+      linePx(ctx, midX - 2, midY - 4, midX + 3, midY + 4, 1, '#FACC15');
+    } else if (style === 'eclipse_edge') {
+      // Crimson Thorn (duri merah darah)
       const cMidX = (bx + endX) / 2 - dirY * 8;
       const cMidY = (by + endY) / 2 + dirX * 8;
-      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 5, 1, '#701A75');
-      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 3.5, 1, '#E879F9');
-      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX - dirX * 2, endY - dirY * 2, 1.5, 1, '#FAE8FF');
-      fillOval(ctx, cMidX, cMidY, 4, 3, '#E879F9');
-      px(ctx, cMidX - 1, cMidY - 1, 3, 2, '#FAE8FF');
-    } else if (style === 'obsidian_claw') {
-      const perpX = -dirY;
-      const perpY = dirX;
-      fillTaperedCurve(ctx, bx, by, midX + perpX * 4, midY + perpY * 4, endX + perpX * 2, endY + perpY * 2, 4, 1, '#4C0519');
-      fillTaperedCurve(ctx, bx, by, midX + perpX * 4, midY + perpY * 4, endX + perpX * 2, endY + perpY * 2, 2.5, 1, '#F43F5E');
-      fillTaperedCurve(ctx, bx + perpX * 2, by + perpY * 2, midX - perpX * 5, midY - perpY * 5, endX - dirX * 4 - perpX * 5, endY - dirY * 4 - perpY * 5, 3, 1, '#4C0519');
-      fillTaperedCurve(ctx, bx + perpX * 2, by + perpY * 2, midX - perpX * 5, midY - perpY * 5, endX - dirX * 4 - perpX * 5, endY - dirY * 4 - perpY * 5, 1.5, 1, '#FECDD3');
-      px(ctx, bx - 1, by - 1, 3, 3, '#F43F5E');
-    } else if (style === 'eclipse_edge') {
-      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 5, 2, '#312E81');
-      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 3.5, 1.5, '#818CF8');
-      linePx(ctx, bx + dirX * 2, by + dirY * 2, endX, endY, 2, '#F8FAFC');
-      fillOval(ctx, bx + dirX * 3, by + dirY * 3, 3, 3, '#E2E8F0');
+      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 5, 1.5, '#4C0519');
+      fillTaperedCurve(ctx, bx, by, cMidX, cMidY, endX, endY, 3.2, 1, '#E11D48');
+      linePx(ctx, bx + dirX * 2, by + dirY * 2, endX, endY, 1, '#FFE4E6');
+      fillOval(ctx, cMidX - dirY * 3, cMidY + dirX * 3, 2, 2, '#F43F5E');
+    } else if (style === 'starfall_reaver') {
+      // Starfall Reaver (kristal bintang)
+      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 4.5, 1.5, '#164E63');
+      fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 3, 1, '#22D3EE');
+      linePx(ctx, bx + dirX * 2, by + dirY * 2, endX, endY, 1, '#FFFFFF');
+      drawFourPointStarPx(ctx, endX, endY, 6, '#67E8F9', '#FFFFFF');
     } else {
       // abyss_fang: sleek forked abyssal fang infused with active aura
       fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 4, 1, BLADE_TRAIL);
       fillTaperedCurve(ctx, bx, by, midX, midY, endX, endY, 3, 1, BLADE_GLOW);
       fillTaperedCurve(ctx, bx, by, midX, midY, endX - dirX * 2, endY - dirY * 2, 1.5, 1, BLADE_CORE);
-      // Small lower fang barb near hilt
       const barbX = bx + dirX * (length * 0.42) + dirY * 5;
       const barbY = by + dirY * (length * 0.42) - dirX * 5;
       linePx(ctx, bx + dirX * 4, by + dirY * 4, barbX, barbY, 2, BLADE_GLOW);
@@ -1548,7 +1960,9 @@ function computeSheetPoseMotion(frame: VelveraAnimFrame): { dx: number; bobY: nu
   let dx = 0;
   let bobY = 0;
   if (frame === 'idle1') bobY = 3;
-  else if (frame.startsWith('run')) {
+  else if (frame.startsWith('walk')) {
+    return { dx: 0, bobY: 0 };
+  } else if (frame.startsWith('run')) {
     const runIdx = Math.max(0, Math.min(7, Number(frame.slice(3)) || 0));
     return { dx: RUN_CYCLE_PHASES[runIdx].dx, bobY: RUN_CYCLE_PHASES[runIdx].bobY };
   } else if (frame === 'dash') {
@@ -1801,9 +2215,320 @@ export function getRenSprite(
   return fallbackCanvas;
 }
 
+interface SheetMonsterLayout {
+  canvasW: number;
+  canvasH: number;
+  targetH: number;
+  baseFootY: number;
+  anchorXOffset?: number;
+}
+
+const SHEET_MONSTER_LAYOUTS: Record<MonsterType, SheetMonsterLayout> = {
+  goblin: { canvasW: 112, canvasH: 92, targetH: 76, baseFootY: 89 },
+  goblin_sapper: { canvasW: 108, canvasH: 92, targetH: 76, baseFootY: 89 },
+  skeleton: { canvasW: 108, canvasH: 96, targetH: 80, baseFootY: 93 },
+  crypt_stalker: { canvasW: 112, canvasH: 94, targetH: 78, baseFootY: 91 },
+  spore_spitter: { canvasW: 108, canvasH: 94, targetH: 78, baseFootY: 91 },
+  blight_grenadier: { canvasW: 116, canvasH: 98, targetH: 83, baseFootY: 95 },
+  crimson_cultist: { canvasW: 112, canvasH: 100, targetH: 84, baseFootY: 97 },
+  hex_weaver: { canvasW: 114, canvasH: 100, targetH: 84, baseFootY: 97 },
+  pyre_channeler: { canvasW: 118, canvasH: 100, targetH: 84, baseFootY: 97 },
+  abyssal_bomber: { canvasW: 128, canvasH: 100, targetH: 84, baseFootY: 97 },
+  cinder_marksman: { canvasW: 126, canvasH: 98, targetH: 82, baseFootY: 95 },
+  nightshade_archer: { canvasW: 122, canvasH: 98, targetH: 82, baseFootY: 95 },
+  rift_hound: { canvasW: 124, canvasH: 86, targetH: 69, baseFootY: 83 },
+  mana_leech: { canvasW: 128, canvasH: 80, targetH: 64, baseFootY: 74 },
+  kelalawar: { canvasW: 164, canvasH: 74, targetH: 56, baseFootY: 66 },
+  zombie_knight: { canvasW: 156, canvasH: 114, targetH: 96, baseFootY: 111 },
+};
+
+function drawSheetMonsterVfx(
+  ctx: CanvasRenderingContext2D,
+  type: MonsterType,
+  cx: number,
+  topY: number,
+  drawW: number,
+  drawH: number,
+  safeFrame: MonsterAnimFrame,
+  pose: EnemyAnimPose
+): void {
+  const pulse = safeFrame % 2 === 0;
+  const rx = cx + drawW * 0.5;
+  const midY = topY + drawH * 0.52;
+
+  if (type === 'goblin_sapper') {
+    const sx = Math.round(rx - drawW * 0.08);
+    const sy = Math.round(topY + drawH * 0.44);
+    px(ctx, sx + (pulse ? 1 : -1), sy - (safeFrame % 3), 3, 3, pulse ? '#FEF08A' : '#F97316');
+    px(ctx, sx + 4, sy - 4 + (safeFrame % 2) * 2, 2, 2, '#EF4444');
+    if (pose === 'windup') {
+      fillOval(ctx, sx + 2, sy, 5, 5, 'rgba(251, 146, 60, 0.55)');
+    } else if (pose === 'attack') {
+      const fx = rx + 6 + safeFrame * 4;
+      fillOval(ctx, fx, midY - 4, 6, 5, '#F97316');
+      fillOval(ctx, fx + 2, midY - 4, 3, 3, '#FEF08A');
+      px(ctx, fx - 5, midY - 10, 3, 3, '#EF4444');
+      px(ctx, fx + 5, midY + 2, 3, 3, '#FDE047');
+    }
+  } else if (type === 'blight_grenadier') {
+    const gx = Math.round(rx - drawW * 0.06);
+    const gy = Math.round(topY + drawH * 0.24 - (safeFrame % 3) * 2);
+    fillOval(ctx, gx, gy, 4, 3, 'rgba(74, 222, 128, 0.55)');
+    px(ctx, gx + (pulse ? 3 : -2), gy - 4, 3, 2, '#BBF7D0');
+    if (pose === 'attack') {
+      const tx = rx + 4 + safeFrame * 4;
+      fillOval(ctx, tx, midY - 2, 8, 6, 'rgba(34, 197, 94, 0.7)');
+      fillOval(ctx, tx + 4, midY - 6, 5, 4, '#86EFAC');
+      px(ctx, tx - 3, midY + 5, 3, 3, '#4ADE80');
+    }
+  } else if (type === 'crimson_cultist') {
+    const sx = Math.round(rx - drawW * 0.14);
+    const sy = Math.round(topY + drawH * 0.16);
+    px(ctx, sx - 1, sy - (safeFrame % 2) * 2, 3, 4, pulse ? '#FEF08A' : '#F97316');
+    if (pose === 'windup') {
+      fillOval(ctx, sx, sy + 2, 6, 6, 'rgba(244, 63, 94, 0.45)');
+    } else if (pose === 'attack') {
+      linePx(ctx, sx + 4, sy + 8, rx + 18, midY, 3, '#DC2626');
+      linePx(ctx, sx + 6, sy + 8, rx + 16, midY, 1, '#FDA4AF');
+      fillOval(ctx, rx + 12 + safeFrame * 2, midY, 5, 4, '#F43F5E');
+    }
+  } else if (type === 'mana_leech') {
+    const ey = Math.round(topY + drawH * 0.42);
+    const ex = Math.round(cx - drawW * 0.04);
+    fillOval(ctx, ex, ey, pulse ? 4 : 3, pulse ? 4 : 3, 'rgba(56, 189, 248, 0.55)');
+    px(ctx, Math.round(rx - 2), Math.round(topY + drawH * 0.56 + (pulse ? 0 : 2)), 3, 3, '#4ADE80');
+    if (pose === 'windup') {
+      fillOval(ctx, rx + 2, ey + 2, 4, 4, '#7DD3FC');
+    } else if (pose === 'attack') {
+      linePx(ctx, rx - 4, ey + 2, rx + 20, ey + 2, 3, '#38BDF8');
+      linePx(ctx, rx - 2, ey + 2, rx + 18, ey + 2, 1, '#E0F2FE');
+      fillOval(ctx, rx + 14 + safeFrame * 2, ey + 2, 4, 4, '#7DD3FC');
+    }
+  } else if (type === 'spore_spitter') {
+    const sx = Math.round(rx - 2 + (safeFrame % 2) * 3);
+    const sy = Math.round(midY + (safeFrame % 3) - 2);
+    px(ctx, sx, sy - 6, 3, 3, '#A3E635');
+    px(ctx, sx + 5, sy + 3, 2, 2, '#4ADE80');
+    if (pose === 'attack') {
+      const off = safeFrame * 4;
+      fillOval(ctx, rx + 4 + off, midY - 3, 4, 4, '#84CC16');
+      fillOval(ctx, rx + 11 + off, midY + 4, 3, 3, '#A855F7');
+      px(ctx, rx + 8 + off, midY - 8, 3, 3, '#ECFCCB');
+    }
+  } else if (type === 'hex_weaver') {
+    const ox = Math.round(rx - drawW * 0.14);
+    const oy = Math.round(topY + drawH * 0.18);
+    fillOval(ctx, ox, oy, pulse ? 5 : 4, pulse ? 5 : 4, 'rgba(168, 85, 247, 0.45)');
+    px(ctx, ox + (pulse ? 3 : -3), oy - 3, 2, 2, '#F5D0FE');
+    if (pose === 'attack') {
+      fillTaperedCurve(ctx, ox + 2, oy + 6, rx + 10, midY - 12 + safeFrame * 2, rx + 18, midY + 4, 3, 1, '#A855F7');
+      fillOval(ctx, rx + 10 + safeFrame * 3, midY - 2, 4, 4, '#F5D0FE');
+    }
+  } else if (type === 'pyre_channeler') {
+    const fx = Math.round(rx - drawW * 0.12);
+    const fy = Math.round(topY + drawH * 0.16);
+    px(ctx, fx + (pulse ? 1 : -1), fy - 3 - (safeFrame % 2), 3, 3, '#FEF08A');
+    px(ctx, Math.round(cx), Math.round(topY + 2 - (safeFrame % 2)), 3, 3, '#F97316');
+    if (pose === 'attack') {
+      const bx = rx + 6 + safeFrame * 4;
+      fillOval(ctx, bx, midY - 8, 8, 6, '#EA580C');
+      fillOval(ctx, bx + 2, midY - 8, 4, 4, '#FEF08A');
+    }
+  } else if (type === 'abyssal_bomber') {
+    const bx = Math.round(rx - drawW * 0.12);
+    const by = Math.round(topY + drawH * 0.44);
+    px(ctx, bx, by - 4 - (safeFrame % 3), 3, 4, pulse ? '#FEF08A' : '#F97316');
+    if (pose === 'windup') {
+      fillOval(ctx, bx, by, 6, 6, 'rgba(249, 115, 22, 0.45)');
+    } else if (pose === 'attack') {
+      fillTaperedCurve(ctx, rx - 4, topY + 22, rx + 16, midY, rx + 4, topY + drawH - 12, 4, 1, '#F97316');
+      fillOval(ctx, rx + 8, midY, 5, 5, '#FEF08A');
+    }
+  } else if (type === 'crypt_stalker') {
+    const dx = Math.round(rx - drawW * 0.12);
+    const dy = Math.round(topY + drawH * 0.48);
+    px(ctx, dx + (pulse ? 0 : 2), dy - (safeFrame % 2) * 3, 3, 3, '#7DD3FC');
+    if (pose === 'windup') {
+      fillOval(ctx, dx, dy, 5, 5, 'rgba(56, 189, 248, 0.45)');
+    } else if (pose === 'attack') {
+      fillTaperedCurve(ctx, rx - 8, topY + 14, rx + 18, midY - 2 + safeFrame * 2, rx - 2, topY + drawH - 10, 3.5, 1, '#38BDF8');
+      fillTaperedCurve(ctx, rx - 4, topY + 18, rx + 20, midY + safeFrame * 2, rx + 2, topY + drawH - 14, 2, 1, '#E0F2FE');
+    }
+  } else if (type === 'rift_hound') {
+    const sx = Math.round(cx - drawW * 0.04);
+    const sy = Math.round(topY + drawH * 0.22);
+    px(ctx, sx + (safeFrame % 3) * 3, sy - (pulse ? 2 : 0), 3, 3, '#7DD3FC');
+    if (pose === 'attack') {
+      fillTaperedCurve(ctx, rx - 14, topY + 16, rx + 16, midY - 2, rx + 2, topY + drawH - 10, 3, 1, '#38BDF8');
+      fillTaperedCurve(ctx, rx - 10, topY + 22, rx + 18, midY + 4, rx + 4, topY + drawH - 14, 2, 1, '#E0F2FE');
+    }
+  } else if (type === 'cinder_marksman') {
+    const ax = Math.round(rx - drawW * 0.08);
+    const ay = Math.round(topY + drawH * 0.45);
+    px(ctx, ax + (pulse ? 1 : -1), ay - (safeFrame % 2) * 2, 3, 3, pulse ? '#FEF08A' : '#F97316');
+    if (pose === 'attack') {
+      const fx = rx + 2 + safeFrame * 4;
+      linePx(ctx, rx - 6, ay, fx + 12, ay, 3, '#F97316');
+      fillPoly(ctx, [[fx + 8, ay - 4], [fx + 16, ay], [fx + 8, ay + 4]], '#FEF08A');
+    }
+  } else if (type === 'nightshade_archer') {
+    const ax = Math.round(rx - drawW * 0.06);
+    const ay = Math.round(topY + drawH * 0.45);
+    px(ctx, ax, ay - (safeFrame % 2) * 2, 3, 3, '#4ADE80');
+    if (pose === 'attack') {
+      const fx = rx + 2 + safeFrame * 4;
+      linePx(ctx, rx - 6, ay, fx + 12, ay, 2, '#A855F7');
+      fillPoly(ctx, [[fx + 8, ay - 4], [fx + 16, ay], [fx + 8, ay + 4]], '#4ADE80');
+    }
+  } else if (type === 'goblin') {
+    if (pose === 'windup') {
+      px(ctx, Math.round(rx - 8), Math.round(topY + drawH * 0.34), 4, 4, '#F8FAFC');
+    } else if (pose === 'attack') {
+      fillTaperedCurve(ctx, rx - 6, topY + 14, rx + 18, midY + safeFrame * 2, rx - 2, topY + drawH - 12, 3.5, 1, '#F43F5E');
+      fillTaperedCurve(ctx, rx - 2, topY + 18, rx + 20, midY + safeFrame * 2, rx + 2, topY + drawH - 16, 2, 1, '#F8FAFC');
+    }
+  } else if (type === 'skeleton') {
+    if (pose === 'windup') {
+      px(ctx, Math.round(rx - 6), Math.round(topY + drawH * 0.46), 4, 4, '#F8FAFC');
+    } else if (pose === 'attack') {
+      const fx = rx + 2 + safeFrame * 4;
+      linePx(ctx, rx - 8, midY - 2, fx + 12, midY - 2, 2, '#E2E8F0');
+      fillPoly(ctx, [[fx + 8, midY - 6], [fx + 16, midY - 2], [fx + 8, midY + 2]], '#F8FAFC');
+    }
+  } else if (type === 'kelalawar') {
+    if (pose === 'windup') {
+      fillOval(ctx, cx + 6, topY + drawH * 0.44, 4, 4, 'rgba(244, 63, 94, 0.5)');
+    } else if (pose === 'attack') {
+      const sy = Math.round(topY + drawH * 0.5);
+      linePx(ctx, cx + 10, sy, rx + 12, sy + 2, 3, '#F43F5E');
+      linePx(ctx, cx + 12, sy, rx + 10, sy + 2, 1, '#FFE4E6');
+      fillOval(ctx, cx + 24 + safeFrame * 5, sy + 1, 4, 5, '#FDA4AF');
+    }
+  } else if (type === 'zombie_knight') {
+    const sx = Math.round(rx - drawW * 0.14);
+    const sy = Math.round(topY + drawH * 0.36);
+    px(ctx, sx + (pulse ? 2 : -2), sy - (safeFrame % 3) * 3, 3, 4, pulse ? '#E879F9' : '#A855F7');
+    px(ctx, sx + 6, sy - 6 - (safeFrame % 2) * 2, 2, 3, '#F5D0FE');
+    if (pose === 'windup') {
+      fillOval(ctx, sx, sy + 6, 7, 7, 'rgba(192, 132, 252, 0.42)');
+    } else if (pose === 'attack') {
+      fillTaperedCurve(ctx, rx - 14, topY + 14, rx + 22, midY + safeFrame * 2, rx - 4, topY + drawH - 8, 5, 2, '#9333EA');
+      fillTaperedCurve(ctx, rx - 8, topY + 20, rx + 24, midY + safeFrame * 2, rx, topY + drawH - 12, 2.5, 1, '#F5D0FE');
+    }
+  }
+}
+
+function renderSheetMonsterSprite(
+  type: MonsterType,
+  cell: HTMLCanvasElement,
+  safeFrame: MonsterAnimFrame,
+  pose: EnemyAnimPose,
+  hurtFlash: boolean
+): HTMLCanvasElement {
+  const layout = SHEET_MONSTER_LAYOUTS[type];
+  const [canvas, ctx] = makeOffscreen(layout.canvasW, layout.canvasH);
+  const drawH = layout.targetH;
+  const drawW = Math.max(16, Math.round(drawH * (cell.width / Math.max(1, cell.height))));
+
+  const breathScaleY = [1, 1.022, 1.038, 1.016][safeFrame];
+  const breathScaleX = [1, 0.99, 0.982, 0.992][safeFrame];
+  const walkBob = [0, -3, 0, -2][safeFrame];
+  const walkTilt = [-0.015, 0.025, 0.01, -0.02][safeFrame];
+  const windupPct = 0.4 + safeFrame * 0.2;
+  const atkPct = safeFrame / 3;
+  const recPct = (3 - safeFrame) * 0.25;
+
+  let sx = 1;
+  let sy = 1;
+  let dx = 0;
+  let dy = 0;
+  let tilt = 0;
+
+  if (type === 'kelalawar') {
+    const flapScaleY = [1.0, 0.9, 1.1, 0.95][safeFrame];
+    const flapScaleX = [1.0, 1.03, 0.94, 1.01][safeFrame];
+    sx = flapScaleX;
+    sy = flapScaleY;
+    dy = [0, -3, -5, -2][safeFrame];
+    if (pose === 'windup') {
+      dx = -Math.round(3 + windupPct * 3);
+      sx = 0.94;
+      sy = 1.08;
+    } else if (pose === 'attack') {
+      dx = Math.round(5 + atkPct * 4);
+      sx = 1.04;
+      sy = 0.94;
+    }
+  } else if (type === 'mana_leech') {
+    dy = [0, -2, -4, -2][safeFrame];
+    if (pose === 'windup') {
+      dx = -Math.round(2 + windupPct * 3);
+      dy -= 2;
+      sx = 0.96;
+      sy = 1.04;
+    } else if (pose === 'attack') {
+      dx = Math.round(4 + atkPct * 3);
+      sx = 1.04;
+      sy = 0.96;
+    }
+  } else if (pose === 'idle') {
+    sx = breathScaleX;
+    sy = breathScaleY;
+  } else if (pose === 'walk') {
+    dy = walkBob;
+    tilt = walkTilt;
+    sx = safeFrame % 2 === 1 ? 1.02 : 0.99;
+    sy = safeFrame % 2 === 1 ? 0.985 : 1.015;
+  } else if (pose === 'windup') {
+    dx = -Math.round(3 + windupPct * 3);
+    sx = 0.95;
+    sy = 1.04;
+    tilt = -0.045;
+  } else if (pose === 'attack') {
+    dx = Math.round(5 + atkPct * 5);
+    sx = 1.05;
+    sy = 0.96;
+    tilt = 0.045;
+  } else {
+    dx = Math.round(3 * recPct);
+    tilt = 0.015 * recPct;
+  }
+
+  // Bias character slightly left inside wider canvas so right side holds forward lunge & attack VFX cleanly
+  const cx = Math.round(layout.canvasW * 0.45) + dx;
+  const footY = layout.baseFootY + dy;
+
+  ctx.save();
+  ctx.translate(cx, footY);
+  if (Math.abs(tilt) > 0.002) {
+    ctx.rotate(tilt);
+  }
+  ctx.scale(sx, sy);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(cell, Math.round(-drawW * 0.5), -drawH, drawW, drawH);
+  ctx.restore();
+
+  drawSheetMonsterVfx(
+    ctx,
+    type,
+    cx,
+    footY - Math.round(drawH * sy),
+    Math.round(drawW * sx),
+    Math.round(drawH * sy),
+    safeFrame,
+    pose
+  );
+
+  if (hurtFlash) {
+    applySoftHurtTint(ctx, layout.canvasW, layout.canvasH);
+  }
+  return canvas;
+}
+
 /**
  * High-Detail 16-Bit Dark-Fantasy Monster & 2x Boss Sprites.
- * Supports 4-frame cyclical animations across 5 distinct poses: idle, walk, windup, attack, recover.
+ * Uses extracted 16-bit dark fantasy sprite sheet (image_88fb6407.png) for all 16 monster types,
+ * with synchronized multi-frame poses and integrated pixel VFX, plus procedural fallback.
  */
 export function getMonsterSprite(
   type: MonsterType | 'boss',
@@ -1813,9 +2538,20 @@ export function getMonsterSprite(
   pose: EnemyAnimPose = 'idle'
 ): HTMLCanvasElement {
   const safeFrame = (Math.max(0, Math.min(3, Math.floor(frame || 0))) as MonsterAnimFrame);
-  const key = `monster_ds_v5:${type}:${safeFrame}:${pose}:${type === 'boss' ? stage : 0}:${hurtFlash ? '1' : '0'}`;
+  const sheetCell = type === 'boss' ? null : getLoadedMonsterCellCanvas(type);
+  const sheetFlag = sheetCell ? 's1' : 's0';
+  const key = `monster_ds_v6:${type}:${sheetFlag}:${safeFrame}:${pose}:${type === 'boss' ? stage : 0}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
+
+  if (type !== 'boss') {
+    preloadMonsterSheet();
+    if (sheetCell) {
+      const rendered = renderSheetMonsterSprite(type, sheetCell, safeFrame, pose, hurtFlash);
+      spriteCache.set(key, rendered);
+      return rendered;
+    }
+  }
 
   let w = 80;
   let h = 82;

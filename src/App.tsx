@@ -18,6 +18,11 @@ import {
   StageSelectModal,
   SupplyChestOfferModal,
 } from './components/StatusModals';
+import {
+  StoryDialogueOverlay,
+  StoryModeModal,
+  type StoryCutsceneState,
+} from './components/StoryModal';
 import { TitleScreen } from './components/TitleScreen';
 import { WeaponShopModal } from './components/WeaponShopModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -63,6 +68,14 @@ import {
   resetSaveData,
   saveActiveRunToSaveData,
 } from './game/storage';
+import {
+  completeStoryChapter,
+  createInitialStoryProgress,
+  getStoryChapterDef,
+  getStoryLocationBadge,
+  resetCharacterStoryProgress,
+  STORY_CHAPTER_COUNT,
+} from './game/story';
 import type {
   AchievementId,
   ActiveSkillId,
@@ -236,6 +249,16 @@ export default function App() {
     debuffs?: StageDebuffNotice[];
   } | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
+  const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [storySelectedHeroId, setStorySelectedHeroId] = useState<CharacterId>('velvera');
+  const [storySession, setStorySession] = useState<{
+    characterId: CharacterId;
+    chapterNumber: number;
+  } | null>(null);
+  const storySessionRef = useRef<{ characterId: CharacterId; chapterNumber: number } | null>(null);
+  storySessionRef.current = storySession;
+  const [storyCutscene, setStoryCutscene] = useState<StoryCutsceneState | null>(null);
+  const [storyFadeOverlay, setStoryFadeOverlay] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
 
@@ -357,6 +380,9 @@ export default function App() {
     setChestReward(null);
     setStageDraft(null);
     setRunSummary(null);
+    setStoryModalOpen(false);
+    setStoryCutscene(null);
+    setStorySession(null);
     screenRef.current = 'lobby';
     setScreen('lobby');
     document.body.dataset.state = 'lobby';
@@ -405,12 +431,128 @@ export default function App() {
       setChestReward(null);
       setStageDraft(null);
       setRunSummary(null);
+      setStoryModalOpen(false);
+      setStoryCutscene(null);
+      setStorySession(null);
       setGameScreen('playing');
       engineRef.current?.startNewRun(stage, 1);
       canvasRef.current?.focus();
     },
     [setGameScreen, tryLockLandscape, updateSave]
   );
+
+  const launchStoryChapterBattle = useCallback(
+    (characterId: CharacterId, chapterNumber: number) => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      tryLockLandscape();
+      const ch = getStoryChapterDef(characterId, chapterNumber);
+      setStoryFadeOverlay(true);
+      setSanctumOpen(false);
+      setWeaponShopOpen(false);
+      setCatShopOpen(false);
+      setCatOffers([]);
+      setInventoryOpen(false);
+      setPendingDropItem(null);
+      setPendingSubSkill(null);
+      setSupplyChestOffer(null);
+      setSuspendedChestOffer(null);
+      setSettingsOpen(false);
+      setCatalogOpen(false);
+      setStageSelectOpen(false);
+      setChestReward(null);
+      setStageDraft(null);
+      setRunSummary(null);
+      setStoryModalOpen(false);
+      setStoryCutscene(null);
+      setStorySession({ characterId, chapterNumber });
+      setGameScreen('playing');
+      engineRef.current?.startNewRun(ch.stageNumber, ch.startSubStage, {
+        storyCharacterId: characterId,
+        targetEndSubStage: ch.endSubStage,
+      });
+      canvasRef.current?.focus();
+      window.setTimeout(() => setStoryFadeOverlay(false), 260);
+    },
+    [setGameScreen, tryLockLandscape]
+  );
+
+  const handleOpenStoryPrologue = useCallback(
+    (characterId: CharacterId, chapterNumber: number) => {
+      gameAudio.playClick();
+      tryLockLandscape();
+      setStorySelectedHeroId(characterId);
+      setStoryModalOpen(false);
+      setStorySession({ characterId, chapterNumber });
+      setStoryCutscene({
+        phase: 'prologue',
+        characterId,
+        chapterNumber,
+        lineIndex: 0,
+        showEpilogue: false,
+      });
+    },
+    [tryLockLandscape]
+  );
+
+  const handleExitStoryToChapters = useCallback(() => {
+    gameAudio.playClick();
+    setStoryCutscene(null);
+    setStorySession(null);
+    setRunSummary(null);
+    setChestReward(null);
+    setStageDraft(null);
+    setInventoryOpen(false);
+    setCatShopOpen(false);
+    setSupplyChestOffer(null);
+    setGameScreen('title');
+    setStoryModalOpen(true);
+  }, [setGameScreen]);
+
+  const handleAdvanceStoryDialogue = useCallback(() => {
+    if (!storyCutscene) return;
+    gameAudio.playClick();
+    const ch = getStoryChapterDef(storyCutscene.characterId, storyCutscene.chapterNumber);
+    const lines = storyCutscene.phase === 'prologue' ? ch.prologue : ch.outro;
+    if (storyCutscene.lineIndex < lines.length - 1) {
+      setStoryCutscene({
+        ...storyCutscene,
+        lineIndex: storyCutscene.lineIndex + 1,
+      });
+      return;
+    }
+    if (storyCutscene.phase === 'prologue') {
+      launchStoryChapterBattle(storyCutscene.characterId, storyCutscene.chapterNumber);
+      return;
+    }
+    // End of chapter outro
+    if (storyCutscene.chapterNumber >= STORY_CHAPTER_COUNT) {
+      setStoryCutscene({
+        ...storyCutscene,
+        showEpilogue: true,
+      });
+      return;
+    }
+    handleExitStoryToChapters();
+  }, [handleExitStoryToChapters, launchStoryChapterBattle, storyCutscene]);
+
+  const handleSkipStoryDialogue = useCallback(() => {
+    if (!storyCutscene) return;
+    gameAudio.playClick();
+    if (storyCutscene.phase === 'prologue') {
+      launchStoryChapterBattle(storyCutscene.characterId, storyCutscene.chapterNumber);
+      return;
+    }
+    if (storyCutscene.chapterNumber >= STORY_CHAPTER_COUNT && !storyCutscene.showEpilogue) {
+      setStoryCutscene({
+        ...storyCutscene,
+        showEpilogue: true,
+      });
+      return;
+    }
+    handleExitStoryToChapters();
+  }, [handleExitStoryToChapters, launchStoryChapterBattle, storyCutscene]);
 
   const resumeSavedDungeon = useCallback(() => {
     const saved = saveRef.current.savedDungeonRun;
@@ -434,6 +576,9 @@ export default function App() {
     setChestReward(null);
     setStageDraft(null);
     setRunSummary(null);
+    setStoryModalOpen(false);
+    setStoryCutscene(null);
+    setStorySession(null);
     setGameScreen('playing');
     engineRef.current?.resumeSavedRun(saved);
     canvasRef.current?.focus();
@@ -441,7 +586,7 @@ export default function App() {
 
   const exitDungeonToLobby = useCallback(
     (saveProgress: boolean) => {
-      if (saveProgress) {
+      if (saveProgress && !storySessionRef.current) {
         const snapshot = engineRef.current?.exportSavedRunSnapshot() ?? null;
         if (snapshot) {
           updateSave((prev) => saveActiveRunToSaveData(prev, snapshot));
@@ -486,7 +631,8 @@ export default function App() {
       screenRef.current = 'paused';
       setScreen('paused');
     }
-    setPendingDropItem(saveRef.current.selectedCharacter === 'ren' ? null : dropItem);
+    const activeChar = storySessionRef.current?.characterId ?? saveRef.current.selectedCharacter;
+    setPendingDropItem(activeChar === 'ren' ? null : dropItem);
     setInventoryOpen(true);
   }, []);
 
@@ -538,7 +684,8 @@ export default function App() {
       setHud(nextHud);
     },
     onChestReward: (stage: number) => {
-      const isRenHero = saveRef.current.selectedCharacter === 'ren';
+      const activeChar = storySessionRef.current?.characterId ?? saveRef.current.selectedCharacter;
+      const isRenHero = activeChar === 'ren';
       updateSave((prev) => ({
         ...prev,
         gems: prev.gems + 160,
@@ -570,7 +717,8 @@ export default function App() {
     },
     onTombReward: (stage: number) => {
       updateSave((prev) => trackDailyQuestProgress(prev, 'chestsOpened', 1, getTodayDateKey()));
-      if (saveRef.current.selectedCharacter === 'ren') {
+      const activeChar = storySessionRef.current?.characterId ?? saveRef.current.selectedCharacter;
+      if (activeChar === 'ren') {
         const bonusGold = 220;
         const bonusEssence = 14;
         updateSave((prev) => ({
@@ -633,8 +781,16 @@ export default function App() {
       const activeBuffs = engineRef.current?.getRunBuffIds() ?? [];
       const activeDebuffs = engineRef.current?.getRunDebuffIds() ?? [];
       const debuffCount = nextSubStage === 1 && nextStage > 1 ? 2 : 1;
+      const activeChar = storySessionRef.current?.characterId ?? saveRef.current.selectedCharacter;
+      const effectiveDraftSave: SaveData = storySessionRef.current
+        ? {
+            ...saveRef.current,
+            selectedCharacter: activeChar,
+            characterLevel: getCharacterLevel(saveRef.current, activeChar),
+          }
+        : saveRef.current;
       const { options, debuffs } = rollStageRunDraft(
-        saveRef.current,
+        effectiveDraftSave,
         currentSubs,
         activeBuffs,
         activeDebuffs,
@@ -711,6 +867,62 @@ export default function App() {
       setPendingSubSkill(null);
       setSupplyChestOffer(null);
       setSuspendedChestOffer(null);
+      const activeStory = storySessionRef.current;
+      if (activeStory) {
+        if (summary.outcome === 'victory') {
+          let rewardSummary = { isFirstClear: false, gems: 0, gold: 0, essence: 0 };
+          updateSave((prev) => {
+            const completed = completeStoryChapter(
+              {
+                ...prev,
+                gems: prev.gems + summary.gemsEarned,
+                gold: prev.gold + summary.goldEarned,
+                forgeShards: prev.forgeShards + summary.shardsEarned,
+                skillEssence: prev.skillEssence + summary.essenceEarned,
+                bestScore: Math.max(prev.bestScore, summary.score),
+              },
+              activeStory.characterId,
+              activeStory.chapterNumber
+            );
+            rewardSummary = {
+              isFirstClear: completed.isFirstClear,
+              gems: completed.rewardGems,
+              gold: completed.rewardGold,
+              essence: completed.rewardEssence,
+            };
+            return trackDailyQuestProgress(completed.nextSave, 'stagesCleared', 1, getTodayDateKey());
+          });
+          setRunSummary(null);
+          screenRef.current = 'paused';
+          setScreen('paused');
+          document.body.dataset.state = 'paused';
+          engineRef.current?.setMode('paused');
+          setStoryFadeOverlay(true);
+          window.setTimeout(() => setStoryFadeOverlay(false), 260);
+          setStoryCutscene({
+            phase: 'outro',
+            characterId: activeStory.characterId,
+            chapterNumber: activeStory.chapterNumber,
+            lineIndex: 0,
+            showEpilogue: false,
+            rewardSummary,
+          });
+          return;
+        }
+        updateSave((prev) => ({
+          ...prev,
+          gems: prev.gems + summary.gemsEarned,
+          gold: prev.gold + summary.goldEarned,
+          forgeShards: prev.forgeShards + summary.shardsEarned,
+          skillEssence: prev.skillEssence + summary.essenceEarned,
+          bestScore: Math.max(prev.bestScore, summary.score),
+        }));
+        setRunSummary(summary);
+        screenRef.current = 'gameover';
+        setScreen('gameover');
+        document.body.dataset.state = 'gameover';
+        return;
+      }
       updateSave((prev) => {
         const cleared = clearSavedDungeonRun({
           ...prev,
@@ -795,6 +1007,27 @@ export default function App() {
       engineRef.current = null;
     };
   }, []);
+
+  const anyModalOpen =
+    sanctumOpen ||
+    weaponShopOpen ||
+    catShopOpen ||
+    inventoryOpen ||
+    Boolean(supplyChestOffer) ||
+    settingsOpen ||
+    bgmLibraryOpen ||
+    catalogOpen ||
+    passivesOpen ||
+    stageSelectOpen ||
+    storyModalOpen ||
+    Boolean(storyCutscene) ||
+    Boolean(chestReward) ||
+    Boolean(stageDraft) ||
+    (screen === 'gameover' && !sanctumOpen && Boolean(runSummary));
+
+  useEffect(() => {
+    engineRef.current?.setModalPaused(anyModalOpen);
+  }, [anyModalOpen]);
 
   const handleUpdateAudioSettings = useCallback(
     (nextAudio: AudioSettings) => {
@@ -892,6 +1125,11 @@ export default function App() {
         requestAnimationFrame(() => canvasRef.current?.focus());
         return;
       }
+      if (storyModalOpen && !e.repeat && e.code === 'Escape') {
+        e.preventDefault();
+        setStoryModalOpen(false);
+        return;
+      }
       if (
         (screenRef.current === 'playing' || screenRef.current === 'paused') &&
         !sanctumOpen &&
@@ -902,6 +1140,8 @@ export default function App() {
         !settingsOpen &&
         !catalogOpen &&
         !stageSelectOpen &&
+        !storyModalOpen &&
+        !storyCutscene &&
         !chestReward &&
         !stageDraft &&
         (e.key === 'Escape' || e.code === 'Escape' || e.code === 'KeyP') &&
@@ -923,6 +1163,8 @@ export default function App() {
     settingsOpen,
     catalogOpen,
     stageSelectOpen,
+    storyModalOpen,
+    storyCutscene,
     chestReward,
     stageDraft,
     handlePause,
@@ -1130,22 +1372,32 @@ export default function App() {
     getNextClaimableDailyDay(save, todayKey) !== null ||
     getClaimableDailyQuestCount(save, todayKey) > 0 ||
     getClaimableAchievementCount(save) > 0;
+  const activeGameplayCharId: CharacterId =
+    storySession?.characterId ?? save.selectedCharacter;
   const equippedSkills =
-    save.selectedCharacter === 'luna'
+    activeGameplayCharId === 'luna'
       ? save.lunaEquippedSkills
-      : save.selectedCharacter === 'witch'
+      : activeGameplayCharId === 'witch'
         ? save.witchEquippedSkills
-        : save.selectedCharacter === 'lyria'
+        : activeGameplayCharId === 'lyria'
           ? save.lyriaEquippedSkills
-          : save.selectedCharacter === 'ren'
+          : activeGameplayCharId === 'ren'
             ? save.renEquippedSkills
-            : save.selectedCharacter === 'lyra'
+            : activeGameplayCharId === 'lyra'
               ? save.lyraEquippedSkills
               : save.equippedSkills;
   const settingsContext: 'title' | 'lobby' | 'playing' =
     screen === 'title' ? 'title' : screen === 'lobby' ? 'lobby' : 'playing';
   const language: LanguageCode = save.language ?? 'id';
   const uiStrings = getUiStrings(language);
+  const storyBannerLabel = storySession
+    ? (() => {
+        const ch = getStoryChapterDef(storySession.characterId, storySession.chapterNumber);
+        const loc = getStoryLocationBadge(ch.locationTag, language);
+        const title = language === 'en' ? ch.titleEn : ch.titleId;
+        return `${uiStrings.storyModeBtn} · ${uiStrings.storyChapterPrefix} ${ch.chapterNumber} (${loc}): ${title}`;
+      })()
+    : null;
 
   return (
     <main className="app-main-container relative bg-[#09090E]">
@@ -1166,6 +1418,12 @@ export default function App() {
           language={language}
           onPlayNewGame={handlePlayNewGame}
           onContinue={handleContinue}
+          onOpenStoryMode={() => {
+            gameAudio.playClick();
+            tryLockLandscape();
+            setStorySelectedHeroId(save.selectedCharacter);
+            setStoryModalOpen(true);
+          }}
           onOpenSettings={() => {
             gameAudio.playClick();
             setSettingsOpen(true);
@@ -1215,6 +1473,7 @@ export default function App() {
         <DungeonHud
           hud={hud}
           isPlaying={screen === 'playing'}
+          storyBanner={storyBannerLabel}
           equippedSkills={equippedSkills}
           keybindings={save.keybindings}
           language={language}
@@ -1297,6 +1556,9 @@ export default function App() {
           setSupplyChestOffer(null);
           setSuspendedChestOffer(null);
           setStageSelectOpen(false);
+          setStoryModalOpen(false);
+          setStoryCutscene(null);
+          setStorySession(null);
           setChestReward(null);
           setStageDraft(null);
           setRunSummary(null);
@@ -1331,7 +1593,7 @@ export default function App() {
         pendingSubSkill={pendingSubSkill}
         activeItemSubCombos={hud.activeItemSubCombos}
         hasDoubleJump={hud.hasDoubleJump}
-        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
+        itemsSubSkillsLocked={activeGameplayCharId === 'ren'}
         onClose={closeInventoryModal}
         onDiscardItem={(uid) => {
           gameAudio.playClick();
@@ -1366,7 +1628,7 @@ export default function App() {
         offers={catOffers}
         inventory={hud.runInventory ?? []}
         runSubSkills={hud.runSubSkills ?? []}
-        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
+        itemsSubSkillsLocked={activeGameplayCharId === 'ren'}
         onBuyOffer={(offerUid) => {
           const res = engineRef.current?.buyCatMerchantOffer(offerUid) ?? {
             status: 'invalid' as const,
@@ -1394,7 +1656,7 @@ export default function App() {
       <SupplyChestOfferModal
         offer={supplyChestOffer}
         language={language}
-        itemsSubSkillsLocked={save.selectedCharacter === 'ren'}
+        itemsSubSkillsLocked={activeGameplayCharId === 'ren'}
         onPickOption={handlePickSupplyChestOption}
         onSkip={() => {
           gameAudio.playClick();
@@ -1437,21 +1699,34 @@ export default function App() {
           !settingsOpen &&
           !bgmLibraryOpen &&
           !catalogOpen &&
+          !storyModalOpen &&
+          !storyCutscene &&
           !chestReward &&
           !stageDraft
         }
         language={language}
         stage={hud.stage}
         subStage={hud.subStage}
+        storyMode={Boolean(storySession)}
+        storyLabel={storyBannerLabel}
         onResume={() => {
           setGameScreen('playing');
           canvasRef.current?.focus();
         }}
         onOpenSanctum={() => openSanctum('weapon', 'weapon')}
         onOpenSettings={openSettingsFromGameplay}
-        onRestart={() => startDungeon(hud.stage)}
+        onRestart={() => {
+          if (storySession) {
+            launchStoryChapterBattle(storySession.characterId, storySession.chapterNumber);
+          } else {
+            startDungeon(hud.stage);
+          }
+        }}
         onExitLobby={() => exitDungeonToLobby(true)}
+        onExitStoryChapters={handleExitStoryToChapters}
         onExitTitle={() => {
+          setStorySession(null);
+          setStoryCutscene(null);
           setGameScreen('title');
         }}
       />
@@ -1476,14 +1751,25 @@ export default function App() {
 
       {/* Victory / Defeat Modal */}
       <EndRunModal
-        summary={screen === 'gameover' && !sanctumOpen ? runSummary : null}
+        summary={screen === 'gameover' && !sanctumOpen && !storyCutscene ? runSummary : null}
         language={language}
         bestScore={save.bestScore}
-        onPlayAgain={() => startDungeon(1)}
+        storyMode={Boolean(storySession)}
+        storyLabel={storyBannerLabel}
+        onPlayAgain={() => {
+          if (storySession) {
+            launchStoryChapterBattle(storySession.characterId, storySession.chapterNumber);
+          } else {
+            startDungeon(1);
+          }
+        }}
         onOpenSanctum={() => openSanctum('gacha', 'gacha')}
         onExitLobby={() => enterLobby('main')}
+        onExitStoryChapters={handleExitStoryToChapters}
         onExitTitle={() => {
           setRunSummary(null);
+          setStorySession(null);
+          setStoryCutscene(null);
           setGameScreen('title');
         }}
       />
@@ -1654,6 +1940,47 @@ export default function App() {
           canvasRef.current?.focus();
         }}
       />
+
+      {/* Dedicated Per-Character Story Mode Modal & Cutscene Overlay */}
+      <StoryModeModal
+        open={storyModalOpen}
+        language={language}
+        selectedHeroId={storySelectedHeroId}
+        storyProgress={save.storyProgress ?? createInitialStoryProgress()}
+        onSelectHero={(heroId) => {
+          gameAudio.playClick();
+          setStorySelectedHeroId(heroId);
+        }}
+        onStartChapter={handleOpenStoryPrologue}
+        onResetHeroStory={(heroId) => {
+          gameAudio.playClick();
+          updateSave((prev) => resetCharacterStoryProgress(prev, heroId));
+        }}
+        onClose={() => {
+          gameAudio.playClick();
+          setStoryModalOpen(false);
+        }}
+      />
+
+      <StoryDialogueOverlay
+        cutscene={storyCutscene}
+        language={language}
+        onAdvanceLine={handleAdvanceStoryDialogue}
+        onSkipToAction={handleSkipStoryDialogue}
+        onContinueNextChapter={() => {
+          if (!storyCutscene) return;
+          const nextCh = Math.min(STORY_CHAPTER_COUNT, storyCutscene.chapterNumber + 1);
+          handleOpenStoryPrologue(storyCutscene.characterId, nextCh);
+        }}
+        onReturnToChapters={handleExitStoryToChapters}
+      />
+
+      {storyFadeOverlay && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-50 bg-[#05060A] pointer-events-none transition-opacity duration-200"
+        />
+      )}
 
       {/* Mobile Portrait Orientation Guard Overlay */}
       {isTouchDevice && isPortrait && (

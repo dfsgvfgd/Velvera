@@ -86,11 +86,12 @@ import {
   type StageLayout,
   type StagePlatform,
 } from '../game/stageLayouts';
-import { formatKeyCodeLabel } from '../game/storage';
+import { formatKeyCodeLabel, getCharacterLevel } from '../game/storage';
 import type {
   ActiveRunModifierEntry,
   ActiveSkillId,
   CatMerchantOffer,
+  CharacterId,
   ChestChoiceOption,
   GameScreenState,
   HudSnapshot,
@@ -119,7 +120,16 @@ import {
 import { gameAudio, type BgmTrackId } from './audio';
 import { preloadAllHeroSheetImages } from './heroSheetAssets';
 import { preloadLunaImages } from './lunaAssets';
-import { VisualPool } from './particlePool';
+import { subscribeMonsterAssetsReady } from './monsterAssets';
+import {
+  getVelveraTargetMoveSpeed,
+  preloadVelveraImages,
+  resolveVelveraMoveFrame,
+  VELVERA_LOBBY_RUN_HOLD_SEC,
+  VELVERA_RUN_SPEED_THRESHOLD,
+  VELVERA_RUN_STRIDE_PX,
+} from './velveraAssets';
+import { acquirePooledSlot, VisualPool, type PooledSlotCursor } from './particlePool';
 import { drawWeaknessSightReticle, SkillVfxPool } from './skillVfx';
 import {
   getChestSprite,
@@ -214,6 +224,7 @@ interface EnemyEntity {
 }
 
 interface BossDangerZone {
+  active: boolean;
   id: number;
   x: number;
   y: number;
@@ -225,6 +236,7 @@ interface BossDangerZone {
 }
 
 interface PlayerHazardZone {
+  active: boolean;
   id: number;
   kind: 'fire_trap' | 'poison_cloud';
   x: number;
@@ -239,11 +251,13 @@ interface PlayerHazardZone {
 }
 
 interface DelayedSkillEvent {
+  active: boolean;
   delay: number;
-  run: () => void;
+  run: (() => void) | null;
 }
 
 interface ActiveVortexZone {
+  active: boolean;
   x: number;
   y: number;
   radius: number;
@@ -293,6 +307,7 @@ interface ProjectileEntity {
 }
 
 interface ActiveBoomerang {
+  active: boolean;
   x: number;
   y: number;
   vx: number;
@@ -310,6 +325,7 @@ interface ActiveBoomerang {
 }
 
 interface ActiveOrbitBlade {
+  active: boolean;
   kind: 'shadow_blades' | 'razor_aura';
   life: number;
   maxLife: number;
@@ -349,7 +365,10 @@ interface WeatherParticle {
 export class DungeonEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private baseSave: SaveData;
   private save: SaveData;
+  private storyOverrideCharacter: CharacterId | null = null;
+  private storyTargetEndSubStage: number | null = null;
   private stats: DerivedPlayerStats;
   private callbacks: EngineCallbacks;
 
@@ -368,12 +387,19 @@ export class DungeonEngine {
   private camX = 0;
   private camY = 0;
 
-  private pool = new VisualPool(440, 28, 72, 20);
-  private skillVfx = new SkillVfxPool(64);
+  private pool = new VisualPool(240, 22, 44, 14);
+  private skillVfx = new SkillVfxPool(44);
   private delayedSkillEvents: DelayedSkillEvent[] = [];
   private activeVortexes: ActiveVortexZone[] = [];
   private activeBoomerangs: ActiveBoomerang[] = [];
   private activeOrbitBlades: ActiveOrbitBlade[] = [];
+  private delayedCursor: PooledSlotCursor = { value: 0 };
+  private vortexCursor: PooledSlotCursor = { value: 0 };
+  private boomerangCursor: PooledSlotCursor = { value: 0 };
+  private orbitCursor: PooledSlotCursor = { value: 0 };
+  private hazardCursor: PooledSlotCursor = { value: 0 };
+  private dangerZoneCursor: PooledSlotCursor = { value: 0 };
+  private projectileCursor: PooledSlotCursor = { value: 0 };
 
   // Input state
   private keysHeld = new Set<string>();
@@ -403,6 +429,9 @@ export class DungeonEngine {
   private squashX = 1;
   private squashY = 1;
   private walkDist = 0;
+  private velveraWalkDist = 0;
+  private velveraRunDist = 0;
+  private lobbyMoveHoldSec = 0;
   private lastWalkFootstepPhase = -1;
 
   // Stage-only Run Progression (Sub-Skills, Inventory max 5, Temp Buffs, 9 Buffs & 10 Debuffs)
@@ -541,11 +570,13 @@ export class DungeonEngine {
   private lobbyTileW = 1220;
   private lobbyTorchY = 245;
   private pausedFrameRendered = false;
+  private modalPaused = false;
   private loopActive = false;
   private cachedMinimapLayoutRef: StageLayout | null = null;
   private cachedMinimapPlatforms: Array<{ x: number; y: number; w: number }> = [];
   private cachedMinimapFloorSegments: StageLayout['floorSegments'] = [];
   private unsubscribeStatueReady: (() => void) | null = null;
+  private unsubscribeMonsterReady: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -556,6 +587,7 @@ export class DungeonEngine {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     this.ctx = ctx;
+    this.baseSave = initialSave;
     this.save = initialSave;
     this.stats = computePlayerStats(initialSave);
     this.callbacks = callbacks;
@@ -593,7 +625,83 @@ export class DungeonEngine {
         kind: 'crescent',
       });
     }
+    for (let i = 0; i < 28; i++) {
+      this.delayedSkillEvents.push({ active: false, delay: 0, run: null });
+    }
+    for (let i = 0; i < 6; i++) {
+      this.activeVortexes.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 180,
+        life: 0,
+        tickAcc: 0,
+        damage: 0,
+        isCrit: false,
+      });
+    }
+    for (let i = 0; i < 8; i++) {
+      this.activeBoomerangs.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        phase: 'out',
+        dist: 0,
+        maxDist: 360,
+        damage: 0,
+        isCrit: false,
+        hitIds: new Set<number>(),
+        color: '#E879F9',
+        coreColor: '#FAF5FF',
+        spin: 0,
+        skillLevel: 1,
+      });
+    }
+    for (let i = 0; i < 8; i++) {
+      this.activeOrbitBlades.push({
+        active: false,
+        kind: 'shadow_blades',
+        life: 0,
+        maxLife: 2.5,
+        radius: 86,
+        damage: 0,
+        isCrit: false,
+        tickAcc: 0,
+      });
+    }
+    for (let i = 0; i < 10; i++) {
+      this.playerHazards.push({
+        active: false,
+        id: 0,
+        kind: 'fire_trap',
+        x: 0,
+        y: 0,
+        radius: 48,
+        life: 0,
+        maxLife: 1,
+        damage: 0,
+        isCrit: false,
+        tickAcc: 0,
+        skillLevel: 1,
+      });
+    }
+    for (let i = 0; i < 12; i++) {
+      this.dangerZones.push({
+        active: false,
+        id: 0,
+        x: 0,
+        y: 0,
+        radius: 60,
+        timer: 0,
+        duration: 1,
+        damage: 0,
+        color: '#EF4444',
+      });
+    }
 
+    preloadVelveraImages();
     this.getStageBackdrop(1, this.currentLayout);
     this.lobbyBackdropCanvas = this.buildLobbyBackdrop();
     this.getExteriorAsset('exterior');
@@ -618,6 +726,9 @@ export class DungeonEngine {
     };
     lobbyImg.src = './assets/aistudio/image_ab0f9618.png';
     this.unsubscribeStatueReady = subscribeGachaStatueReady(() => {
+      this.pausedFrameRendered = false;
+    });
+    this.unsubscribeMonsterReady = subscribeMonsterAssetsReady(() => {
       this.pausedFrameRendered = false;
     });
     this.setupListeners();
@@ -676,15 +787,96 @@ export class DungeonEngine {
     return this.runDebuffIds;
   }
 
-  private pushBounded<T>(arr: T[], item: T, maxLen: number): void {
-    if (arr.length >= maxLen) {
-      arr.shift();
+  private clearCombatEffectPools(): void {
+    for (let i = 0; i < this.projectiles.length; i++) {
+      this.projectiles[i].active = false;
     }
-    arr.push(item);
+    for (let i = 0; i < this.dangerZones.length; i++) {
+      this.dangerZones[i].active = false;
+    }
+    for (let i = 0; i < this.playerHazards.length; i++) {
+      this.playerHazards[i].active = false;
+    }
+    for (let i = 0; i < this.delayedSkillEvents.length; i++) {
+      this.delayedSkillEvents[i].active = false;
+      this.delayedSkillEvents[i].run = null;
+    }
+    for (let i = 0; i < this.activeVortexes.length; i++) {
+      this.activeVortexes[i].active = false;
+    }
+    for (let i = 0; i < this.activeBoomerangs.length; i++) {
+      this.activeBoomerangs[i].active = false;
+      this.activeBoomerangs[i].hitIds.clear();
+    }
+    for (let i = 0; i < this.activeOrbitBlades.length; i++) {
+      this.activeOrbitBlades[i].active = false;
+    }
   }
 
   private queueDelayedSkillEvent(ev: { delay: number; run: () => void }): void {
-    this.pushBounded(this.delayedSkillEvents, ev, 36);
+    const slot = acquirePooledSlot(this.delayedSkillEvents, this.delayedCursor);
+    slot.active = true;
+    slot.delay = ev.delay;
+    slot.run = ev.run;
+  }
+
+  private spawnActiveVortex(cfg: Omit<ActiveVortexZone, 'active'>): void {
+    const slot = acquirePooledSlot(this.activeVortexes, this.vortexCursor);
+    slot.active = true;
+    slot.x = cfg.x;
+    slot.y = cfg.y;
+    slot.radius = cfg.radius;
+    slot.life = cfg.life;
+    slot.tickAcc = cfg.tickAcc;
+    slot.damage = cfg.damage;
+    slot.isCrit = cfg.isCrit;
+  }
+
+  private spawnActiveBoomerang(cfg: Omit<ActiveBoomerang, 'active' | 'hitIds'>): void {
+    const slot = acquirePooledSlot(this.activeBoomerangs, this.boomerangCursor);
+    slot.active = true;
+    slot.x = cfg.x;
+    slot.y = cfg.y;
+    slot.vx = cfg.vx;
+    slot.vy = cfg.vy;
+    slot.phase = cfg.phase;
+    slot.dist = cfg.dist;
+    slot.maxDist = cfg.maxDist;
+    slot.damage = cfg.damage;
+    slot.isCrit = cfg.isCrit;
+    slot.hitIds.clear();
+    slot.color = cfg.color;
+    slot.coreColor = cfg.coreColor;
+    slot.spin = cfg.spin;
+    slot.skillLevel = cfg.skillLevel;
+  }
+
+  private spawnActiveOrbitBlade(cfg: Omit<ActiveOrbitBlade, 'active'>): void {
+    const slot = acquirePooledSlot(this.activeOrbitBlades, this.orbitCursor);
+    slot.active = true;
+    slot.kind = cfg.kind;
+    slot.life = cfg.life;
+    slot.maxLife = cfg.maxLife;
+    slot.radius = cfg.radius;
+    slot.damage = cfg.damage;
+    slot.isCrit = cfg.isCrit;
+    slot.tickAcc = cfg.tickAcc;
+  }
+
+  private spawnPlayerHazard(cfg: Omit<PlayerHazardZone, 'active' | 'id'>): void {
+    const slot = acquirePooledSlot(this.playerHazards, this.hazardCursor);
+    slot.active = true;
+    slot.id = this.nextHazardId++;
+    slot.kind = cfg.kind;
+    slot.x = cfg.x;
+    slot.y = cfg.y;
+    slot.radius = cfg.radius;
+    slot.life = cfg.life;
+    slot.maxLife = cfg.maxLife;
+    slot.damage = cfg.damage;
+    slot.isCrit = cfg.isCrit;
+    slot.tickAcc = cfg.tickAcc;
+    slot.skillLevel = cfg.skillLevel;
   }
 
   private rebuildModifierCaches(): void {
@@ -936,8 +1128,18 @@ export class DungeonEngine {
     return getLobbyRoomProps(this.lobbyRoom, this.save.language ?? 'id');
   }
 
+  private resolveEffectiveSave(base: SaveData): SaveData {
+    if (!this.storyOverrideCharacter) return base;
+    return {
+      ...base,
+      selectedCharacter: this.storyOverrideCharacter,
+      characterLevel: getCharacterLevel(base, this.storyOverrideCharacter),
+    };
+  }
+
   updateSaveData(nextSave: SaveData): void {
-    this.save = nextSave;
+    this.baseSave = nextSave;
+    this.save = this.resolveEffectiveSave(nextSave);
     this.pool.showDamageNumbers = nextSave.showDamageNumbers ?? true;
     this.pool.showCombatText = nextSave.showCombatText ?? true;
     this.recomputeStats(true);
@@ -957,7 +1159,22 @@ export class DungeonEngine {
     this.ensureLoopRunning();
   }
 
+  setModalPaused(paused: boolean): void {
+    if (this.modalPaused === paused) return;
+    this.modalPaused = paused;
+    if (paused) {
+      this.clearHeldInputs();
+    } else if (this.mode === 'playing' || this.mode === 'lobby') {
+      this.lastTime = performance.now();
+      this.ensureLoopRunning();
+    }
+  }
+
   enterLobby(room: LobbyRoomId = 'main', options: LobbyRoomEntryOptions = {}): void {
+    this.storyOverrideCharacter = null;
+    this.storyTargetEndSubStage = null;
+    this.save = this.baseSave;
+    this.recomputeStats(true);
     this.runSubSkills = [];
     this.runInventory = [];
     this.runTempBuffs = { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 };
@@ -987,18 +1204,10 @@ export class DungeonEngine {
     }
     this.mode = 'lobby';
     this.enemies = [];
-    this.dangerZones = [];
-    this.playerHazards = [];
-    for (let i = 0; i < this.projectiles.length; i++) {
-      this.projectiles[i].active = false;
-    }
+    this.clearCombatEffectPools();
     this.pool.clear();
     this.skillVfx.clear();
     this.lunaCastFx = null;
-    this.delayedSkillEvents = [];
-    this.activeVortexes = [];
-    this.activeBoomerangs = [];
-    this.activeOrbitBlades = [];
     this.clearHeldInputs();
     this.playerHitFlash = 0;
     this.hurtBlinkTimer = 0;
@@ -1028,6 +1237,10 @@ export class DungeonEngine {
     this.pvy = 0;
     this.grounded = true;
     this.airJumpsRemaining = 0;
+    this.lobbyMoveHoldSec = 0;
+    this.velveraWalkDist = 0;
+    this.velveraRunDist = 0;
+    this.lastWalkFootstepPhase = -1;
     this.facing = getLobbyRoomSpawnFacing(room, spawnSide);
     const w = this.getActiveWorldW();
     this.camX = Math.max(
@@ -1078,7 +1291,7 @@ export class DungeonEngine {
   }
 
   exportSavedRunSnapshot(): SavedDungeonRun | null {
-    if ((this.mode !== 'playing' && this.mode !== 'paused') || this.hp <= 0) {
+    if (this.storyOverrideCharacter || (this.mode !== 'playing' && this.mode !== 'paused') || this.hp <= 0) {
       return null;
     }
     return {
@@ -1161,22 +1374,30 @@ export class DungeonEngine {
     this.subSkillCooldowns = [0, 0, 0, 0, 0, 0, 0, 0];
     this.dashCooldown = 0;
     this.comboChain = createInitialComboChainState();
-    this.dangerZones = [];
-    this.playerHazards = [];
+    this.clearCombatEffectPools();
     this.pool.clear();
     this.skillVfx.clear();
     this.lunaCastFx = null;
-    this.delayedSkillEvents = [];
-    this.activeVortexes = [];
-    this.activeBoomerangs = [];
-    this.activeOrbitBlades = [];
     this.clearHeldInputs();
     this.mode = 'playing';
     this.setupRoom(this.stage, this.subStage);
     this.emitHud(true);
   }
 
-  startNewRun(startStage = 1, startSubStage = 1): void {
+  startNewRun(
+    startStage = 1,
+    startSubStage = 1,
+    options?: { storyCharacterId?: CharacterId | null; targetEndSubStage?: number | null }
+  ): void {
+    if (options?.storyCharacterId) {
+      this.storyOverrideCharacter = options.storyCharacterId;
+      this.storyTargetEndSubStage = options.targetEndSubStage ?? 5;
+      this.save = this.resolveEffectiveSave(this.baseSave);
+    } else {
+      this.storyOverrideCharacter = null;
+      this.storyTargetEndSubStage = null;
+      this.save = this.baseSave;
+    }
     this.runSubSkills = [];
     this.runInventory = [];
     this.runTempBuffs = { atkPct: 0, speedPct: 0, critPct: 0, maxHpFlat: 0 };
@@ -1218,15 +1439,10 @@ export class DungeonEngine {
     this.subSkillCooldowns = [0, 0, 0, 0, 0, 0, 0, 0];
     this.dashCooldown = 0;
     this.comboChain = createInitialComboChainState();
-    this.dangerZones = [];
-    this.playerHazards = [];
+    this.clearCombatEffectPools();
     this.pool.clear();
     this.skillVfx.clear();
     this.lunaCastFx = null;
-    this.delayedSkillEvents = [];
-    this.activeVortexes = [];
-    this.activeBoomerangs = [];
-    this.activeOrbitBlades = [];
     this.clearHeldInputs();
     this.mode = 'playing';
     this.setupRoom(this.stage, this.subStage);
@@ -1273,23 +1489,15 @@ export class DungeonEngine {
 
   private setupRoom(stage: number, subStage: number): void {
     this.enemies = [];
-    this.dangerZones = [];
-    this.playerHazards = [];
+    this.clearCombatEffectPools();
     this.skillVfx.clear();
     this.skillAnim = null;
     this.renderBodyTilt = 0;
     this.renderFloatY = 0;
     this.lunaCastFx = null;
-    this.delayedSkillEvents = [];
-    this.activeVortexes = [];
-    this.activeBoomerangs = [];
-    this.activeOrbitBlades = [];
     this.bossDeathSpot = null;
     this.portalScale = 1;
     this.portalSpawnProgress = 1;
-    for (let i = 0; i < this.projectiles.length; i++) {
-      this.projectiles[i].active = false;
-    }
 
     const layout = getStageLayout(stage, subStage);
     this.currentLayout = layout;
@@ -1308,6 +1516,10 @@ export class DungeonEngine {
     this.pvy = 0;
     this.grounded = true;
     this.airJumpsRemaining = this.stats.hasDoubleJump ? 1 : 0;
+    this.lobbyMoveHoldSec = 0;
+    this.velveraWalkDist = 0;
+    this.velveraRunDist = 0;
+    this.lastWalkFootstepPhase = -1;
     this.facing = this.px > worldW * 0.5 ? -1 : 1;
     this.invulnTimer = this.save.selectedCharacter === 'ren' ? 1.4 : 0.7;
     this.playerHitFlash = 0;
@@ -1612,6 +1824,8 @@ export class DungeonEngine {
     this.resizeObserver?.disconnect();
     this.unsubscribeStatueReady?.();
     this.unsubscribeStatueReady = null;
+    this.unsubscribeMonsterReady?.();
+    this.unsubscribeMonsterReady = null;
   }
 
   clearHeldInputs(): void {
@@ -1984,6 +2198,14 @@ export class DungeonEngine {
     if (target === 'portal') {
       gameAudio.playPortal();
       this.pool.spawnBurst(this.portalX, this.portalY - 52, 24, ['#C084FC', '#9333EA', '#F3E8FF'], 70, 220, 4, true);
+      if (
+        this.storyOverrideCharacter &&
+        this.storyTargetEndSubStage !== null &&
+        this.subStage >= this.storyTargetEndSubStage
+      ) {
+        this.finishRun('victory');
+        return;
+      }
       const next = advanceSubStage(this.stage, this.subStage);
       if (next.dungeonCompleted) {
         this.finishRun('victory');
@@ -2025,6 +2247,15 @@ export class DungeonEngine {
         const rawDt = Math.max(0, (now - this.lastTime) / 1000);
         this.lastTime = now;
         const dt = Math.min(rawDt, 0.05);
+
+        if (this.modalPaused) {
+          if (!this.pausedFrameRendered) {
+            this.render();
+            this.pausedFrameRendered = true;
+          }
+          this.loopActive = false;
+          return;
+        }
 
         if (this.mode === 'playing') {
           this.pausedFrameRendered = false;
@@ -2131,8 +2362,13 @@ export class DungeonEngine {
     } else if (!this.grounded) {
       targetTilt = Math.max(-0.08, Math.min(0.1, (this.pvy / 690) * 0.09));
     } else if (Math.abs(this.pvx) > 20) {
-      // Smooth 8-phase articulated stride bounce synchronized to footfalls
-      targetFloatY = Math.sin((this.walkDist / 16) * (Math.PI / 2)) * 1.6;
+      if (this.save.selectedCharacter === 'velvera') {
+        targetTilt = Math.abs(this.pvx) > VELVERA_RUN_SPEED_THRESHOLD ? 0.02 : 0;
+        targetFloatY = 0;
+      } else {
+        // Smooth 8-phase articulated stride bounce synchronized to footfalls
+        targetFloatY = Math.sin((this.walkDist / 16) * (Math.PI / 2)) * 1.6;
+      }
     }
 
     const damp = Math.min(1, dt * 18);
@@ -2456,47 +2692,53 @@ export class DungeonEngine {
     damage: number,
     color = '#EF4444'
   ): void {
-    this.pushBounded(
-      this.dangerZones,
-      {
-        id: this.nextDangerZoneId++,
-        x: Math.max(radius, Math.min(this.currentLayout.worldW - radius, x)),
-        y,
-        radius,
-        timer: duration,
-        duration,
-        damage,
-        color,
-      },
-      12
-    );
+    const slot = acquirePooledSlot(this.dangerZones, this.dangerZoneCursor);
+    slot.active = true;
+    slot.id = this.nextDangerZoneId++;
+    slot.x = Math.max(radius, Math.min(this.currentLayout.worldW - radius, x));
+    slot.y = y;
+    slot.radius = radius;
+    slot.timer = duration;
+    slot.duration = duration;
+    slot.damage = damage;
+    slot.color = color;
   }
 
   private updateDangerZones(dt: number): void {
     const pcx = this.px + this.pw * 0.5;
     const pcy = this.py + this.ph * 0.5;
-    for (let i = this.dangerZones.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.dangerZones.length; i++) {
       const z = this.dangerZones[i];
+      if (!z.active) continue;
       z.timer -= dt;
       if (z.timer <= 0) {
+        z.active = false;
         this.addShakeTrauma(0.24);
         this.pool.spawnBurst(z.x, z.y, 18, [z.color, '#FACC15', '#FCA5A5'], 80, 260, 5, true);
-        if (Math.hypot(pcx - z.x, pcy - z.y) <= z.radius + 18) {
+        const dx = pcx - z.x;
+        const dy = pcy - z.y;
+        const hitR = z.radius + 18;
+        if (dx * dx + dy * dy <= hitR * hitR) {
           this.damagePlayer(z.damage);
         }
-        this.dangerZones.splice(i, 1);
       }
     }
   }
 
   private updatePlayerHazards(dt: number): void {
-    for (let i = this.playerHazards.length - 1; i >= 0; i--) {
+    const dummyBox = this.getTrainingDummyBox();
+    const viewMinX = this.camX - 80;
+    const viewMaxX = this.camX + this.visibleWorldW + 80;
+
+    for (let i = 0; i < this.playerHazards.length; i++) {
       const h = this.playerHazards[i];
+      if (!h.active) continue;
       h.life -= dt;
       h.tickAcc += dt;
+      const inView = h.x >= viewMinX && h.x <= viewMaxX;
 
       if (h.kind === 'fire_trap') {
-        if (Math.random() < 0.22) {
+        if (inView && Math.random() < 0.16) {
           this.pool.spawnParticle(
             h.x + (Math.random() - 0.5) * h.radius,
             h.y - 4,
@@ -2512,16 +2754,19 @@ export class DungeonEngine {
 
         // Trigger when any enemy steps near the trap
         let triggered = false;
-        for (const enemy of this.enemies) {
+        const trigSq = (h.radius + 16) * (h.radius + 16);
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const enemy = this.enemies[ei];
           if (enemy.state === 'ko') continue;
-          const ex = enemy.x + enemy.w * 0.5;
-          const ey = enemy.y + enemy.h;
-          if (Math.hypot(ex - h.x, ey - h.y) <= h.radius + 16) {
+          const dx = enemy.x + enemy.w * 0.5 - h.x;
+          const dy = enemy.y + enemy.h - h.y;
+          if (dx * dx + dy * dy <= trigSq) {
             triggered = true;
             break;
           }
         }
         if (triggered) {
+          h.active = false;
           this.addShakeTrauma(0.18);
           gameAudio.playHit(true);
           this.skillVfx.spawn({
@@ -2541,27 +2786,28 @@ export class DungeonEngine {
             followPlayer: false,
             trackTargetToPlayer: false,
           });
-          this.pool.spawnBurst(h.x, h.y - 16, 22, ['#F97316', '#FACC15', '#EF4444'], 90, 280, 5, true);
-          for (const enemy of this.enemies) {
+          this.pool.spawnBurst(h.x, h.y - 16, 20, ['#F97316', '#FACC15', '#EF4444'], 90, 280, 5, true);
+          const blastSq = 125 * 125;
+          for (let ei = 0; ei < this.enemies.length; ei++) {
+            const enemy = this.enemies[ei];
             if (enemy.state === 'ko') continue;
-            const ex = enemy.x + enemy.w * 0.5;
-            const ey = enemy.y + enemy.h * 0.5;
-            if (Math.hypot(ex - h.x, ey - h.y) <= 125) {
+            const dx = enemy.x + enemy.w * 0.5 - h.x;
+            const dy = enemy.y + enemy.h * 0.5 - h.y;
+            if (dx * dx + dy * dy <= blastSq) {
               this.damageEnemy(enemy, h.damage, h.isCrit, 160, 'burn');
             }
           }
-          this.playerHazards.splice(i, 1);
           continue;
         }
       } else if (h.kind === 'poison_cloud') {
-        if (Math.random() < 0.45) {
+        if (inView && Math.random() < 0.3) {
           this.pool.spawnParticle(
             h.x + (Math.random() - 0.5) * h.radius * 1.4,
             h.y - 8 - Math.random() * 40,
             (Math.random() - 0.5) * 24,
             -28 - Math.random() * 24,
             4,
-            0.45,
+            0.42,
             Math.random() < 0.6 ? '#4ADE80' : '#A855F7',
             -10,
             true
@@ -2569,55 +2815,70 @@ export class DungeonEngine {
         }
         if (h.tickAcc >= 0.65) {
           h.tickAcc = 0;
-          for (const enemy of this.enemies) {
+          const hitSq = (h.radius + 20) * (h.radius + 20);
+          const tickDmg = Math.max(4, Math.round(h.damage * 0.45));
+          for (let ei = 0; ei < this.enemies.length; ei++) {
+            const enemy = this.enemies[ei];
             if (enemy.state === 'ko') continue;
-            const ex = enemy.x + enemy.w * 0.5;
-            const ey = enemy.y + enemy.h * 0.5;
-            if (Math.hypot(ex - h.x, ey - h.y) <= h.radius + 20) {
-              this.damageEnemy(enemy, Math.max(4, Math.round(h.damage * 0.45)), false, 20, 'poison');
+            const dx = enemy.x + enemy.w * 0.5 - h.x;
+            const dy = enemy.y + enemy.h * 0.5 - h.y;
+            if (dx * dx + dy * dy <= hitSq) {
+              this.damageEnemy(enemy, tickDmg, false, 20, 'poison');
             }
           }
-          const dBox = this.getTrainingDummyBox();
-          if (dBox && Math.hypot(dBox.x + dBox.w * 0.5 - h.x, dBox.y + dBox.h - h.y) <= h.radius + 20) {
-            this.damageTrainingDummy(Math.max(4, Math.round(h.damage * 0.45)), false);
+          if (dummyBox) {
+            const dx = dummyBox.x + dummyBox.w * 0.5 - h.x;
+            const dy = dummyBox.y + dummyBox.h - h.y;
+            if (dx * dx + dy * dy <= hitSq) {
+              this.damageTrainingDummy(tickDmg, false);
+            }
           }
         }
       }
 
       if (h.life <= 0) {
-        this.playerHazards.splice(i, 1);
+        h.active = false;
       }
     }
   }
 
   private updateDelayedSkillEvents(dt: number): void {
-    for (let i = this.delayedSkillEvents.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.delayedSkillEvents.length; i++) {
       const ev = this.delayedSkillEvents[i];
+      if (!ev.active) continue;
       ev.delay -= dt;
       if (ev.delay <= 0) {
-        this.delayedSkillEvents.splice(i, 1);
-        ev.run();
+        const fn = ev.run;
+        ev.active = false;
+        ev.run = null;
+        if (fn) fn();
       }
     }
   }
 
   private updateActiveVortexes(dt: number): void {
-    for (let i = this.activeVortexes.length - 1; i >= 0; i--) {
+    const dummyBox = this.getTrainingDummyBox();
+    for (let i = 0; i < this.activeVortexes.length; i++) {
       const v = this.activeVortexes[i];
+      if (!v.active) continue;
       v.life -= dt;
       v.tickAcc += dt;
+      const radSq = v.radius * v.radius;
 
       // Smoothly pull nearby non-boss enemies inward toward singularity core
-      for (const enemy of this.enemies) {
-        if (enemy.state === 'ko') continue;
+      const pull = Math.min(1, dt * 3.8);
+      for (let ei = 0; ei < this.enemies.length; ei++) {
+        const enemy = this.enemies[ei];
+        if (enemy.state === 'ko' || enemy.kind === 'boss') continue;
         const ex = enemy.x + enemy.w * 0.5;
         const ey = enemy.y + enemy.h * 0.5;
-        const dist = Math.hypot(ex - v.x, ey - v.y);
-        if (dist <= v.radius && dist > 14 && enemy.kind !== 'boss') {
-          const pull = Math.min(1, dt * 3.8);
-          enemy.x += (v.x - ex) * pull;
+        const dx = v.x - ex;
+        const dy = v.y - ey;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= radSq && distSq > 196) {
+          enemy.x += dx * pull;
           if (enemy.kind === 'kelalawar' || enemy.kind === 'boss_bat') {
-            enemy.y += (v.y - ey) * pull * 0.65;
+            enemy.y += dy * pull * 0.65;
           }
         }
       }
@@ -2625,21 +2886,26 @@ export class DungeonEngine {
       if (v.tickAcc >= 0.34) {
         v.tickAcc = 0;
         const tickDmg = Math.max(4, Math.round(v.damage * 0.42));
-        for (const enemy of this.enemies) {
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const enemy = this.enemies[ei];
           if (enemy.state === 'ko') continue;
-          const ex = enemy.x + enemy.w * 0.5;
-          const ey = enemy.y + enemy.h * 0.5;
-          if (Math.hypot(ex - v.x, ey - v.y) <= v.radius) {
+          const dx = enemy.x + enemy.w * 0.5 - v.x;
+          const dy = enemy.y + enemy.h * 0.5 - v.y;
+          if (dx * dx + dy * dy <= radSq) {
             this.damageEnemy(enemy, tickDmg, false, 20);
           }
         }
-        const dBox = this.getTrainingDummyBox();
-        if (dBox && Math.hypot(dBox.x + dBox.w * 0.5 - v.x, dBox.y + dBox.h * 0.5 - v.y) <= v.radius) {
-          this.damageTrainingDummy(tickDmg, false);
+        if (dummyBox) {
+          const dx = dummyBox.x + dummyBox.w * 0.5 - v.x;
+          const dy = dummyBox.y + dummyBox.h * 0.5 - v.y;
+          if (dx * dx + dy * dy <= radSq) {
+            this.damageTrainingDummy(tickDmg, false);
+          }
         }
       }
 
       if (v.life <= 0) {
+        v.active = false;
         this.addShakeTrauma(0.22);
         this.skillVfx.spawn({
           kind: 'curse_sigil',
@@ -2658,21 +2924,26 @@ export class DungeonEngine {
           followPlayer: false,
           trackTargetToPlayer: false,
         });
-        this.pool.spawnBurst(v.x, v.y, 24, ['#E879F9', '#9333EA', '#FACC15'], 90, 290, 5, true);
+        this.pool.spawnBurst(v.x, v.y, 20, ['#E879F9', '#9333EA', '#FACC15'], 90, 290, 5, true);
         const popDmg = Math.max(6, Math.round(v.damage * 0.72));
-        for (const enemy of this.enemies) {
+        const popRad = v.radius * 0.92;
+        const popRadSq = popRad * popRad;
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const enemy = this.enemies[ei];
           if (enemy.state === 'ko') continue;
-          const ex = enemy.x + enemy.w * 0.5;
-          const ey = enemy.y + enemy.h * 0.5;
-          if (Math.hypot(ex - v.x, ey - v.y) <= v.radius * 0.92) {
+          const dx = enemy.x + enemy.w * 0.5 - v.x;
+          const dy = enemy.y + enemy.h * 0.5 - v.y;
+          if (dx * dx + dy * dy <= popRadSq) {
             this.damageEnemy(enemy, popDmg, v.isCrit, 180);
           }
         }
-        const dBox = this.getTrainingDummyBox();
-        if (dBox && Math.hypot(dBox.x + dBox.w * 0.5 - v.x, dBox.y + dBox.h * 0.5 - v.y) <= v.radius * 0.92) {
-          this.damageTrainingDummy(popDmg, v.isCrit);
+        if (dummyBox) {
+          const dx = dummyBox.x + dummyBox.w * 0.5 - v.x;
+          const dy = dummyBox.y + dummyBox.h * 0.5 - v.y;
+          if (dx * dx + dy * dy <= popRadSq) {
+            this.damageTrainingDummy(popDmg, v.isCrit);
+          }
         }
-        this.activeVortexes.splice(i, 1);
       }
     }
   }
@@ -2682,70 +2953,86 @@ export class DungeonEngine {
     const pcy = this.py + this.ph * 0.5;
     const dummyBox = this.getTrainingDummyBox();
 
-    for (let i = this.activeBoomerangs.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.activeBoomerangs.length; i++) {
       const b = this.activeBoomerangs[i];
+      if (!b.active) continue;
       b.spin += dt * 16;
       if (b.phase === 'out') {
-        const step = Math.hypot(b.vx * dt, b.vy * dt);
-        b.x += b.vx * dt;
-        b.y += b.vy * dt;
-        b.dist += step;
+        const dxStep = b.vx * dt;
+        const dyStep = b.vy * dt;
+        b.x += dxStep;
+        b.y += dyStep;
+        b.dist += Math.hypot(dxStep, dyStep);
         if (b.dist >= b.maxDist) {
           b.phase = 'back';
           b.hitIds.clear();
         }
       } else {
-        const ang = Math.atan2(pcy - b.y, pcx - b.x);
-        const speed = 720;
-        b.x += Math.cos(ang) * speed * dt;
-        b.y += Math.sin(ang) * speed * dt;
-        if (Math.hypot(pcx - b.x, pcy - b.y) <= 28) {
-          this.activeBoomerangs.splice(i, 1);
+        const dx = pcx - b.x;
+        const dy = pcy - b.y;
+        const distSq = dx * dx + dy * dy;
+        if (distSq <= 784) {
+          b.active = false;
+          b.hitIds.clear();
           continue;
         }
+        const invDist = 1 / Math.sqrt(distSq);
+        const speed = 720;
+        b.x += dx * invDist * speed * dt;
+        b.y += dy * invDist * speed * dt;
       }
 
-      for (const enemy of this.enemies) {
+      for (let ei = 0; ei < this.enemies.length; ei++) {
+        const enemy = this.enemies[ei];
         if (enemy.state === 'ko' || b.hitIds.has(enemy.id)) continue;
-        const ex = enemy.x + enemy.w * 0.5;
-        const ey = enemy.y + enemy.h * 0.5;
-        if (Math.hypot(ex - b.x, ey - b.y) <= 44) {
+        const dx = enemy.x + enemy.w * 0.5 - b.x;
+        const dy = enemy.y + enemy.h * 0.5 - b.y;
+        if (dx * dx + dy * dy <= 1936) {
           b.hitIds.add(enemy.id);
           this.damageEnemy(enemy, b.damage, b.isCrit, 120, 'poison', b.skillLevel);
         }
       }
-      if (dummyBox && !b.hitIds.has(-99) && Math.hypot(dummyBox.x + dummyBox.w * 0.5 - b.x, dummyBox.y + dummyBox.h * 0.5 - b.y) <= 46) {
-        b.hitIds.add(-99);
-        this.damageTrainingDummy(b.damage, b.isCrit);
+      if (dummyBox && !b.hitIds.has(-99)) {
+        const dx = dummyBox.x + dummyBox.w * 0.5 - b.x;
+        const dy = dummyBox.y + dummyBox.h * 0.5 - b.y;
+        if (dx * dx + dy * dy <= 2116) {
+          b.hitIds.add(-99);
+          this.damageTrainingDummy(b.damage, b.isCrit);
+        }
       }
     }
 
-    for (let i = this.activeOrbitBlades.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.activeOrbitBlades.length; i++) {
       const ob = this.activeOrbitBlades[i];
+      if (!ob.active) continue;
       ob.life -= dt;
       ob.tickAcc += dt;
       if (ob.tickAcc >= (ob.kind === 'razor_aura' ? 0.36 : 0.42)) {
         ob.tickAcc = 0;
-        for (const enemy of this.enemies) {
+        const hitR = ob.radius + 26;
+        const hitRSq = hitR * hitR;
+        const tickDmg = Math.max(4, Math.round(ob.damage * 0.48));
+        const elem = ob.kind === 'razor_aura' ? 'burn' : 'poison';
+        for (let ei = 0; ei < this.enemies.length; ei++) {
+          const enemy = this.enemies[ei];
           if (enemy.state === 'ko') continue;
-          const ex = enemy.x + enemy.w * 0.5;
-          const ey = enemy.y + enemy.h * 0.5;
-          if (Math.hypot(ex - pcx, ey - pcy) <= ob.radius + 26) {
-            this.damageEnemy(
-              enemy,
-              Math.max(4, Math.round(ob.damage * 0.48)),
-              ob.isCrit,
-              80,
-              ob.kind === 'razor_aura' ? 'burn' : 'poison'
-            );
+          const dx = enemy.x + enemy.w * 0.5 - pcx;
+          const dy = enemy.y + enemy.h * 0.5 - pcy;
+          if (dx * dx + dy * dy <= hitRSq) {
+            this.damageEnemy(enemy, tickDmg, ob.isCrit, 80, elem);
           }
         }
-        if (dummyBox && Math.hypot(dummyBox.x + dummyBox.w * 0.5 - pcx, dummyBox.y + dummyBox.h * 0.5 - pcy) <= ob.radius + 32) {
-          this.damageTrainingDummy(Math.max(4, Math.round(ob.damage * 0.48)), ob.isCrit);
+        if (dummyBox) {
+          const dR = ob.radius + 32;
+          const dx = dummyBox.x + dummyBox.w * 0.5 - pcx;
+          const dy = dummyBox.y + dummyBox.h * 0.5 - pcy;
+          if (dx * dx + dy * dy <= dR * dR) {
+            this.damageTrainingDummy(tickDmg, ob.isCrit);
+          }
         }
       }
       if (ob.life <= 0) {
-        this.activeOrbitBlades.splice(i, 1);
+        ob.active = false;
       }
     }
   }
@@ -2911,6 +3198,14 @@ export class DungeonEngine {
     const dir = (moveRight ? 1 : 0) - (moveLeft ? 1 : 0);
     const overdriveMoveMult = this.auraOverdriveTimer > 0 ? 1.12 : 1.0;
 
+    if (this.mode === 'lobby' && dir !== 0 && this.dashTimer <= 0) {
+      this.lobbyMoveHoldSec = Math.min(2, this.lobbyMoveHoldSec + dt);
+    } else if (this.mode === 'lobby' && this.dashTimer > 0) {
+      this.lobbyMoveHoldSec = VELVERA_LOBBY_RUN_HOLD_SEC;
+    } else if (dir === 0) {
+      this.lobbyMoveHoldSec = Math.max(0, this.lobbyMoveHoldSec - dt * 4.5);
+    }
+
     if (this.dashTimer > 0) {
       this.dashTimer = Math.max(0, this.dashTimer - dt);
       if (Math.random() < 0.65) {
@@ -2929,7 +3224,16 @@ export class DungeonEngine {
         this.pool.spawnAfterimage(this.px, this.py, this.facing, trailHex);
       }
     } else {
-      const targetSpeed = dir * 365 * this.stats.moveSpeedMult * overdriveMoveMult;
+      const targetSpeed =
+        this.save.selectedCharacter === 'velvera'
+          ? getVelveraTargetMoveSpeed(
+              this.mode === 'lobby' ? 'lobby' : 'playing',
+              dir as -1 | 0 | 1,
+              this.lobbyMoveHoldSec,
+              this.stats.moveSpeedMult,
+              overdriveMoveMult
+            )
+          : dir * 365 * this.stats.moveSpeedMult * overdriveMoveMult;
       const accel = this.grounded ? 2600 : 1750;
       if (this.pvx < targetSpeed) {
         this.pvx = Math.min(targetSpeed, this.pvx + accel * dt);
@@ -2989,21 +3293,48 @@ export class DungeonEngine {
     this.py += this.pvy * dt;
 
     if (this.grounded && Math.abs(this.pvx) > 20) {
-      this.walkDist += Math.abs(this.pvx) * dt;
-      const stepPhase = Math.floor(this.walkDist / 16) % 8;
-      if (stepPhase !== this.lastWalkFootstepPhase) {
-        this.lastWalkFootstepPhase = stepPhase;
-        if ((stepPhase === 1 || stepPhase === 5) && Math.abs(this.pvx) > 120) {
-          this.pool.spawnBurst(
-            this.px + this.pw * 0.5 - this.facing * 6,
-            this.py + this.ph - 2,
-            2,
-            ['rgba(148, 163, 184, 0.7)', '#475569'],
-            16,
-            46,
-            2,
-            false
-          );
+      const absPvx = Math.abs(this.pvx);
+      const stepDelta = absPvx * dt;
+      this.walkDist += stepDelta;
+      if (this.save.selectedCharacter === 'velvera') {
+        if (absPvx <= VELVERA_RUN_SPEED_THRESHOLD) {
+          this.velveraWalkDist += stepDelta;
+          this.lastWalkFootstepPhase = -1;
+        } else {
+          this.velveraRunDist += stepDelta;
+          const runPhase = Math.floor(this.velveraRunDist / VELVERA_RUN_STRIDE_PX) % 8;
+          if (runPhase !== this.lastWalkFootstepPhase) {
+            this.lastWalkFootstepPhase = runPhase;
+            if (runPhase === 0 || runPhase === 3 || runPhase === 4) {
+              this.pool.spawnBurst(
+                this.px + this.pw * 0.5 - this.facing * 6,
+                this.py + this.ph - 2,
+                2,
+                ['rgba(148, 163, 184, 0.7)', '#475569'],
+                16,
+                46,
+                2,
+                false
+              );
+            }
+          }
+        }
+      } else {
+        const stepPhase = Math.floor(this.walkDist / 16) % 8;
+        if (stepPhase !== this.lastWalkFootstepPhase) {
+          this.lastWalkFootstepPhase = stepPhase;
+          if ((stepPhase === 1 || stepPhase === 5) && absPvx > 120) {
+            this.pool.spawnBurst(
+              this.px + this.pw * 0.5 - this.facing * 6,
+              this.py + this.ph - 2,
+              2,
+              ['rgba(148, 163, 184, 0.7)', '#475569'],
+              16,
+              46,
+              2,
+              false
+            );
+          }
         }
       }
     } else {
@@ -4332,19 +4663,15 @@ export class DungeonEngine {
         followPlayer: false,
         trackTargetToPlayer: false,
       });
-      this.pushBounded(
-        this.activeVortexes,
-        {
-          x: vortexX,
-          y: vortexY,
-          radius: 230,
-          life: 1.15,
-          tickAcc: 0.28,
-          damage,
-          isCrit,
-        },
-        4
-      );
+      this.spawnActiveVortex({
+        x: vortexX,
+        y: vortexY,
+        radius: 230,
+        life: 1.15,
+        tickAcc: 0.28,
+        damage,
+        isCrit,
+      });
       this.pool.spawnBurst(vortexX, vortexY, 22, [wVfx.primary, wVfx.accent, wVfx.core], 85, 250, 4, true);
       // Graceful backward blink away from danger
       this.invulnTimer = Math.max(this.invulnTimer, 0.38);
@@ -4394,26 +4721,21 @@ export class DungeonEngine {
       this.pool.spawnBurst(strikeCx, strikeCy, 16, ['#A855F7', '#C084FC', '#F5D0FE'], 80, 260, 4, true);
       for (let k = 0; k < 2; k++) {
         const { damage, isCrit } = calculateSkillDamage(this.stats, skillId, skillLevel, Math.random, chainDmgMult);
-        this.pushBounded(
-          this.activeBoomerangs,
-          {
-            x: cx + this.facing * (24 + k * 14),
-            y: cy - 8 + k * 16,
-            vx: this.facing * (720 - k * 55),
-            vy: (k === 0 ? -1 : 1) * 48,
-            phase: 'out',
-            dist: 0,
-            maxDist: 380 + skillLevel * 20,
-            damage: Math.max(4, Math.round(damage * 0.62)),
-            isCrit,
-            hitIds: new Set<number>(),
-            color: lunaStyle.bladeGlow,
-            coreColor: '#E0F2FE',
-            spin: k * 1.4,
-            skillLevel: Math.min(3, Math.ceil(skillLevel / 3)),
-          },
-          10
-        );
+        this.spawnActiveBoomerang({
+          x: cx + this.facing * (24 + k * 14),
+          y: cy - 8 + k * 16,
+          vx: this.facing * (720 - k * 55),
+          vy: (k === 0 ? -1 : 1) * 48,
+          phase: 'out',
+          dist: 0,
+          maxDist: 380 + skillLevel * 20,
+          damage: Math.max(4, Math.round(damage * 0.62)),
+          isCrit,
+          color: lunaStyle.bladeGlow,
+          coreColor: '#E0F2FE',
+          spin: k * 1.4,
+          skillLevel: Math.min(3, Math.ceil(skillLevel / 3)),
+        });
       }
     } else if (skillId === 'luna_abyssal_execution') {
       // Dark Cloak & Reaper's Frenzy: Reaper's Grace passive adds +2s duration (5s -> 7s)
@@ -4907,19 +5229,15 @@ export class DungeonEngine {
         followPlayer: false,
         trackTargetToPlayer: false,
       });
-      this.pushBounded(
-        this.activeVortexes,
-        {
-          x: vortexX,
-          y: vortexY,
-          radius: 225,
-          life: 1.15,
-          tickAcc: 0.28,
-          damage,
-          isCrit,
-        },
-        4
-      );
+      this.spawnActiveVortex({
+        x: vortexX,
+        y: vortexY,
+        radius: 225,
+        life: 1.15,
+        tickAcc: 0.28,
+        damage,
+        isCrit,
+      });
       this.pool.spawnBurst(vortexX, vortexY, 24, [wVfx.primary, wVfx.accent, '#FFFFFF'], 90, 260, 4, true);
     } else if (skillId === 'lyria_dark_tome') {
       // Lyria Skill 4: Dark Tome turquoise rune seal pulsing wide AoE starlight shockwaves
@@ -5168,23 +5486,18 @@ export class DungeonEngine {
     } else if (subId === 'sub_firetrap') {
       const trapX = nearestTarget ? aimX : cx + this.facing * 32;
       const trapY = nearestTarget ? nearestTarget.y + nearestTarget.h : floorY;
-      this.pushBounded(
-        this.playerHazards,
-        {
-          id: this.nextHazardId++,
-          kind: 'fire_trap',
-          x: trapX,
-          y: trapY,
-          radius: Math.round(48 * vfxScale.radiusMult),
-          life: 10.0,
-          maxLife: 10.0,
-          damage,
-          isCrit,
-          tickAcc: 0,
-          skillLevel,
-        },
-        14
-      );
+      this.spawnPlayerHazard({
+        kind: 'fire_trap',
+        x: trapX,
+        y: trapY,
+        radius: Math.round(48 * vfxScale.radiusMult),
+        life: 10.0,
+        maxLife: 10.0,
+        damage,
+        isCrit,
+        tickAcc: 0,
+        skillLevel,
+      });
       this.pool.spawnBurst(trapX, trapY - 6, 8 + skillLevel * 2, ['#EF4444', '#F97316', '#FACC15'], 40, 120, 4, true);
     } else if (subId === 'sub_icearrow') {
       this.pool.spawnBurst(cx + aimDir * 18, cy, 8 + skillLevel * 2, ['#38BDF8', '#BAE6FD', '#E0F2FE'], 50, 160, 4, true);
@@ -5211,23 +5524,18 @@ export class DungeonEngine {
     } else if (subId === 'sub_poison') {
       const cloudX = nearestTarget ? aimX : cx + this.facing * 95;
       const cloudY = nearestTarget ? nearestTarget.y + nearestTarget.h : floorY;
-      this.pushBounded(
-        this.playerHazards,
-        {
-          id: this.nextHazardId++,
-          kind: 'poison_cloud',
-          x: cloudX,
-          y: cloudY,
-          radius: Math.round(100 * vfxScale.radiusMult),
-          life: 4.8,
-          maxLife: 4.8,
-          damage,
-          isCrit,
-          tickAcc: 0.55,
-          skillLevel,
-        },
-        14
-      );
+      this.spawnPlayerHazard({
+        kind: 'poison_cloud',
+        x: cloudX,
+        y: cloudY,
+        radius: Math.round(100 * vfxScale.radiusMult),
+        life: 4.8,
+        maxLife: 4.8,
+        damage,
+        isCrit,
+        tickAcc: 0.55,
+        skillLevel,
+      });
       this.pool.spawnBurst(cloudX, cloudY - 24, 14 + skillLevel * 3, ['#4ADE80', '#22C55E', '#A855F7'], 60, 190, 5, true);
     } else if (subId === 'sub_lightning') {
       const inRange = this.enemies
@@ -5376,19 +5684,15 @@ export class DungeonEngine {
         followPlayer: true,
         trackTargetToPlayer: false,
       });
-      this.pushBounded(
-        this.activeOrbitBlades,
-        {
-          kind: 'shadow_blades',
-          life: 2.5,
-          maxLife: 2.5,
-          radius: orbitR,
-          damage,
-          isCrit,
-          tickAcc: 0.35,
-        },
-        6
-      );
+      this.spawnActiveOrbitBlade({
+        kind: 'shadow_blades',
+        life: 2.5,
+        maxLife: 2.5,
+        radius: orbitR,
+        damage,
+        isCrit,
+        tickAcc: 0.35,
+      });
     } else if (subId === 'sub_dark_chains') {
       const targets = this.enemies
         .filter((e) => e.state !== 'ko' && Math.hypot(e.x + e.w * 0.5 - cx, e.y + e.h * 0.5 - cy) <= scaledSub.range + 40)
@@ -5630,40 +5934,31 @@ export class DungeonEngine {
         followPlayer: true,
         trackTargetToPlayer: false,
       });
-      this.pushBounded(
-        this.activeOrbitBlades,
-        {
-          kind: 'razor_aura',
-          life: 2.7,
-          maxLife: 2.7,
-          radius: auraR,
-          damage,
-          isCrit,
-          tickAcc: 0.3,
-        },
-        6
-      );
+      this.spawnActiveOrbitBlade({
+        kind: 'razor_aura',
+        life: 2.7,
+        maxLife: 2.7,
+        radius: auraR,
+        damage,
+        isCrit,
+        tickAcc: 0.3,
+      });
     } else if (subId === 'sub_crescent_boomerang') {
-      this.pushBounded(
-        this.activeBoomerangs,
-        {
-          x: cx + aimDir * 24,
-          y: cy - 4,
-          vx: Math.cos(aimAng) * 690,
-          vy: Math.sin(aimAng) * 690,
-          phase: 'out',
-          dist: 0,
-          maxDist: 360 + skillLevel * 35,
-          damage: Math.max(4, Math.round(damage * 0.78)),
-          isCrit,
-          hitIds: new Set<number>(),
-          color: '#E879F9',
-          coreColor: '#FAF5FF',
-          spin: 0,
-          skillLevel,
-        },
-        10
-      );
+      this.spawnActiveBoomerang({
+        x: cx + aimDir * 24,
+        y: cy - 4,
+        vx: Math.cos(aimAng) * 690,
+        vy: Math.sin(aimAng) * 690,
+        phase: 'out',
+        dist: 0,
+        maxDist: 360 + skillLevel * 35,
+        damage: Math.max(4, Math.round(damage * 0.78)),
+        isCrit,
+        color: '#E879F9',
+        coreColor: '#FAF5FF',
+        spin: 0,
+        skillLevel,
+      });
     } else if (subId === 'sub_vertical_shockwave') {
       const dir = aimDir;
       const baseFloor = floorY;
@@ -5929,13 +6224,26 @@ export class DungeonEngine {
   }
 
   private spawnProjectile(cfg: Omit<ProjectileEntity, 'active'>): void {
-    for (let i = 0; i < this.projectiles.length; i++) {
-      const p = this.projectiles[i];
-      if (!p.active) {
-        Object.assign(p, cfg, { active: true });
-        return;
-      }
-    }
+    const p = acquirePooledSlot(this.projectiles, this.projectileCursor);
+    p.active = true;
+    p.fromPlayer = cfg.fromPlayer;
+    p.x = cfg.x;
+    p.y = cfg.y;
+    p.vx = cfg.vx;
+    p.vy = cfg.vy;
+    p.radius = cfg.radius;
+    p.damage = cfg.damage;
+    p.isCrit = cfg.isCrit;
+    p.pierce = cfg.pierce;
+    p.life = cfg.life;
+    p.color = cfg.color;
+    p.coreColor = cfg.coreColor;
+    p.kind = cfg.kind;
+    p.element = cfg.element;
+    p.skillLevel = cfg.skillLevel;
+    p.gravityScale = cfg.gravityScale;
+    p.blastRadius = cfg.blastRadius;
+    p.blastColor = cfg.blastColor;
   }
 
   private applyElementalStatus(
@@ -6293,14 +6601,15 @@ export class DungeonEngine {
         continue;
       }
 
+      const projInView = p.x >= this.camX - 80 && p.x <= this.camX + this.visibleWorldW + 80;
       if (!p.fromPlayer && p.kind === 'bomb') {
         const floorHere = this.getTerrainYAt(p.x);
-        if (Math.random() < 0.5) {
+        if (projInView && Math.random() < 0.3) {
           this.pool.spawnParticle(p.x, p.y - 6, (Math.random() - 0.5) * 35, -35, 3, 0.2, p.color, 0, true);
         }
         if (p.y >= floorHere - 6) {
           const blastR = p.blastRadius ?? 76;
-          this.pool.spawnBurst(p.x, floorHere - 10, 16, [p.color, p.coreColor, '#FACC15'], 75, 220, 4, true);
+          this.pool.spawnBurst(p.x, floorHere - 10, 14, [p.color, p.coreColor, '#FACC15'], 75, 220, 4, true);
           this.skillVfx.spawn({
             kind: 'boss_shockwave',
             x: p.x,
@@ -6320,7 +6629,9 @@ export class DungeonEngine {
           });
           const pcx = this.px + this.pw * 0.5;
           const pcy = this.py + this.ph * 0.5;
-          if (Math.hypot(pcx - p.x, pcy - (floorHere - 18)) <= blastR) {
+          const dx = pcx - p.x;
+          const dy = pcy - (floorHere - 18);
+          if (dx * dx + dy * dy <= blastR * blastR) {
             this.damagePlayer(p.damage);
           }
           p.active = false;
@@ -6328,12 +6639,17 @@ export class DungeonEngine {
         }
       }
 
-      if ((p.kind === 'fireball' || p.kind === 'meteor') && Math.random() < 0.65) {
-        this.pool.spawnParticle(p.x, p.y, -p.vx * 0.15, (Math.random() - 0.5) * 40, 4, 0.25, '#F97316', 0, true);
-      } else if (p.kind === 'ice_arrow' && Math.random() < 0.5) {
-        this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 28, 3, 0.22, '#BAE6FD', 0, true);
-      } else if ((p.kind === 'witch_bolt' || p.kind === 'magic_wave' || p.kind === 'kunai' || p.kind === 'hex' || p.kind === 'spore') && Math.random() < 0.5) {
-        this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 24, 3, 0.22, p.color, 0, true);
+      if (projInView) {
+        if ((p.kind === 'fireball' || p.kind === 'meteor') && Math.random() < 0.34) {
+          this.pool.spawnParticle(p.x, p.y, -p.vx * 0.15, (Math.random() - 0.5) * 40, 4, 0.24, '#F97316', 0, true);
+        } else if (p.kind === 'ice_arrow' && Math.random() < 0.26) {
+          this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 28, 3, 0.2, '#BAE6FD', 0, true);
+        } else if (
+          (p.kind === 'witch_bolt' || p.kind === 'magic_wave' || p.kind === 'kunai' || p.kind === 'hex' || p.kind === 'spore') &&
+          Math.random() < 0.24
+        ) {
+          this.pool.spawnParticle(p.x, p.y, -p.vx * 0.1, (Math.random() - 0.5) * 24, 3, 0.2, p.color, 0, true);
+        }
       }
 
       if (p.kind === 'meteor' && p.fromPlayer) {
@@ -6535,17 +6851,18 @@ export class DungeonEngine {
 
       // Update Elemental Status Effects (Burn, Freeze, Poison)
       if (e.state !== 'ko') {
+        const enemyInView = e.x + e.w >= this.camX - 80 && e.x <= this.camX + this.visibleWorldW + 80;
         if (e.burnTimer > 0) {
           e.burnTimer = Math.max(0, e.burnTimer - dt);
           e.burnTickAcc += dt;
-          if (Math.random() < 0.35) {
+          if (enemyInView && Math.random() < 0.22) {
             this.pool.spawnParticle(
               e.x + Math.random() * e.w,
               e.y + Math.random() * e.h * 0.7,
               (Math.random() - 0.5) * 24,
               -55 - Math.random() * 35,
               3,
-              0.3,
+              0.28,
               Math.random() < 0.5 ? '#FB923C' : '#FACC15',
               0,
               true
@@ -6566,14 +6883,14 @@ export class DungeonEngine {
         if (e.poisonTimer > 0) {
           e.poisonTimer = Math.max(0, e.poisonTimer - dt);
           e.poisonTickAcc += dt;
-          if (Math.random() < 0.3) {
+          if (enemyInView && Math.random() < 0.2) {
             this.pool.spawnParticle(
               e.x + Math.random() * e.w,
               e.y + e.h * 0.3 + Math.random() * e.h * 0.5,
               (Math.random() - 0.5) * 18,
               -35 - Math.random() * 25,
               3,
-              0.38,
+              0.34,
               Math.random() < 0.6 ? '#4ADE80' : '#A855F7',
               -10,
               true
@@ -6594,14 +6911,14 @@ export class DungeonEngine {
         if (e.freezeTimer > 0) {
           e.freezeTimer = Math.max(0, e.freezeTimer - dt);
           e.freezeLockTimer = Math.max(0, e.freezeLockTimer - dt);
-          if (Math.random() < 0.22) {
+          if (enemyInView && Math.random() < 0.14) {
             this.pool.spawnParticle(
               e.x + Math.random() * e.w,
               e.y + Math.random() * e.h * 0.8,
               (Math.random() - 0.5) * 16,
               25 + Math.random() * 25,
               3,
-              0.35,
+              0.32,
               '#BAE6FD',
               40,
               true
@@ -6840,6 +7157,20 @@ export class DungeonEngine {
             e.vx = e.facing * 410;
             e.vy = -260;
             e.stateTimer = 0.28;
+            this.pool.spawnSlashArc(
+              ecx + e.facing * 24,
+              ecy,
+              e.facing,
+              46,
+              -0.95,
+              0.95,
+              '#FEF08A',
+              '#22C55E',
+              5,
+              0.16,
+              'basic'
+            );
+            this.pool.spawnBurst(ecx + e.facing * 22, ecy, 6, ['#4ADE80', '#EF4444'], 45, 130, 3, true);
           } else if (e.kind === 'crypt_stalker') {
             e.vx = e.facing * 475;
             e.vy = -170;
@@ -6865,6 +7196,19 @@ export class DungeonEngine {
             e.vx = e.facing * 460;
             e.vy = -310;
             e.stateTimer = 0.32;
+            this.pool.spawnSlashArc(
+              ecx + e.facing * 26,
+              ecy - 4,
+              e.facing,
+              54,
+              -0.85,
+              0.85,
+              '#E0F2FE',
+              '#38BDF8',
+              6,
+              0.18,
+              'basic'
+            );
             this.pool.spawnBurst(ecx, ecy, 8, ['#38BDF8', '#C084FC'], 45, 140, 3, true);
           } else if (e.kind === 'skeleton') {
             const origin = computeEnemyProjectileOrigin(ecx, e.y, e.h, e.facing);
@@ -6951,6 +7295,23 @@ export class DungeonEngine {
             });
             e.stateTimer = 0.24;
           } else if (e.kind === 'pyre_channeler') {
+            this.skillVfx.spawn({
+              kind: 'vertical_shockwave',
+              x: ecx + e.facing * 22,
+              y: e.y + e.h,
+              tx: ecx + e.facing * 22,
+              ty: ecy - 28,
+              facing: e.facing,
+              radius: 56,
+              angle: 0,
+              maxLife: 0.28,
+              color: '#F97316',
+              coreColor: '#FEF08A',
+              accentColor: '#EF4444',
+              orbitCount: 3,
+              followPlayer: false,
+              trackTargetToPlayer: false,
+            });
             this.pool.spawnBurst(ecx + e.facing * 18, ecy - 14, 12, ['#F97316', '#FEF08A', '#EF4444'], 50, 170, 4, true);
             e.stateTimer = 0.26;
           } else if (
@@ -7605,31 +7966,64 @@ export class DungeonEngine {
     }
 
     // 2. Player Sub-Skill Arena Hazards (Trap Api & Kabut Racun)
-    this.renderPlayerHazards(ctx);
+    this.renderPlayerHazards(ctx, viewLeft, viewRight);
 
-    // 3. Boss Red Circle Danger Zones
+    // 3. Boss Red Circle Danger Zones (dark outer rim + rotating dashed ritual danger ring + diamond '!')
     for (let i = 0; i < this.dangerZones.length; i++) {
       const z = this.dangerZones[i];
+      if (!z.active) continue;
+      if (z.x + z.radius < viewLeft || z.x - z.radius > viewRight) continue;
       const progress = Math.max(0, Math.min(1, 1 - z.timer / z.duration));
+      const zx = Math.round(z.x);
+      const zy = Math.round(z.y);
       ctx.save();
       ctx.beginPath();
-      ctx.arc(Math.round(z.x), Math.round(z.y), z.radius, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
+      ctx.arc(zx, zy, z.radius, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(153, 27, 27, 0.22)';
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#090612';
+      ctx.stroke();
+
+      ctx.lineWidth = 2.4;
       ctx.strokeStyle = '#EF4444';
       ctx.stroke();
 
+      ctx.save();
+      ctx.translate(zx, zy);
+      ctx.rotate(this.ambientTime * 2.2);
+      ctx.setLineDash([10, 7]);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#FCA5A5';
       ctx.beginPath();
-      ctx.arc(Math.round(z.x), Math.round(z.y), Math.max(6, z.radius * progress), 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+      ctx.arc(0, 0, z.radius * 0.84, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      const innerR = Math.max(8, z.radius * progress);
+      ctx.beginPath();
+      ctx.arc(zx, zy, innerR, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
       ctx.fill();
 
+      // Central warning diamond badge + '!'
+      ctx.fillStyle = '#090612';
+      ctx.beginPath();
+      ctx.moveTo(zx, zy - 14);
+      ctx.lineTo(zx + 11, zy);
+      ctx.lineTo(zx, zy + 14);
+      ctx.lineTo(zx - 11, zy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
       ctx.fillStyle = '#FEE2E2';
-      ctx.font = '700 16px "JetBrains Mono", monospace';
+      ctx.font = '700 15px "JetBrains Mono", monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('!', Math.round(z.x), Math.round(z.y));
+      ctx.fillText('!', zx, zy + 0.5);
       ctx.restore();
     }
 
@@ -7849,53 +8243,142 @@ export class DungeonEngine {
           ctx.fillText('+', centerX, e.y - 12);
           ctx.restore();
         } else {
+          const isThrower =
+            e.kind === 'goblin_sapper' ||
+            e.kind === 'blight_grenadier' ||
+            e.kind === 'abyssal_bomber' ||
+            e.kind === 'spore_spitter';
+          const warnCol =
+            e.kind === 'blight_grenadier' || e.kind === 'spore_spitter'
+              ? '#4ADE80'
+              : e.kind === 'abyssal_bomber'
+                ? '#C084FC'
+                : e.kind === 'goblin_sapper'
+                  ? '#F97316'
+                  : '#EF4444';
+
           ctx.save();
-          ctx.strokeStyle = '#EF4444';
-          ctx.lineWidth = e.kind === 'boss' ? 4 : 3;
-          ctx.globalAlpha = 0.85;
-          ctx.strokeRect(e.x - 4, e.y - 4, e.w + 8, e.h + 8);
-          if (e.kind === 'boss' || e.kind === 'zombie_knight') {
+          // Crisp 16-bit corner target brackets instead of plain solid rectangle
+          const bx0 = Math.round(e.x - 4);
+          const by0 = Math.round(e.y - 4);
+          const bx1 = Math.round(e.x + e.w + 4);
+          const by1 = Math.round(e.y + e.h + 4);
+          const cLen = e.kind === 'boss' ? 14 : 9;
+          ctx.strokeStyle = warnCol;
+          ctx.lineWidth = e.kind === 'boss' ? 3.5 : 2.5;
+          ctx.globalAlpha = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(bx0, by0 + cLen); ctx.lineTo(bx0, by0); ctx.lineTo(bx0 + cLen, by0);
+          ctx.moveTo(bx1 - cLen, by0); ctx.lineTo(bx1, by0); ctx.lineTo(bx1, by0 + cLen);
+          ctx.moveTo(bx0, by1 - cLen); ctx.lineTo(bx0, by1); ctx.lineTo(bx0 + cLen, by1);
+          ctx.moveTo(bx1 - cLen, by1); ctx.lineTo(bx1, by1); ctx.lineTo(bx1, by1 - cLen);
+          ctx.stroke();
+
+          if (isThrower) {
+            // Subtle parabolic lob preview toward aim point
+            const sx = centerX + e.facing * 14;
+            const sy = centerY - 12;
+            const ctrlX = (sx + e.aimX) * 0.5;
+            const ctrlY = Math.min(sy, e.aimY) - 82;
+            ctx.strokeStyle = warnCol;
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.72;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.quadraticCurveTo(ctrlX, ctrlY, e.aimX, e.aimY);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          } else if (e.kind === 'boss' || e.kind === 'zombie_knight') {
             const arcR = e.kind === 'boss' ? 112 : 68;
             ctx.beginPath();
-            ctx.fillStyle = 'rgba(239, 68, 68, 0.2)';
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.22)';
             ctx.arc(centerX + e.facing * (e.kind === 'boss' ? 42 : 24), centerY, arcR, e.facing === 1 ? -0.95 : Math.PI - 0.95, e.facing === 1 ? 0.95 : Math.PI + 0.95);
             ctx.fill();
             ctx.stroke();
           }
+
           ctx.fillStyle = '#FACC15';
+          ctx.strokeStyle = '#090612';
+          ctx.lineWidth = 3;
           ctx.font = '700 18px "JetBrains Mono", monospace';
           ctx.textAlign = 'center';
+          ctx.strokeText('!', centerX, e.y - 12);
           ctx.fillText('!', centerX, e.y - 12);
           ctx.restore();
         }
       }
 
-      // Active Kelalawar Laser Beam / Mana Leech MP Siphon Tether during attack state
+      // Active Kelalawar Sonic Beam / Mana Leech Crackling MP Siphon Tether during attack state
       if (e.state === 'attack' && (e.kind === 'kelalawar' || e.kind === 'boss_bat' || e.kind === 'mana_leech')) {
         const isLeech = e.kind === 'mana_leech';
+        const ex = Math.round(e.laserEndX);
+        const ey = Math.round(e.laserEndY);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.lineCap = 'round';
-        ctx.strokeStyle = isLeech ? 'rgba(56, 189, 248, 0.42)' : 'rgba(239, 68, 68, 0.42)';
-        ctx.lineWidth = e.kind === 'boss_bat' ? 20 : 14;
-        ctx.beginPath();
-        ctx.moveTo(centerX, centerY);
-        ctx.lineTo(Math.round(e.laserEndX), Math.round(e.laserEndY));
-        ctx.stroke();
+        ctx.lineJoin = 'round';
 
-        ctx.strokeStyle = isLeech ? '#38BDF8' : '#F43F5E';
-        ctx.lineWidth = e.kind === 'boss_bat' ? 10 : 6.5;
-        ctx.beginPath();
-        ctx.moveTo(centerX, centerY);
-        ctx.lineTo(Math.round(e.laserEndX), Math.round(e.laserEndY));
-        ctx.stroke();
+        if (isLeech) {
+          // Jagged crackling cyan energy siphon tether
+          const dx = ex - centerX;
+          const dy = ey - centerY;
+          const len = Math.max(1, Math.hypot(dx, dy));
+          const nx = -dy / len;
+          const ny = dx / len;
+          const segs = 6;
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          for (let s = 1; s < segs; s++) {
+            const t = s / segs;
+            const jag = Math.sin(this.ambientTime * 34 + s * 2.4) * 11;
+            ctx.lineTo(centerX + dx * t + nx * jag, centerY + dy * t + ny * jag);
+          }
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
 
-        ctx.strokeStyle = isLeech ? '#E0F2FE' : '#FFF1F2';
-        ctx.lineWidth = e.kind === 'boss_bat' ? 4 : 2.5;
+          ctx.strokeStyle = '#E0F2FE';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#38BDF8';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(ex, ey, 16, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.44)';
+          ctx.lineWidth = e.kind === 'boss_bat' ? 20 : 14;
+          ctx.beginPath();
+          ctx.moveTo(centerX, centerY);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#F43F5E';
+          ctx.lineWidth = e.kind === 'boss_bat' ? 10 : 6.5;
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFF1F2';
+          ctx.lineWidth = e.kind === 'boss_bat' ? 4 : 2.5;
+          ctx.stroke();
+        }
+
+        // Origin 4-point muzzle star flare
+        const fSize = e.kind === 'boss_bat' ? 16 : 11;
+        ctx.fillStyle = isLeech ? '#E0F2FE' : '#FFF1F2';
         ctx.beginPath();
-        ctx.moveTo(centerX, centerY);
-        ctx.lineTo(Math.round(e.laserEndX), Math.round(e.laserEndY));
-        ctx.stroke();
+        ctx.moveTo(centerX, centerY - fSize);
+        ctx.lineTo(centerX + 3.5, centerY - 3.5);
+        ctx.lineTo(centerX + fSize, centerY);
+        ctx.lineTo(centerX + 3.5, centerY + 3.5);
+        ctx.lineTo(centerX, centerY + fSize);
+        ctx.lineTo(centerX - 3.5, centerY + 3.5);
+        ctx.lineTo(centerX - fSize, centerY);
+        ctx.lineTo(centerX - 3.5, centerY - 3.5);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
 
@@ -7914,14 +8397,14 @@ export class DungeonEngine {
     this.renderPlayerSprite(ctx);
 
     // 11. Projectiles
-    this.renderProjectiles(ctx);
+    this.renderProjectiles(ctx, viewLeft, viewRight);
 
     // 11b. Distinct Skill Silhouettes & Active Boomerangs
-    this.skillVfx.render(ctx);
-    this.renderBoomerangs(ctx);
+    this.skillVfx.render(ctx, viewLeft, viewRight);
+    this.renderBoomerangs(ctx, viewLeft, viewRight);
 
     // 12. Pooled Slash Arcs, Pixel Particles & Floating Combat Text
-    this.pool.render(ctx);
+    this.pool.render(ctx, viewLeft, viewRight);
 
     // 13. World-space Interaction Prompt
     const near = this.getNearInteractable();
@@ -7966,9 +8449,17 @@ export class DungeonEngine {
     ctx.restore();
   }
 
-  private renderBoomerangs(ctx: CanvasRenderingContext2D): void {
+  private renderBoomerangs(
+    ctx: CanvasRenderingContext2D,
+    viewLeft = -Infinity,
+    viewRight = Infinity
+  ): void {
+    const cullLeft = viewLeft - 48;
+    const cullRight = viewRight + 48;
     for (let i = 0; i < this.activeBoomerangs.length; i++) {
       const b = this.activeBoomerangs[i];
+      if (!b.active) continue;
+      if (b.x < cullLeft || b.x > cullRight) continue;
       ctx.save();
       ctx.translate(Math.round(b.x), Math.round(b.y));
       ctx.rotate(b.spin);
@@ -7992,9 +8483,15 @@ export class DungeonEngine {
     }
   }
 
-  private renderPlayerHazards(ctx: CanvasRenderingContext2D): void {
+  private renderPlayerHazards(
+    ctx: CanvasRenderingContext2D,
+    viewLeft = -Infinity,
+    viewRight = Infinity
+  ): void {
     for (let i = 0; i < this.playerHazards.length; i++) {
       const h = this.playerHazards[i];
+      if (!h.active) continue;
+      if (h.x + h.radius < viewLeft || h.x - h.radius > viewRight) continue;
       const vfxScale = getSubSkillVfxScale(h.skillLevel ?? 1);
       ctx.save();
       if (h.kind === 'fire_trap') {
@@ -8036,20 +8533,27 @@ export class DungeonEngine {
     cx: number,
     cy: number
   ): void {
+    if (e.burnTimer <= 0 && e.freezeTimer <= 0 && e.poisonTimer <= 0) return;
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const maxDim = Math.max(e.w, e.h);
+
     if (e.burnTimer > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.85;
-      const r = Math.max(e.w, e.h) * 0.72;
+      const r = maxDim * 0.72;
       ctx.drawImage(this.warmGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
-      ctx.restore();
+    }
+
+    if (e.poisonTimer > 0) {
+      ctx.globalAlpha = 0.82;
+      const r = maxDim * 0.68;
+      ctx.drawImage(this.venomGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
     }
 
     if (e.freezeTimer > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.88;
-      const r = Math.max(e.w, e.h) * 0.7;
+      const r = maxDim * 0.7;
       ctx.drawImage(this.frostGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
       ctx.globalAlpha = 1;
 
@@ -8065,17 +8569,8 @@ export class DungeonEngine {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.restore();
     }
-
-    if (e.poisonTimer > 0) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.82;
-      const r = Math.max(e.w, e.h) * 0.68;
-      ctx.drawImage(this.venomGlowCanvas, Math.round(cx - r), Math.round(cy - r), r * 2, r * 2);
-      ctx.restore();
-    }
+    ctx.restore();
   }
 
   private renderLobbyWorld(ctx: CanvasRenderingContext2D): void {
@@ -8465,8 +8960,12 @@ export class DungeonEngine {
     } else if (!this.grounded) {
       frame = this.pvy > 40 ? 'fall' : 'jump';
     } else if (Math.abs(this.pvx) > 20) {
-      const step = Math.floor(this.walkDist / 16) % 8;
-      frame = `run${step}` as VelveraAnimFrame;
+      if (this.save.selectedCharacter === 'velvera') {
+        frame = resolveVelveraMoveFrame(Math.abs(this.pvx), this.velveraWalkDist, this.velveraRunDist);
+      } else {
+        const step = Math.floor(this.walkDist / 16) % 8;
+        frame = `run${step}` as VelveraAnimFrame;
+      }
     }
 
     const pSpr = isLuna
@@ -8640,10 +9139,17 @@ export class DungeonEngine {
     ctx.restore();
   }
 
-  private renderProjectiles(ctx: CanvasRenderingContext2D): void {
+  private renderProjectiles(
+    ctx: CanvasRenderingContext2D,
+    viewLeft = -Infinity,
+    viewRight = Infinity
+  ): void {
+    const cullLeft = viewLeft - 60;
+    const cullRight = viewRight + 60;
     for (let i = 0; i < this.projectiles.length; i++) {
       const p = this.projectiles[i];
       if (!p.active) continue;
+      if (p.x + p.radius < cullLeft || p.x - p.radius > cullRight) continue;
       ctx.save();
       ctx.translate(Math.round(p.x), Math.round(p.y));
       if (p.kind === 'crescent') {
@@ -8742,30 +9248,52 @@ export class DungeonEngine {
         ctx.fillStyle = p.coreColor;
         ctx.fillRect(-4, -1, 12, 2);
       } else if (p.kind === 'fireball') {
+        ctx.rotate(Math.atan2(p.vy, p.vx));
         ctx.globalCompositeOperation = 'lighter';
-        const gr = p.radius + 9;
+        const gr = p.radius + 10;
         ctx.drawImage(this.warmGlowCanvas, -gr, -gr, gr * 2, gr * 2);
-        ctx.fillStyle = '#F97316';
+        // Tapered flame teardrop silhouette
+        ctx.fillStyle = '#EA580C';
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius * 0.75, 0, Math.PI * 2);
+        ctx.moveTo(p.radius * 1.15, 0);
+        ctx.quadraticCurveTo(2, -p.radius * 0.95, -p.radius * 1.65, 0);
+        ctx.quadraticCurveTo(2, p.radius * 0.95, p.radius * 1.15, 0);
+        ctx.closePath();
         ctx.fill();
-        ctx.fillStyle = '#FFFBEB';
+        ctx.fillStyle = '#FEF08A';
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius * 0.45, 0, Math.PI * 2);
+        ctx.moveTo(p.radius * 0.72, 0);
+        ctx.quadraticCurveTo(0, -p.radius * 0.48, -p.radius * 0.85, 0);
+        ctx.quadraticCurveTo(0, p.radius * 0.48, p.radius * 0.72, 0);
+        ctx.closePath();
         ctx.fill();
       } else if (p.kind === 'ice_arrow') {
         ctx.rotate(Math.atan2(p.vy, p.vx));
+        ctx.fillStyle = '#082F49';
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(-10, -8);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(-10, 8);
+        ctx.closePath();
+        ctx.fill();
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = '#38BDF8';
         ctx.beginPath();
-        ctx.moveTo(16, 0);
-        ctx.lineTo(-10, -7);
-        ctx.lineTo(-6, 0);
-        ctx.lineTo(-10, 7);
+        ctx.moveTo(18, 0);
+        ctx.lineTo(-8, -6);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 6);
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = '#F0F9FF';
-        ctx.fillRect(-6, -2, 16, 4);
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(-4, -2);
+        ctx.lineTo(-10, 0);
+        ctx.lineTo(-4, 2);
+        ctx.closePath();
+        ctx.fill();
       } else if (p.kind === 'aura_fist') {
         // Flaming martial shockwave gauntlet + curved sonic arc
         const dir = p.vx >= 0 ? 1 : -1;
@@ -8816,12 +9344,33 @@ export class DungeonEngine {
         ctx.fillStyle = p.coreColor;
         ctx.fillRect(-10, -1.5, 26, 3);
       } else if (p.kind === 'bone') {
+        // Sharp 16-bit skeletal bone arrow with crimson-tipped head & bone fletching
         const ang = Math.atan2(p.vy, p.vx);
         ctx.rotate(ang);
+        ctx.fillStyle = '#090710';
+        ctx.beginPath();
+        ctx.moveTo(18, 0);
+        ctx.lineTo(5, -6);
+        ctx.lineTo(6, -2.5);
+        ctx.lineTo(-15, -2.5);
+        ctx.lineTo(-18, -5.5);
+        ctx.lineTo(-14, 0);
+        ctx.lineTo(-18, 5.5);
+        ctx.lineTo(-15, 2.5);
+        ctx.lineTo(6, 2.5);
+        ctx.lineTo(5, 6);
+        ctx.closePath();
+        ctx.fill();
         ctx.fillStyle = p.coreColor;
-        ctx.fillRect(-12, -2, 22, 4);
+        ctx.fillRect(-13, -1.5, 21, 3);
         ctx.fillStyle = p.color;
-        ctx.fillRect(8, -4, 6, 8);
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.lineTo(6, -4.5);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(6, 4.5);
+        ctx.closePath();
+        ctx.fill();
       } else if (p.kind === 'orb' && p.fromPlayer) {
         ctx.globalCompositeOperation = 'lighter';
         const gr = p.radius + 10;
@@ -8835,56 +9384,166 @@ export class DungeonEngine {
         ctx.beginPath();
         ctx.arc(0, 0, p.radius * 0.65, this.ambientTime * 6, this.ambientTime * 6 + Math.PI * 1.4);
         ctx.stroke();
-      } else if (p.kind === 'bomb') {
-        // Spinning iron/abyssal/blight grenade bomb with glowing fuse spark
-        ctx.rotate(this.ambientTime * 8);
-        ctx.fillStyle = '#0F172A';
+      } else if (p.kind === 'orb') {
+        // Boss / enemy abyssal star-orb with rotating dark-crimson spikes
+        ctx.rotate(this.ambientTime * 6);
+        ctx.fillStyle = '#0B0412';
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 1, 0, Math.PI * 2);
+        ctx.arc(0, 0, p.radius + 2, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius - 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = p.coreColor;
-        ctx.fillRect(-3, -p.radius - 4, 6, 5);
-      } else if (p.kind === 'bolt') {
-        const ang = Math.atan2(p.vy, p.vx);
-        ctx.rotate(ang);
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = p.color;
+        const sr = p.radius + 4;
         ctx.beginPath();
-        ctx.moveTo(15, 0);
-        ctx.lineTo(-9, -5);
-        ctx.lineTo(-5, 0);
-        ctx.lineTo(-9, 5);
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          const rad = k % 2 === 0 ? sr : p.radius * 0.58;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
         ctx.closePath();
         ctx.fill();
         ctx.fillStyle = p.coreColor;
-        ctx.fillRect(-6, -1.5, 16, 3);
-      } else if (p.kind === 'spore' || p.kind === 'hex') {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'bomb') {
+        // Spinning 16-bit dark-fantasy bomb/grenade with metallic specular crescent & flickering fuse spark
+        ctx.rotate(this.ambientTime * 8);
+        ctx.fillStyle = '#090D16';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius + 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius - 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        // Elemental band / glowing core eye
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 1, p.radius * 0.55, 0, Math.PI * 2);
+        ctx.fill();
+        // Specular highlight arc
+        ctx.strokeStyle = p.coreColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.65, -2.5, -1.2);
+        ctx.stroke();
+        // Fuse cap & 4-point flickering spark
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(-3, -p.radius - 4, 6, 4);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = p.coreColor;
+        const fy = -p.radius - 6;
+        const fs = 5 + Math.sin(this.ambientTime * 28) * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(0, fy - fs);
+        ctx.lineTo(2, fy - 2);
+        ctx.lineTo(fs, fy);
+        ctx.lineTo(2, fy + 2);
+        ctx.lineTo(0, fy + fs);
+        ctx.lineTo(-2, fy + 2);
+        ctx.lineTo(-fs, fy);
+        ctx.lineTo(-2, fy - 2);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.kind === 'bolt') {
+        // Crisp elemental feathered arrow (Cinder Marksman / Nightshade Archer)
+        const ang = Math.atan2(p.vy, p.vx);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#090612';
+        ctx.beginPath();
+        ctx.moveTo(19, 0);
+        ctx.lineTo(5, -7);
+        ctx.lineTo(7, -2);
+        ctx.lineTo(-14, -2);
+        ctx.lineTo(-17, -6);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(-17, 6);
+        ctx.lineTo(-14, 2);
+        ctx.lineTo(7, 2);
+        ctx.lineTo(5, 7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(17, 0);
+        ctx.lineTo(6, -5);
+        ctx.lineTo(8, 0);
+        ctx.lineTo(6, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = p.coreColor;
+        ctx.fillRect(-12, -1.4, 22, 2.8);
+      } else if (p.kind === 'spore') {
+        // Toxic bioluminescent spore cluster with orbiting micro-spores
+        const rot = this.ambientTime * 5;
+        ctx.globalCompositeOperation = 'lighter';
+        const gr = p.radius + 9;
+        ctx.drawImage(this.venomGlowCanvas, -gr, -gr, gr * 2, gr * 2);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.68, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = p.coreColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        for (let k = 0; k < 3; k++) {
+          const a = rot + (k * Math.PI * 2) / 3;
+          ctx.fillStyle = k === 0 ? p.coreColor : p.color;
+          ctx.beginPath();
+          ctx.arc(Math.cos(a) * p.radius * 0.92, Math.sin(a) * p.radius * 0.92, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (p.kind === 'hex') {
+        // Occult diamond hex sigil bolt with rotating dark-fantasy rune rim
+        ctx.rotate(this.ambientTime * 7);
+        ctx.fillStyle = '#0D051A';
+        ctx.beginPath();
+        ctx.moveTo(0, -p.radius - 2);
+        ctx.lineTo(p.radius + 2, 0);
+        ctx.lineTo(0, p.radius + 2);
+        ctx.lineTo(-p.radius - 2, 0);
+        ctx.closePath();
+        ctx.fill();
         ctx.globalCompositeOperation = 'lighter';
         const gr = p.radius + 8;
-        ctx.drawImage(
-          p.kind === 'spore' ? this.venomGlowCanvas : this.violetGlowCanvas,
-          -gr,
-          -gr,
-          gr * 2,
-          gr * 2
-        );
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius * 0.72, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.drawImage(this.violetGlowCanvas, -gr, -gr, gr * 2, gr * 2);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
         ctx.fillStyle = p.coreColor;
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius * 0.38, 0, Math.PI * 2);
+        ctx.moveTo(0, -p.radius * 0.56);
+        ctx.lineTo(p.radius * 0.56, 0);
+        ctx.lineTo(0, p.radius * 0.56);
+        ctx.lineTo(-p.radius * 0.56, 0);
+        ctx.closePath();
         ctx.fill();
       } else {
+        // Fallback: crisp 8-point arcane crystal instead of plain squares
+        ctx.rotate(this.ambientTime * 6);
+        ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = p.color;
-        ctx.fillRect(-p.radius, -p.radius, p.radius * 2, p.radius * 2);
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          const rad = k % 2 === 0 ? p.radius * 1.15 : p.radius * 0.55;
+          const px = Math.cos(a) * rad;
+          const py = Math.sin(a) * rad;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
         ctx.fillStyle = p.coreColor;
-        ctx.fillRect(-p.radius * 0.5, -p.radius * 0.5, p.radius, p.radius);
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius * 0.36, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }

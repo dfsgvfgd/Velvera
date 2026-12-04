@@ -106,7 +106,7 @@ export class SkillVfxPool {
   readonly items: PooledSkillVfx[] = [];
   private cursor = 0;
 
-  constructor(capacity = 64) {
+  constructor(capacity = 44) {
     for (let i = 0; i < capacity; i++) {
       this.items.push({
         active: false,
@@ -131,6 +131,14 @@ export class SkillVfxPool {
     }
   }
 
+  getActiveCount(): number {
+    let count = 0;
+    for (let i = 0; i < this.items.length; i++) {
+      if (this.items[i].active) count++;
+    }
+    return count;
+  }
+
   clear(): void {
     for (let i = 0; i < this.items.length; i++) {
       this.items[i].active = false;
@@ -138,8 +146,19 @@ export class SkillVfxPool {
   }
 
   spawn(cfg: Omit<PooledSkillVfx, 'active' | 'life' | 'seed'> & { seed?: number }): void {
-    const v = this.items[this.cursor];
-    this.cursor = (this.cursor + 1) % this.items.length;
+    const len = this.items.length;
+    let v = this.items[this.cursor];
+    for (let offset = 0; offset < len; offset++) {
+      const idx = (this.cursor + offset) % len;
+      if (!this.items[idx].active) {
+        v = this.items[idx];
+        this.cursor = (idx + 1) % len;
+        break;
+      }
+      if (offset === len - 1) {
+        this.cursor = (this.cursor + 1) % len;
+      }
+    }
     v.active = true;
     v.kind = cfg.kind;
     v.x = cfg.x;
@@ -180,10 +199,20 @@ export class SkillVfxPool {
     }
   }
 
-  render(ctx: CanvasRenderingContext2D): void {
+  render(
+    ctx: CanvasRenderingContext2D,
+    viewLeft = -Infinity,
+    viewRight = Infinity
+  ): void {
+    const cullLeft = viewLeft - 90;
+    const cullRight = viewRight + 90;
     for (let i = 0; i < this.items.length; i++) {
       const v = this.items[i];
       if (!v.active) continue;
+      const extent = Math.max(80, v.radius * 1.4);
+      const minX = Math.min(v.x, v.tx) - extent;
+      const maxX = Math.max(v.x, v.tx) + extent;
+      if (maxX < cullLeft || minX > cullRight) continue;
       const alpha = Math.max(0, Math.min(1, v.life / Math.max(0.01, v.maxLife)));
       const progress = 1 - alpha;
 
@@ -398,16 +427,27 @@ export class SkillVfxPool {
     ctx.arc(0, 0, waveR, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 4. Scattering Dark & Light Eclipse Ash/Ember Flecks
-    const emberCount = Math.max(12, v.orbitCount * 2);
-    for (let o = 0; o < emberCount; o++) {
+    // 4. Scattering Dark & Light Eclipse Ash/Ember Flecks (batched by composite op)
+    const emberCount = Math.min(18, Math.max(10, v.orbitCount * 2));
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.88;
+    ctx.fillStyle = '#0A0614';
+    for (let o = 0; o < emberCount; o += 3) {
       const ang = v.seed + (o * Math.PI * 2) / emberCount + progress * 0.65;
       const dist = r * (0.4 + progress * (0.75 + (o % 3) * 0.18));
       const ex = Math.cos(ang) * dist;
       const ey = Math.sin(ang) * dist * 0.85 - progress * 16;
-      ctx.globalCompositeOperation = o % 3 === 0 ? 'source-over' : 'lighter';
-      ctx.globalAlpha = alpha * (o % 3 === 0 ? 0.88 : 0.95);
-      ctx.fillStyle = o % 3 === 0 ? '#0A0614' : o % 2 === 0 ? v.coreColor : '#FB923C';
+      ctx.fillRect(Math.round(ex - 2), Math.round(ey - 2), 4, 4);
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.95;
+    for (let o = 0; o < emberCount; o++) {
+      if (o % 3 === 0) continue;
+      const ang = v.seed + (o * Math.PI * 2) / emberCount + progress * 0.65;
+      const dist = r * (0.4 + progress * (0.75 + (o % 3) * 0.18));
+      const ex = Math.cos(ang) * dist;
+      const ey = Math.sin(ang) * dist * 0.85 - progress * 16;
+      ctx.fillStyle = o % 2 === 0 ? v.coreColor : '#FB923C';
       ctx.fillRect(Math.round(ex - 2), Math.round(ey - 2), 4, 4);
     }
 
@@ -783,21 +823,48 @@ export class SkillVfxPool {
     const r = v.radius * (0.45 + 0.65 * Math.sin(progress * Math.PI * 0.75));
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
-    ctx.globalCompositeOperation = 'lighter';
 
-    ctx.globalAlpha = alpha * 0.78;
-    ctx.strokeStyle = v.accentColor;
-    ctx.lineWidth = 3.5;
+    // Dark outer contrast ring so ritual pulse stays sharp over dark stone
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.strokeStyle = '#090612';
+    ctx.lineWidth = 6;
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.globalAlpha = alpha * 0.55;
-    ctx.strokeStyle = v.coreColor;
-    ctx.lineWidth = 2;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.82;
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.globalAlpha = alpha * 0.62;
+    ctx.strokeStyle = v.color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 4 rotating cardinal 4-point ritual crests along outer ring
+    const rot = v.seed + progress * 2.4;
+    ctx.fillStyle = v.coreColor;
+    ctx.globalAlpha = alpha * 0.92;
+    for (let i = 0; i < 4; i++) {
+      const a = rot + (i * Math.PI) / 2;
+      const gx = Math.cos(a) * r;
+      const gy = Math.sin(a) * r;
+      ctx.beginPath();
+      ctx.moveTo(gx, gy - 6);
+      ctx.lineTo(gx + 3, gy);
+      ctx.lineTo(gx, gy + 6);
+      ctx.lineTo(gx - 3, gy);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 
@@ -810,34 +877,39 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // Sharp shadow-crimson inward scythe streaks converging onto Luna
-    const count = Math.max(6, v.orbitCount);
+    // Sharp shadow-crimson inward scythe streaks converging onto Luna (2 batched passes)
+    const count = Math.min(12, Math.max(6, v.orbitCount));
     const easeIn = progress * progress;
+    const dist = v.radius * (1.1 - easeIn * 0.9);
+    ctx.globalAlpha = alpha * 0.75;
+    ctx.strokeStyle = '#090612';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const baseAng = v.seed + (i * Math.PI * 2) / count + progress * 1.4;
-      const dist = v.radius * (1.1 - easeIn * 0.9);
       const px = Math.cos(baseAng) * dist;
       const py = Math.sin(baseAng) * dist * 0.72;
       const tailX = Math.cos(baseAng - 0.16) * (dist + 16);
       const tailY = Math.sin(baseAng - 0.16) * (dist + 16) * 0.72;
-
-      ctx.globalAlpha = alpha * 0.75;
-      ctx.strokeStyle = '#090612';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
       ctx.moveTo(tailX, tailY);
       ctx.lineTo(px, py);
-      ctx.stroke();
+    }
+    ctx.stroke();
 
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = alpha * 0.92;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.lineWidth = 2;
+    for (let i = 0; i < count; i++) {
+      const baseAng = v.seed + (i * Math.PI * 2) / count + progress * 1.4;
+      const px = Math.cos(baseAng) * dist;
+      const py = Math.sin(baseAng) * dist * 0.72;
+      const tailX = Math.cos(baseAng - 0.16) * (dist + 16);
+      const tailY = Math.sin(baseAng - 0.16) * (dist + 16) * 0.72;
       ctx.strokeStyle = i % 2 === 0 ? v.accentColor : v.color;
-      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(tailX, tailY);
       ctx.lineTo(px, py);
       ctx.stroke();
-      ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
   }
@@ -1037,32 +1109,68 @@ export class SkillVfxPool {
     alpha: number,
     progress: number
   ): void {
-    const w = 38 * (1 - progress * 0.55);
-    const h = v.radius * 2.1;
+    const w = 44 * (1 - progress * 0.45);
+    const h = v.radius * 2.15;
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
+
+    // Dark obsidian silhouette spire behind starlight beam
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.fillStyle = '#090614';
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 1.06);
+    ctx.lineTo(w * 0.65, -h * 0.12);
+    ctx.lineTo(w * 0.85, 4);
+    ctx.lineTo(-w * 0.85, 4);
+    ctx.lineTo(-w * 0.65, -h * 0.12);
+    ctx.closePath();
+    ctx.fill();
+
     ctx.globalCompositeOperation = 'lighter';
 
-    // Vertical astral starlight beam (layered solid rectangles)
-    ctx.globalAlpha = alpha * 0.36;
+    // Tapered astral lance beam
+    ctx.globalAlpha = alpha * 0.68;
     ctx.fillStyle = v.color;
-    ctx.fillRect(-w * 0.5, -h, w, h);
-    ctx.globalAlpha = alpha * 0.65;
-    ctx.fillStyle = v.coreColor;
-    ctx.fillRect(-w * 0.32, -h * 0.62, w * 0.64, h * 0.62);
-
-    // Bright center ray
-    ctx.globalAlpha = alpha * 0.95;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(-w * 0.16, -h * 0.85, w * 0.32, h * 0.85);
-
-    // Ground 4-point star seal
-    ctx.globalAlpha = alpha * 0.9;
-    ctx.strokeStyle = v.accentColor;
-    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 52 * (0.6 + progress * 0.5), 13, 0, 0, Math.PI * 2);
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w * 0.48, -h * 0.1);
+    ctx.lineTo(w * 0.64, 2);
+    ctx.lineTo(-w * 0.64, 2);
+    ctx.lineTo(-w * 0.48, -h * 0.1);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner razor white-gold star spire
+    ctx.globalAlpha = alpha * 0.94;
+    ctx.fillStyle = v.coreColor;
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 0.92);
+    ctx.lineTo(w * 0.22, 0);
+    ctx.lineTo(-w * 0.22, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    // Expanding ground impact chevron flare + 4-point star seal
+    const sealRx = 54 * (0.55 + progress * 0.55);
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, sealRx, 13, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(0, -24 * alpha);
+    ctx.lineTo(6, -6);
+    ctx.lineTo(26 * alpha, -2);
+    ctx.lineTo(6, 2);
+    ctx.lineTo(0, 10 * alpha);
+    ctx.lineTo(-6, 2);
+    ctx.lineTo(-26 * alpha, -2);
+    ctx.lineTo(-6, -6);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1164,11 +1272,11 @@ export class SkillVfxPool {
     const r = v.radius * (0.45 + progress * 0.6);
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
-    ctx.globalCompositeOperation = 'lighter';
 
-    ctx.globalAlpha = alpha * 0.88;
-    ctx.strokeStyle = v.color;
-    ctx.lineWidth = 3;
+    // Dark ice contrast rim
+    ctx.globalAlpha = alpha * 0.62;
+    ctx.strokeStyle = '#082F49';
+    ctx.lineWidth = 6;
     ctx.beginPath();
     for (let i = 0; i < 6; i++) {
       const a = v.seed + (i * Math.PI) / 3;
@@ -1180,16 +1288,34 @@ export class SkillVfxPool {
     ctx.closePath();
     ctx.stroke();
 
-    // 6 radial crystal ice spikes
-    ctx.fillStyle = v.coreColor;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.strokeStyle = v.color;
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+
+    // 6 radial faceted diamond ice spikes
     for (let i = 0; i < 6; i++) {
       const a = v.seed + (i * Math.PI) / 3;
       ctx.save();
       ctx.rotate(a);
+      ctx.fillStyle = v.color;
+      ctx.globalAlpha = alpha * 0.82;
       ctx.beginPath();
-      ctx.moveTo(r * 1.15, 0);
-      ctx.lineTo(r * 0.72, -5);
-      ctx.lineTo(r * 0.72, 5);
+      ctx.moveTo(r * 1.24, 0);
+      ctx.lineTo(r * 0.84, -6);
+      ctx.lineTo(r * 0.64, 0);
+      ctx.lineTo(r * 0.84, 6);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = v.coreColor;
+      ctx.globalAlpha = alpha * 0.96;
+      ctx.beginPath();
+      ctx.moveTo(r * 1.18, 0);
+      ctx.lineTo(r * 0.86, -2.5);
+      ctx.lineTo(r * 0.72, 0);
+      ctx.lineTo(r * 0.86, 2.5);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -1206,15 +1332,33 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.scale(v.facing, 1);
-    ctx.globalCompositeOperation = 'lighter';
 
     for (let k = 0; k < 2; k++) {
       const r = v.radius * (0.55 + progress * 0.55 + k * 0.22);
-      ctx.globalAlpha = alpha * (0.88 - k * 0.25);
-      ctx.strokeStyle = k === 0 ? v.coreColor : v.color;
-      ctx.lineWidth = 5 - k * 2;
+      // Dark outer sheath
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = alpha * (0.52 - k * 0.14);
+      ctx.fillStyle = '#090714';
       ctx.beginPath();
-      ctx.arc(0, 0, r, -0.78, 0.78);
+      ctx.arc(0, 0, r + 2, -0.84, 0.84);
+      ctx.arc(-10, 0, Math.max(8, r * 0.78), 0.84, -0.84, true);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tapered luminous shock crescent
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * (0.9 - k * 0.24);
+      ctx.fillStyle = k === 0 ? v.color : v.accentColor;
+      ctx.beginPath();
+      ctx.arc(2, 0, r, -0.78, 0.78);
+      ctx.arc(-6, 0, Math.max(8, r * 0.84), 0.78, -0.78, true);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = v.coreColor;
+      ctx.lineWidth = k === 0 ? 2.4 : 1.6;
+      ctx.beginPath();
+      ctx.arc(2, 0, r, -0.72, 0.72);
       ctx.stroke();
     }
     ctx.restore();
@@ -1227,7 +1371,7 @@ export class SkillVfxPool {
     progress: number
   ): void {
     const r = v.radius * (0.85 + Math.sin(progress * Math.PI) * 0.2);
-    const blades = Math.max(4, v.orbitCount);
+    const blades = Math.min(8, Math.max(4, v.orbitCount));
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
     const spin = v.seed + progress * Math.PI * 5.2;
@@ -1239,6 +1383,10 @@ export class SkillVfxPool {
     ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
     ctx.stroke();
 
+    // Pass 1: dark silhouettes
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.fillStyle = '#0A0614';
     for (let b = 0; b < blades; b++) {
       const a = spin + (b * Math.PI * 2) / blades;
       const bx = Math.cos(a) * r * 0.86;
@@ -1246,9 +1394,6 @@ export class SkillVfxPool {
       ctx.save();
       ctx.translate(bx, by);
       ctx.rotate(a + Math.PI * 0.5);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = alpha * 0.9;
-      ctx.fillStyle = '#0A0614';
       ctx.beginPath();
       ctx.moveTo(17, 0);
       ctx.lineTo(-4, -6);
@@ -1256,8 +1401,18 @@ export class SkillVfxPool {
       ctx.lineTo(-4, 6);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+    }
 
-      ctx.globalCompositeOperation = 'lighter';
+    // Pass 2: luminous cores (single composite switch)
+    ctx.globalCompositeOperation = 'lighter';
+    for (let b = 0; b < blades; b++) {
+      const a = spin + (b * Math.PI * 2) / blades;
+      const bx = Math.cos(a) * r * 0.86;
+      const by = Math.sin(a) * r * 0.86;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(a + Math.PI * 0.5);
       ctx.fillStyle = b % 2 === 0 ? v.color : v.accentColor;
       ctx.beginPath();
       ctx.moveTo(15, 0);
@@ -1282,25 +1437,28 @@ export class SkillVfxPool {
     const dy = v.ty - v.y;
     const dist = Math.max(8, Math.hypot(dx, dy));
     const ang = Math.atan2(dy, dx);
-    const links = Math.max(5, Math.floor(dist / 18));
+    const links = Math.min(18, Math.max(5, Math.floor(dist / 18)));
 
     ctx.save();
     ctx.translate(v.x, v.y);
     ctx.rotate(ang);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.85;
+    ctx.strokeStyle = '#0B0618';
+    ctx.lineWidth = 6;
     for (let i = 0; i < links; i++) {
       const lx = (i + 0.5) * (dist / links);
       const wave = Math.sin(progress * 10 + i * 0.9) * 3.5;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = '#0B0618';
-      ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.ellipse(lx, wave, 8, 4, 0, 0, Math.PI * 2);
       ctx.stroke();
-
-      ctx.globalCompositeOperation = 'lighter';
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < links; i++) {
+      const lx = (i + 0.5) * (dist / links);
+      const wave = Math.sin(progress * 10 + i * 0.9) * 3.5;
       ctx.strokeStyle = i % 2 === 0 ? v.color : v.accentColor;
-      ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.ellipse(lx, wave, 7, 3.2, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -1404,26 +1562,40 @@ export class SkillVfxPool {
     progress: number
   ): void {
     const h = v.radius * 2.2;
-    const w = 36 * (1 - progress * 0.45);
+    const w = 42 * (1 - progress * 0.4);
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
+    // Dark silhouette spire
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = alpha * 0.65;
-    ctx.fillStyle = '#1E0836';
-    ctx.fillRect(-w * 0.62, -h, w * 1.24, h);
+    ctx.globalAlpha = alpha * 0.68;
+    ctx.fillStyle = '#140626';
+    ctx.beginPath();
+    ctx.moveTo(0, -h * 1.04);
+    ctx.lineTo(w * 0.58, -h * 0.14);
+    ctx.lineTo(w * 0.75, 4);
+    ctx.lineTo(-w * 0.75, 4);
+    ctx.lineTo(-w * 0.58, -h * 0.14);
+    ctx.closePath();
+    ctx.fill();
 
+    // Luminous violet plasma core
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = alpha * 0.55;
+    ctx.globalAlpha = alpha * 0.64;
     ctx.fillStyle = v.color;
-    ctx.fillRect(-w * 0.45, -h, w * 0.9, h);
-    ctx.globalAlpha = alpha * 0.85;
-    ctx.fillStyle = v.coreColor;
-    ctx.fillRect(-w * 0.28, -h * 0.65, w * 0.56, h * 0.65);
+    ctx.beginPath();
+    ctx.moveTo(0, -h);
+    ctx.lineTo(w * 0.42, -h * 0.12);
+    ctx.lineTo(w * 0.56, 2);
+    ctx.lineTo(-w * 0.56, 2);
+    ctx.lineTo(-w * 0.42, -h * 0.12);
+    ctx.closePath();
+    ctx.fill();
 
-    // Jagged inner lightning bolt down pillar center
+    // Jagged inner lightning bolt down pillar center + secondary arc
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     ctx.moveTo(0, -h);
     for (let s = 1; s <= 5; s++) {
@@ -1432,11 +1604,21 @@ export class SkillVfxPool {
     }
     ctx.stroke();
 
-    // Ground impact ring
-    ctx.strokeStyle = v.accentColor;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = v.coreColor;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 48 * (0.5 + progress * 0.65), 12, 0, 0, Math.PI * 2);
+    ctx.moveTo(4, -h * 0.9);
+    for (let s = 1; s <= 4; s++) {
+      const jitter = Math.cos(v.seed * 13 + s * 6.4 + progress * 14) * 16;
+      ctx.lineTo(jitter, -h * 0.9 + (h * 0.9 * s) / 4);
+    }
+    ctx.stroke();
+
+    // Ground impact rune ring
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 50 * (0.5 + progress * 0.65), 12, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -1447,28 +1629,38 @@ export class SkillVfxPool {
     alpha: number,
     progress: number
   ): void {
-    const count = Math.max(5, v.orbitCount);
+    const count = Math.min(12, Math.max(5, v.orbitCount));
     const erupt = Math.min(1, progress * 3.2);
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.fillStyle = '#090614';
+    ctx.beginPath();
     for (let i = 0; i < count; i++) {
       const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
       const sx = frac * v.radius * 1.5;
       const sh = (46 + (i % 2) * 20) * erupt;
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = alpha * 0.92;
-      ctx.fillStyle = '#090614';
+      ctx.moveTo(sx - 10, 4);
+      ctx.lineTo(sx + Math.sin(v.seed + i) * 5, -sh);
+      ctx.lineTo(sx + 10, 4);
+      ctx.closePath();
+    }
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < count; i++) {
+      const frac = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const sx = frac * v.radius * 1.5;
+      const sh = (46 + (i % 2) * 20) * erupt;
+      ctx.strokeStyle = i % 2 === 0 ? v.color : v.coreColor;
       ctx.beginPath();
       ctx.moveTo(sx - 10, 4);
       ctx.lineTo(sx + Math.sin(v.seed + i) * 5, -sh);
       ctx.lineTo(sx + 10, 4);
       ctx.closePath();
-      ctx.fill();
-
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = i % 2 === 0 ? v.color : v.coreColor;
-      ctx.lineWidth = 2;
       ctx.stroke();
     }
     ctx.restore();

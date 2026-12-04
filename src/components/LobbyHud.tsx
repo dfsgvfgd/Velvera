@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Gem, Shield } from 'lucide-react';
 import { gameAudio } from '../engine/audio';
+import { getVelveraSkillAccentHex } from '../engine/velveraAssets';
 import { getUiStrings } from '../game/i18n';
 import { CHARACTER_ROSTER, getLocalizedActiveSkill } from '../game/progression';
 import { formatKeyCodeLabel, getCharacterLevel, normalizeMobileControls } from '../game/storage';
@@ -633,6 +634,10 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
                 const btnId = (`skill${idx + 1}`) as MobileControlButtonId;
+                const dynAccent =
+                  save.selectedCharacter === 'velvera'
+                    ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
+                    : def.accentHex;
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -642,7 +647,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                     fireOnPointerDown
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
                     ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
-                    accentHex={def.accentHex}
+                    accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
@@ -651,7 +656,11 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                     roleLabel={compactSkillRoleLabel(def.roleLabel, lang)}
                     wrapperStyle={getBtnStyle(btnId)}
                   >
-                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                    <SkillFantasyIcon
+                      skillId={skillId}
+                      bladeStyle={save.weapon.style}
+                      className="w-full h-full"
+                    />
                   </StoneActionButton>
                 );
               })}
@@ -727,6 +736,10 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                 const maxCd = hud.skillMaxCooldowns[idx] ?? def.cooldown;
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
+                const dynAccent =
+                  save.selectedCharacter === 'velvera'
+                    ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
+                    : def.accentHex;
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -734,7 +747,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
                     ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
                     title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
-                    accentHex={def.accentHex}
+                    accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
@@ -742,7 +755,11 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}MP`}
                     roleLabel={compactSkillRoleLabel(def.roleLabel, lang)}
                   >
-                    <SkillFantasyIcon skillId={skillId} className="w-full h-full" />
+                    <SkillFantasyIcon
+                      skillId={skillId}
+                      bladeStyle={save.weapon.style}
+                      className="w-full h-full"
+                    />
                   </StoneActionButton>
                 );
               })}

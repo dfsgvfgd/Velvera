@@ -85,7 +85,7 @@ export const REN_PASSIVE_ICON_PATHS = {
 
 export function getSheetPoseKey(frame: string): SheetPoseKey {
   if (frame === 'jump' || frame === 'fall') return 'jump';
-  if (frame.startsWith('run') || frame === 'dash') {
+  if (frame.startsWith('walk') || frame.startsWith('run') || frame === 'dash') {
     return 'run';
   }
   if (frame === 'slash1') return 'slash';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { SaveData } from './types';
+import type { PullRecord, SaveData } from './types';
 import {
   ALL_MOBILE_BUTTON_IDS,
   clearSavedDungeonRun,
@@ -8,6 +8,7 @@ import {
   DEFAULT_KEYBINDINGS,
   DEFAULT_MOBILE_CONTROLS,
   getCharacterLevel,
+  getTodayDateKey,
   hasExistingSaveData,
   isCharacterUnlocked,
   loadSaveData,
@@ -22,6 +23,17 @@ import {
   saveActiveRunToSaveData,
 } from './storage';
 import {
+  completeStoryChapter,
+  createInitialStoryProgress,
+  getCharacterStoryCampaign,
+  getStoryLocationBadge,
+  isStoryChapterUnlocked,
+  resetCharacterStoryProgress,
+  sanitizeStoryProgress,
+  STORY_CHAPTER_COUNT,
+  STORY_CHARACTER_ORDER,
+} from './story';
+import {
   ACHIEVEMENTS,
   ALL_SSR_HERO_POOL,
   calculateSsrRate,
@@ -33,6 +45,7 @@ import {
   DAILY_LOGIN_REWARDS,
   DAILY_QUESTS,
   EVENT_BANNERS,
+  filterAndSortPullRecords,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
   GEMS_ADS_DAILY_LIMIT,
@@ -40,6 +53,7 @@ import {
   getAchievementProgress,
   getClaimableAchievementCount,
   getClaimableDailyQuestCount,
+  getPullRecordRarityCounts,
   getRemainingGemsAdsCount,
   HARD_PITY_LIMIT,
   performSinglePull,
@@ -133,6 +147,14 @@ import {
   mapContextBgmToPlaylistId,
   removeTrackFromPlaylist,
 } from '../engine/audio';
+import {
+  MONSTER_CELL_TYPES,
+  MONSTER_SHEET_CELLS,
+  MONSTER_SHEET_HEIGHT,
+  MONSTER_SHEET_PATH,
+  MONSTER_SHEET_WIDTH,
+} from '../engine/monsterAssets';
+import { acquirePooledSlot, VisualPool } from '../engine/particlePool';
 import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
 import {
   aabbOverlap,
@@ -177,11 +199,22 @@ import { SkillVfxPool } from '../engine/skillVfx';
 import { getSanctumNavForScope, getScopeForSanctumTab } from './sanctumNav';
 import { getStageLayout, getTerrainYFromSegments, validateStageLayout } from './stageLayouts';
 import {
+  getVelveraLocomotionCell,
   getVelveraPoseKey,
+  getVelveraTargetMoveSpeed,
+  resolveVelveraMoveFrame,
   VELVERA_DUAL_BLADES_ART_PATH,
+  VELVERA_LOBBY_RUN_HOLD_SEC,
+  VELVERA_LOCOMOTION_SHEET_PATH,
   VELVERA_PORTRAIT_PATH,
   VELVERA_POSE_PATHS,
+  VELVERA_RUN_FRAME_COUNT,
+  VELVERA_RUN_SPEED,
+  VELVERA_RUN_STRIDE_PX,
   VELVERA_SKILL_ICON_PATHS,
+  VELVERA_WALK_FRAME_COUNT,
+  VELVERA_WALK_SPEED,
+  VELVERA_WALK_STRIDE_PX,
 } from '../engine/velveraAssets';
 import {
   getLunaPoseKey,
@@ -2760,8 +2793,8 @@ test('exterior4 white cloud portal connects to Kingdom City and Gems Ads grants 
     },
   };
   try {
-    const day1 = '2026-12-02';
-    const day2 = '2026-12-03';
+    const day1 = getTodayDateKey();
+    const day2 = getTodayDateKey(new Date(Date.now() + 86_400_000));
     let save = createInitialSaveData();
     const startGems = save.gems;
     assert.equal(getRemainingGemsAdsCount(save, day1), GEMS_ADS_DAILY_LIMIT);
@@ -2805,13 +2838,369 @@ test('exterior4 white cloud portal connects to Kingdom City and Gems Ads grants 
   }
 });
 
+test('all 16 monster types map to valid non-overlapping grid cells on image_88fb6407.png', () => {
+  assert.equal(MONSTER_SHEET_PATH, './assets/aistudio/image_88fb6407.png');
+  assert.equal(MONSTER_CELL_TYPES.length, 16);
+  assert.equal(ALL_MONSTER_TYPES.length, 16);
 
+  for (const monsterType of ALL_MONSTER_TYPES) {
+    const cell = MONSTER_SHEET_CELLS[monsterType];
+    assert.ok(cell, `Missing cell spec for ${monsterType}`);
+    assert.ok(cell.x >= 0 && cell.y >= 0);
+    assert.ok(cell.w > 100 && cell.h > 100);
+    assert.ok(cell.x + cell.w <= MONSTER_SHEET_WIDTH);
+    assert.ok(cell.y + cell.h <= MONSTER_SHEET_HEIGHT);
+  }
 
+  for (let i = 0; i < MONSTER_CELL_TYPES.length; i++) {
+    for (let j = i + 1; j < MONSTER_CELL_TYPES.length; j++) {
+      const a = MONSTER_SHEET_CELLS[MONSTER_CELL_TYPES[i]];
+      const b = MONSTER_SHEET_CELLS[MONSTER_CELL_TYPES[j]];
+      const overlapX = a.x < b.x + b.w && a.x + a.w > b.x;
+      const overlapY = a.y < b.y + b.h && a.y + a.h > b.y;
+      assert.equal(
+        overlapX && overlapY,
+        false,
+        `Monster cells ${MONSTER_CELL_TYPES[i]} and ${MONSTER_CELL_TYPES[j]} must not overlap`
+      );
+    }
+  }
+});
 
+test('Gacha Pull Record & History rarity filter and sort prioritize SSR > SR > R accurately', () => {
+  const records: PullRecord[] = [
+    {
+      id: 'p1',
+      itemId: 'rune_cathedral_ash',
+      name: 'Rune R1',
+      rarity: 'R',
+      category: 'Demon Rune',
+      isDuplicate: false,
+      gemsSpent: 160,
+      timestamp: 1000,
+      pullIndex: 1,
+    },
+    {
+      id: 'p2',
+      itemId: 'char_luna_ssr',
+      name: 'Luna',
+      rarity: 'SSR',
+      category: 'Character',
+      isDuplicate: false,
+      gemsSpent: 160,
+      timestamp: 2000,
+      pullIndex: 2,
+    },
+    {
+      id: 'p3',
+      itemId: 'skin_eclipse_edge',
+      name: 'Eclipse Edge',
+      rarity: 'SR',
+      category: 'Weapon Skin',
+      isDuplicate: false,
+      gemsSpent: 160,
+      timestamp: 3000,
+      pullIndex: 3,
+    },
+    {
+      id: 'p4',
+      itemId: 'rune_violet_claw',
+      name: 'Rune R2',
+      rarity: 'R',
+      category: 'Demon Rune',
+      isDuplicate: true,
+      gemsSpent: 160,
+      timestamp: 4000,
+      pullIndex: 4,
+    },
+    {
+      id: 'p5',
+      itemId: 'char_ren_ssr',
+      name: 'Ren',
+      rarity: 'SSR',
+      category: 'Character',
+      isDuplicate: false,
+      gemsSpent: 160,
+      timestamp: 5000,
+      pullIndex: 5,
+    },
+  ];
 
+  const counts = getPullRecordRarityCounts(records);
+  assert.deepEqual(counts, { ALL: 5, SSR: 2, SR: 1, R: 2 });
 
+  const newestAll = filterAndSortPullRecords(records, 'ALL', 'newest');
+  assert.deepEqual(
+    newestAll.map((r) => r.pullIndex),
+    [5, 4, 3, 2, 1]
+  );
 
+  const raritySorted = filterAndSortPullRecords(records, 'ALL', 'rarity');
+  assert.deepEqual(
+    raritySorted.map((r) => `${r.rarity}:${r.pullIndex}`),
+    ['SSR:5', 'SSR:2', 'SR:3', 'R:4', 'R:1']
+  );
 
+  const onlySsr = filterAndSortPullRecords(records, 'SSR', 'newest');
+  assert.deepEqual(
+    onlySsr.map((r) => r.name),
+    ['Ren', 'Luna']
+  );
 
+  const onlySr = filterAndSortPullRecords(records, 'SR', 'rarity');
+  assert.deepEqual(
+    onlySr.map((r) => r.name),
+    ['Eclipse Edge']
+  );
+
+  const onlyR = filterAndSortPullRecords(records, 'R', 'newest');
+  assert.deepEqual(
+    onlyR.map((r) => r.pullIndex),
+    [4, 1]
+  );
+});
+
+test('VisualPool, SkillVfxPool, and acquirePooledSlot enforce fixed caps, immediate expiry, and zero array growth under heavy stress', () => {
+  // 1. acquirePooledSlot prefers inactive slots before overwriting active slots
+  const slots = [
+    { id: 0, active: true },
+    { id: 1, active: false },
+    { id: 2, active: true },
+  ];
+  const cursor = { value: 0 };
+  const acquiredIdle = acquirePooledSlot(slots, cursor);
+  assert.equal(acquiredIdle.id, 1);
+  acquiredIdle.active = true;
+
+  // When saturated, overwrites oldest slot at cursor cleanly without growing array
+  const acquiredOverwrite = acquirePooledSlot(slots, cursor);
+  assert.equal(acquiredOverwrite.id, 2);
+  assert.equal(slots.length, 3);
+
+  // 2. VisualPool maintains fixed capacity under 1,000 bursts/arcs/texts/afterimages
+  const pool = new VisualPool(240, 22, 44, 14);
+  for (let i = 0; i < 1000; i++) {
+    pool.spawnBurst(100 + i, 200, 30, ['#A855F7', '#FACC15'], 50, 220, 3, true);
+    pool.spawnSlashArc(100, 200, 1, 70, -1.1, 1.1, '#F8FAFC', '#A855F7', 6, 0.14, 'skill');
+    pool.spawnText(100, 150, String(i), '#FACC15', 1, 'crit');
+    pool.spawnAfterimage(100, 200, 1, '#C084FC');
+  }
+  assert.equal(pool.particles.length, 240);
+  assert.equal(pool.arcs.length, 22);
+  assert.equal(pool.texts.length, 44);
+  assert.equal(pool.afterimages.length, 14);
+
+  const midStats = pool.getActiveStats();
+  assert.equal(midStats.activeParticles, 240);
+  assert.equal(midStats.activeArcs, 22);
+  assert.equal(midStats.activeTexts, 44);
+  assert.equal(midStats.activeAfterimages, 14);
+
+  // Deactivate finished items immediately on update
+  pool.update(1.5);
+  const expiredStats = pool.getActiveStats();
+  assert.deepEqual(expiredStats, {
+    activeParticles: 0,
+    activeArcs: 0,
+    activeTexts: 0,
+    activeAfterimages: 0,
+  });
+
+  // 3. SkillVfxPool maintains fixed capacity (44) and recycles cleanly
+  const vfxPool = new SkillVfxPool(44);
+  for (let i = 0; i < 200; i++) {
+    vfxPool.spawn({
+      kind: 'eclipse_dome',
+      x: 300 + i,
+      y: 400,
+      tx: 320,
+      ty: 400,
+      facing: 1,
+      radius: 90,
+      angle: 0,
+      maxLife: 0.45,
+      color: '#A855F7',
+      coreColor: '#F3E8FF',
+      accentColor: '#38BDF8',
+      orbitCount: 6,
+      followPlayer: false,
+      trackTargetToPlayer: false,
+    });
+  }
+  assert.equal(vfxPool.items.length, 44);
+  assert.equal(vfxPool.getActiveCount(), 44);
+
+  vfxPool.update(0.6, 300, 400);
+  assert.equal(vfxPool.getActiveCount(), 0);
+
+  // Re-spawning after expiry reuses slots
+  vfxPool.spawn({
+    kind: 'scythe_eclipse',
+    x: 100,
+    y: 200,
+    tx: 120,
+    ty: 200,
+    facing: -1,
+    radius: 75,
+    angle: 0.4,
+    maxLife: 0.3,
+    color: '#A855F7',
+    coreColor: '#F3E8FF',
+    accentColor: '#38BDF8',
+    orbitCount: 4,
+    followPlayer: false,
+    trackTargetToPlayer: false,
+  });
+  assert.equal(vfxPool.getActiveCount(), 1);
+  vfxPool.clear();
+  assert.equal(vfxPool.getActiveCount(), 0);
+});
+
+test('per-character Story Mode campaigns cover Velvera, Ren, Lyra, Lyria, and Luna with ID/EN arcs, distinct Lyra vs Lyria lore, and persistent progression', () => {
+  const requiredHeroes = ['velvera', 'ren', 'lyra', 'lyria', 'luna'] as const;
+  for (const charId of requiredHeroes) {
+    assert.ok(STORY_CHARACTER_ORDER.includes(charId), `Missing ${charId} in STORY_CHARACTER_ORDER`);
+    const campaign = getCharacterStoryCampaign(charId);
+    assert.ok(campaign.backstoryId.length > 20);
+    assert.ok(campaign.backstoryEn.length > 20);
+    assert.ok(campaign.epilogueTitleId.length > 3);
+    assert.ok(campaign.epilogueTitleEn.length > 3);
+    assert.ok(campaign.epilogueLines.length >= 1);
+    assert.equal(campaign.chapters.length, STORY_CHAPTER_COUNT);
+
+    const hasOuter = campaign.chapters.some((c) => c.locationTag === 'luar_kuil');
+    const hasInner = campaign.chapters.some((c) => c.locationTag === 'dalam_kuil');
+    assert.equal(hasOuter, true, `${charId} story must include Luar Kuil chapters`);
+    assert.equal(hasInner, true, `${charId} story must include Dalam Kuil chapters`);
+
+    for (let idx = 0; idx < campaign.chapters.length; idx++) {
+      const ch = campaign.chapters[idx];
+      assert.equal(ch.chapterNumber, idx + 1);
+      assert.ok(ch.titleId.length > 3 && ch.titleEn.length > 3);
+      assert.ok(ch.summaryId.length > 10 && ch.summaryEn.length > 10);
+      assert.ok(ch.prologue.length >= 1);
+      assert.ok(ch.outro.length >= 1);
+      assert.ok(ch.startSubStage <= ch.endSubStage);
+    }
+  }
+
+  // Distinct Lyra (Martial Chi) vs Lyria (Astral Spell Book) identity
+  const lyraStory = getCharacterStoryCampaign('lyra');
+  const lyriaStory = getCharacterStoryCampaign('lyria');
+  assert.match(lyraStory.backstoryId, /Chi|Iron Knuckle|bela diri/i);
+  assert.doesNotMatch(lyraStory.backstoryId, /Abyssal Codex|Spell Book/i);
+  assert.match(lyriaStory.backstoryId, /Abyssal Codex|Spell Book/i);
+  assert.doesNotMatch(lyriaStory.backstoryId, /Iron Knuckle/i);
+  assert.equal(getStoryLocationBadge('luar_kuil', 'id'), 'Luar Kuil');
+  assert.equal(getStoryLocationBadge('dalam_kuil', 'en'), 'Inner Temple');
+
+  // Ren special rule notice & gameplay compatibility
+  const renStory = getCharacterStoryCampaign('ren');
+  assert.match(renStory.specialRuleNoteId ?? '', /1\/1 HP/);
+  assert.match(renStory.specialRuleNoteEn ?? '', /1\/1 HP/);
+
+  // Sequential per-character unlocking & non-duplicate first-clear rewards without mutating Gacha unlocks
+  let save = createInitialSaveData();
+  assert.equal(save.renUnlocked, false);
+  assert.equal(isStoryChapterUnlocked(save.storyProgress, 'ren', 1), true);
+  assert.equal(isStoryChapterUnlocked(save.storyProgress, 'ren', 2), false);
+
+  const gemsBefore = save.gems;
+  const ch1 = completeStoryChapter(save, 'ren', 1, 1000);
+  save = ch1.nextSave;
+  assert.equal(ch1.isFirstClear, true);
+  assert.equal(ch1.storyJustCompleted, false);
+  assert.ok(ch1.rewardGems > 0 && save.gems === gemsBefore + ch1.rewardGems);
+  assert.equal(isStoryChapterUnlocked(save.storyProgress, 'ren', 2), true);
+  assert.equal(isStoryChapterUnlocked(save.storyProgress, 'velvera', 2), false);
+  assert.equal(save.renUnlocked, false); // Gacha lock stays intact
+
+  // Replaying chapter 1 grants no duplicate first-clear reward
+  const replayCh1 = completeStoryChapter(save, 'ren', 1, 2000);
+  assert.equal(replayCh1.isFirstClear, false);
+  assert.equal(replayCh1.rewardGems, 0);
+  assert.equal(replayCh1.nextSave.gems, save.gems);
+
+  // Completing chapters 2..4 finishes Ren's story and triggers storyJustCompleted
+  save = completeStoryChapter(save, 'ren', 2, 3000).nextSave;
+  save = completeStoryChapter(save, 'ren', 3, 4000).nextSave;
+  const ch4 = completeStoryChapter(save, 'ren', 4, 5000);
+  save = ch4.nextSave;
+  assert.equal(ch4.storyJustCompleted, true);
+  assert.equal(save.storyProgress?.ren.storyCompleted, true);
+  assert.deepEqual(save.storyProgress?.ren.completedChapters, [1, 2, 3, 4]);
+
+  // Persistence round-trip & malformed payload sanitization
+  const restoredProgress = sanitizeStoryProgress(JSON.parse(JSON.stringify(save.storyProgress)));
+  assert.equal(restoredProgress.ren.storyCompleted, true);
+  assert.deepEqual(restoredProgress.ren.completedChapters, [1, 2, 3, 4]);
+  assert.equal(restoredProgress.velvera.unlockedChapter, 1);
+
+  const malformed = sanitizeStoryProgress({
+    ren: { unlockedChapter: 99, completedChapters: [1, 99, -2, 1], storyCompleted: false },
+    lyria: 'corrupt',
+  });
+  assert.deepEqual(malformed.ren.completedChapters, [1]);
+  assert.equal(malformed.ren.unlockedChapter, STORY_CHAPTER_COUNT);
+  assert.deepEqual(malformed.lyria, createInitialStoryProgress().lyria);
+
+  // Resetting one hero story leaves other heroes untouched
+  const afterReset = resetCharacterStoryProgress(save, 'ren');
+  assert.equal(afterReset.storyProgress?.ren.storyCompleted, false);
+  assert.deepEqual(afterReset.storyProgress?.ren.completedChapters, []);
+});
+
+test('57. Velvera walking (6-frame) & running (8-frame) locomotion cycles, stride sync & lobby transition', () => {
+  assert.equal(VELVERA_LOCOMOTION_SHEET_PATH, './assets/velvera/locomotion_sheet.png');
+  assert.equal(VELVERA_WALK_FRAME_COUNT, 6);
+  assert.equal(VELVERA_RUN_FRAME_COUNT, 8);
+
+  // Walking frames map to row 0 cols 0..5, running frames to row 1 cols 0..7
+  for (let i = 0; i < VELVERA_WALK_FRAME_COUNT; i++) {
+    const f = `walk${i}`;
+    assert.deepEqual(getVelveraLocomotionCell(f), { row: 0, col: i });
+    assert.equal(getVelveraPoseKey(f), 'run');
+    assert.equal(getSheetPoseKey(f), 'run');
+    assert.equal(getLunaPoseKey(f), 'run');
+  }
+  for (let i = 0; i < VELVERA_RUN_FRAME_COUNT; i++) {
+    const f = `run${i}`;
+    assert.deepEqual(getVelveraLocomotionCell(f), { row: 1, col: i });
+    assert.equal(getVelveraPoseKey(f), 'run');
+  }
+  assert.deepEqual(getVelveraLocomotionCell('dash'), { row: 1, col: 2 });
+  assert.equal(getVelveraLocomotionCell('idle0'), null);
+
+  // Lobby smoothly walks first (< VELVERA_LOBBY_RUN_HOLD_SEC) then accelerates to full run speed
+  assert.equal(getVelveraTargetMoveSpeed('lobby', 1, 0.2, 1.0, 1.0), VELVERA_WALK_SPEED);
+  assert.equal(
+    getVelveraTargetMoveSpeed('lobby', -1, VELVERA_LOBBY_RUN_HOLD_SEC + 0.1, 1.0, 1.0),
+    -VELVERA_RUN_SPEED
+  );
+  // Dungeon playing immediately targets full combat run speed
+  assert.equal(getVelveraTargetMoveSpeed('playing', 1, 0, 1.0, 1.0), VELVERA_RUN_SPEED);
+  assert.equal(getVelveraTargetMoveSpeed('playing', 0, 0.5, 1.0, 1.0), 0);
+
+  // Frame cycling advances deterministically synced with walkDist / runDist so feet do not slide
+  const walkFrames: string[] = [];
+  for (let s = 0; s < VELVERA_WALK_FRAME_COUNT; s++) {
+    walkFrames.push(resolveVelveraMoveFrame(VELVERA_WALK_SPEED, s * VELVERA_WALK_STRIDE_PX + 1, 0));
+  }
+  assert.deepEqual(walkFrames, ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5']);
+  assert.equal(
+    resolveVelveraMoveFrame(VELVERA_WALK_SPEED, VELVERA_WALK_FRAME_COUNT * VELVERA_WALK_STRIDE_PX, 0),
+    'walk0'
+  );
+
+  const runFrames: string[] = [];
+  for (let s = 0; s < VELVERA_RUN_FRAME_COUNT; s++) {
+    runFrames.push(resolveVelveraMoveFrame(VELVERA_RUN_SPEED, 0, s * VELVERA_RUN_STRIDE_PX + 1));
+  }
+  assert.deepEqual(runFrames, ['run0', 'run1', 'run2', 'run3', 'run4', 'run5', 'run6', 'run7']);
+  assert.equal(
+    resolveVelveraMoveFrame(VELVERA_RUN_SPEED, 0, VELVERA_RUN_FRAME_COUNT * VELVERA_RUN_STRIDE_PX),
+    'run0'
+  );
+});
 
 
