@@ -88,6 +88,7 @@ export interface PooledAfterimage {
   life: number;
   maxLife: number;
   tint: string;
+  frame: string;
 }
 
 export interface PooledSlotCursor {
@@ -197,6 +198,7 @@ export class VisualPool {
         life: 0,
         maxLife: 0.22,
         tint: '#9333EA',
+        frame: 'dash',
       });
     }
   }
@@ -364,7 +366,7 @@ export class VisualPool {
     t.isDamageNumber = classifiedDamage;
   }
 
-  spawnAfterimage(x: number, y: number, facing: 1 | -1, tint: string): void {
+  spawnAfterimage(x: number, y: number, facing: 1 | -1, tint: string, frame = 'dash'): void {
     const img = this.afterimages[this.iCursor];
     this.iCursor = (this.iCursor + 1) % this.afterimages.length;
     img.active = true;
@@ -372,6 +374,7 @@ export class VisualPool {
     img.y = y;
     img.facing = facing;
     img.tint = tint;
+    img.frame = frame;
     img.life = 0.2;
     img.maxLife = 0.2;
   }

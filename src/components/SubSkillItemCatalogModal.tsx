@@ -24,6 +24,7 @@ import {
 } from '../game/progression';
 import type { LanguageCode, MonsterType, SaveData } from '../game/types';
 import { RunItemIcon, SubSkillIcon } from './ItemSkillIcons';
+import { safeDrawImage } from '../game/canvasSafety';
 
 interface SubSkillItemCatalogModalProps {
   open: boolean;
@@ -47,15 +48,27 @@ const CatalogMonsterSpriteCanvas: React.FC<{ monsterType: MonsterType }> = ({ mo
     let lastTick = 0;
     const renderFrame = (tick: number = lastTick) => {
       lastTick = tick;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const frame = tick % 4;
-      const pose = CATALOG_POSES[Math.floor(tick / 4) % CATALOG_POSES.length];
-      const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
-      const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
-      const dw = Math.round(spr.width * scale);
-      const dh = Math.round(spr.height * scale);
-      ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+      try {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, c.width, c.height);
+        const frame = tick % 4;
+        const pose = CATALOG_POSES[Math.floor(tick / 4) % CATALOG_POSES.length];
+        const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
+        if (!spr || spr.width <= 0 || spr.height <= 0) return;
+        const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
+        const dw = Math.round(spr.width * scale);
+        const dh = Math.round(spr.height * scale);
+        safeDrawImage(
+          ctx,
+          spr,
+          Math.round((c.width - dw) * 0.5),
+          Math.round((c.height - dh) * 0.5),
+          dw,
+          dh
+        );
+      } catch {
+        // Ignore transient draw error
+      }
     };
     const unsubTick = subscribeMonsterPreviewTick(renderFrame);
     const unsubMonster = subscribeMonsterAssetsReady(() => renderFrame(lastTick));

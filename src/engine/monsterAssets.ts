@@ -1,4 +1,5 @@
 import type { MonsterType } from '../game/types';
+import { safeCreateOffscreenCanvas, safeDrawImage } from '../game/canvasSafety';
 
 export interface MonsterCellSpec {
   x: number;
@@ -60,17 +61,25 @@ function extractCellToCanvas(
   spec: MonsterCellSpec
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  if (
+    !sheetImg.complete ||
+    !Number.isFinite(sheetImg.naturalWidth) ||
+    !Number.isFinite(sheetImg.naturalHeight) ||
+    sheetImg.naturalWidth < spec.x + spec.w ||
+    sheetImg.naturalHeight < spec.y + spec.h
+  ) {
+    return null;
+  }
   const cw = spec.w;
   const ch = spec.h;
-  const work = document.createElement('canvas');
-  work.width = cw;
-  work.height = ch;
-  const wctx = work.getContext('2d', { willReadFrequently: true });
-  if (!wctx) return null;
-  wctx.imageSmoothingEnabled = false;
-  wctx.drawImage(sheetImg, spec.x, spec.y, cw, ch, 0, 0, cw, ch);
+  const created = safeCreateOffscreenCanvas(cw, ch, { willReadFrequently: true });
+  if (!created) return null;
+  const { canvas: work, ctx: wctx } = created;
+  try {
+    wctx.imageSmoothingEnabled = false;
+    wctx.drawImage(sheetImg, spec.x, spec.y, cw, ch, 0, 0, cw, ch);
 
-  const imgData = wctx.getImageData(0, 0, cw, ch);
+    const imgData = wctx.getImageData(0, 0, cw, ch);
   const d = imgData.data;
   const total = cw * ch;
   const cleared = new Uint8Array(total);
@@ -217,14 +226,19 @@ function extractCellToCanvas(
 
   const trimW = maxX - minX + 1;
   const trimH = maxY - minY + 1;
-  const out = document.createElement('canvas');
-  out.width = trimW;
-  out.height = trimH;
-  const octx = out.getContext('2d');
-  if (!octx) return null;
+  const outCreated = safeCreateOffscreenCanvas(trimW, trimH);
+  if (!outCreated) return null;
+  const { canvas: out, ctx: octx } = outCreated;
   octx.imageSmoothingEnabled = false;
+  if (!safeDrawImage(octx, work, 0, 0) && false) {
+    return null;
+  }
+  octx.clearRect(0, 0, trimW, trimH);
   octx.drawImage(work, minX, minY, trimW, trimH, 0, 0, trimW, trimH);
   return out;
+  } catch {
+    return null;
+  }
 }
 
 const monsterCells = new Map<MonsterType, HTMLCanvasElement>();
@@ -249,14 +263,35 @@ export function preloadMonsterSheet(): void {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    if (img.naturalWidth <= 0) return;
-    for (const type of MONSTER_CELL_TYPES) {
-      const cell = extractCellToCanvas(img, MONSTER_SHEET_CELLS[type]);
-      if (cell) {
-        monsterCells.set(type, cell);
-      }
+    if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+      notifyReady();
+      return;
     }
-    assetsExtracted = monsterCells.size === MONSTER_CELL_TYPES.length;
+    let idx = 0;
+    const warmNext = () => {
+      if (idx >= MONSTER_CELL_TYPES.length) {
+        assetsExtracted = monsterCells.size === MONSTER_CELL_TYPES.length;
+        notifyReady();
+        return;
+      }
+      const type = MONSTER_CELL_TYPES[idx++];
+      if (!monsterCells.has(type)) {
+        try {
+          const cell = extractCellToCanvas(img, MONSTER_SHEET_CELLS[type]);
+          if (cell) monsterCells.set(type, cell);
+        } catch {
+          // Skip faulty monster cell safely
+        }
+      }
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(warmNext);
+      } else {
+        setTimeout(warmNext, 0);
+      }
+    };
+    warmNext();
+  };
+  img.onerror = () => {
     notifyReady();
   };
   img.src = MONSTER_SHEET_PATH;
@@ -268,7 +303,23 @@ export function getLoadedMonsterCellCanvas(type: MonsterType): HTMLCanvasElement
   if (!preloadStarted) {
     preloadMonsterSheet();
   }
-  return monsterCells.get(type) ?? null;
+  const existing = monsterCells.get(type);
+  if (existing) return existing;
+  if (sheetImg && sheetImg.complete && sheetImg.naturalWidth > 0 && sheetImg.naturalHeight > 0) {
+    try {
+      const cell = extractCellToCanvas(sheetImg, MONSTER_SHEET_CELLS[type]);
+      if (cell) {
+        monsterCells.set(type, cell);
+        if (monsterCells.size === MONSTER_CELL_TYPES.length) {
+          assetsExtracted = true;
+        }
+        return cell;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export function areMonsterAssetsLoaded(): boolean {

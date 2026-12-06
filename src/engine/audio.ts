@@ -535,7 +535,11 @@ class GameAudioEngine {
     this.lastEmittedSec = Math.floor(snap.currentTimeSec);
     this.lastEmittedPlaying = snap.isPlaying;
     for (const cb of this.bgmListeners) {
-      cb(snap);
+      try {
+        cb(snap);
+      } catch {
+        // Ignore unmounted UI audio listener error
+      }
     }
   }
 
@@ -546,36 +550,13 @@ class GameAudioEngine {
     this.muted = settings.muted;
     this.syncMasterGains();
 
-    if (this.muted || this.masterVol <= 0.001 || this.bgmVol <= 0.001) {
-      this.clearProgressTimer();
-      if (this.activeMp3Audio) {
-        this.activeMp3Audio.pause();
-      }
-    } else if (!this.isPausedByUser) {
-      this.ensureActivePlaybackRunning();
-      const entry = this.getCurrentPlaylistEntry();
-      if (entry && this.activeMp3Audio && this.activeMp3Audio.paused) {
-        this.activeMp3Audio.play().catch(() => {});
-        this.ensureProgressTimer();
-      }
-    }
-    this.emitBgmState();
-  }
-
-  setMuted(muted: boolean): void {
-    this.muted = muted;
-    this.syncMasterGains();
-    if (muted) {
-      this.clearProgressTimer();
-      if (this.activeMp3Audio) {
-        this.activeMp3Audio.pause();
-      }
-    } else {
-      const ctx = this.ensureContext();
-      if (ctx && ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
-      if (!this.isPausedByUser) {
+    try {
+      if (this.muted || this.masterVol <= 0.001 || this.bgmVol <= 0.001) {
+        this.clearProgressTimer();
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.pause();
+        }
+      } else if (!this.isPausedByUser) {
         this.ensureActivePlaybackRunning();
         const entry = this.getCurrentPlaylistEntry();
         if (entry && this.activeMp3Audio && this.activeMp3Audio.paused) {
@@ -583,6 +564,37 @@ class GameAudioEngine {
           this.ensureProgressTimer();
         }
       }
+    } catch {
+      // Ignore browser audio policy errors
+    }
+    this.emitBgmState();
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.syncMasterGains();
+    try {
+      if (muted) {
+        this.clearProgressTimer();
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.pause();
+        }
+      } else {
+        const ctx = this.ensureContext();
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        if (!this.isPausedByUser) {
+          this.ensureActivePlaybackRunning();
+          const entry = this.getCurrentPlaylistEntry();
+          if (entry && this.activeMp3Audio && this.activeMp3Audio.paused) {
+            this.activeMp3Audio.play().catch(() => {});
+            this.ensureProgressTimer();
+          }
+        }
+      }
+    } catch {
+      // Ignore browser audio policy errors
     }
     this.emitBgmState();
   }
@@ -735,19 +747,23 @@ class GameAudioEngine {
 
     const nextPaused = !this.isPausedByUser;
     this.isPausedByUser = nextPaused;
-    if (nextPaused) {
-      this.clearProgressTimer();
-      if (this.activeMp3Audio) {
-        this.activeMp3Audio.pause();
-      }
-    } else {
-      if (this.activeMp3Audio) {
-        this.activeMp3Audio.volume = Math.max(0, Math.min(1, this.getBgmGainScale()));
-        this.activeMp3Audio.play().catch(() => {});
-        this.ensureProgressTimer();
+    try {
+      if (nextPaused) {
+        this.clearProgressTimer();
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.pause();
+        }
       } else {
-        this.playPlaylistTrackInternal(entry.id);
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.volume = Math.max(0, Math.min(1, this.getBgmGainScale()));
+          this.activeMp3Audio.play().catch(() => {});
+          this.ensureProgressTimer();
+        } else {
+          this.playPlaylistTrackInternal(entry.id);
+        }
       }
+    } catch {
+      // Ignore browser audio policy errors
     }
     this.syncMasterGains();
     this.emitBgmState();
@@ -900,26 +916,33 @@ class GameAudioEngine {
   ): void {
     const scale = this.getSfxGainScale();
     if (scale <= 0.001) return;
-    const ctx = this.ensureContext();
-    if (!ctx || !this.sfxMasterGain) return;
+    if (!Number.isFinite(freqStart) || !Number.isFinite(freqEnd) || !Number.isFinite(duration) || duration <= 0) {
+      return;
+    }
+    try {
+      const ctx = this.ensureContext();
+      if (!ctx || !this.sfxMasterGain) return;
 
-    const now = ctx.currentTime;
-    const pitchMod = 1 + (Math.random() * 2 - 1) * jitter;
-    const finalVol = Math.max(0.001, volume);
+      const now = ctx.currentTime;
+      const pitchMod = 1 + (Math.random() * 2 - 1) * jitter;
+      const finalVol = Math.max(0.001, volume);
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(40, freqStart * pitchMod), now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd * pitchMod), now + duration);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(40, freqStart * pitchMod), now);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(30, freqEnd * pitchMod), now + duration);
 
-    gain.gain.setValueAtTime(finalVol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      gain.gain.setValueAtTime(finalVol, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
-    osc.connect(gain);
-    this.connectWithPan(gain, this.sfxMasterGain, pan);
-    osc.start(now);
-    osc.stop(now + duration);
+      osc.connect(gain);
+      this.connectWithPan(gain, this.sfxMasterGain, pan);
+      osc.start(now);
+      osc.stop(now + duration);
+    } catch {
+      // Ignore WebAudio scheduling errors
+    }
   }
 
   playSlash(comboStep = 1): void {

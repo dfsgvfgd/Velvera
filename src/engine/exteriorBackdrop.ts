@@ -602,9 +602,10 @@ export function buildExteriorRoomAsset(room: LobbyRoomId): ExteriorBackdropAsset
   const off = document.createElement('canvas');
   off.width = W;
   off.height = LOBBY_H;
-  const ctx = off.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
   const glows: ExteriorBrazierGlow[] = [];
+  const ctx = off.getContext('2d');
+  if (!ctx) return { canvas: off, glows };
+  ctx.imageSmoothingEnabled = false;
 
   if (room === 'exterior') {
     const sky = ctx.createLinearGradient(0, 0, 0, LOBBY_GROUND_Y);
@@ -983,9 +984,10 @@ export function buildKingdomCityAsset(): ExteriorBackdropAsset {
   const off = document.createElement('canvas');
   off.width = W;
   off.height = LOBBY_H;
-  const ctx = off.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
   const glows: ExteriorBrazierGlow[] = [];
+  const ctx = off.getContext('2d');
+  if (!ctx) return { canvas: off, glows };
+  ctx.imageSmoothingEnabled = false;
 
   // Radiant twilight royal azure-indigo sky above the Fantasy Kingdom City
   const sky = ctx.createLinearGradient(0, 0, 0, LOBBY_GROUND_Y);

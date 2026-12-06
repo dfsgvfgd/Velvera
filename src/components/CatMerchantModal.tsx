@@ -19,6 +19,7 @@ import type {
   RunSubSkillEntry,
 } from '../game/types';
 import { RunItemIcon, SilverCoinIcon, SubSkillIcon } from './ItemSkillIcons';
+import { safeDrawImage } from '../game/canvasSafety';
 
 interface CatMerchantModalProps {
   open: boolean;
@@ -67,19 +68,25 @@ export const CatMerchantModal: React.FC<CatMerchantModalProps> = ({
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const spr = getWhiteCatNpcSprite(0);
-    const scale = Math.min((canvas.width - 8) / spr.width, (canvas.height - 8) / spr.height);
-    const dw = Math.round(spr.width * scale);
-    const dh = Math.round(spr.height * scale);
-    ctx.drawImage(
-      spr,
-      Math.round((canvas.width - dw) * 0.5),
-      Math.round((canvas.height - dh) * 0.5),
-      dw,
-      dh
-    );
+    try {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const spr = getWhiteCatNpcSprite(0);
+      if (!spr || spr.width <= 0 || spr.height <= 0) return;
+      const scale = Math.min((canvas.width - 8) / spr.width, (canvas.height - 8) / spr.height);
+      const dw = Math.round(spr.width * scale);
+      const dh = Math.round(spr.height * scale);
+      safeDrawImage(
+        ctx,
+        spr,
+        Math.round((canvas.width - dw) * 0.5),
+        Math.round((canvas.height - dh) * 0.5),
+        dw,
+        dh
+      );
+    } catch {
+      // Ignore transient draw error
+    }
   }, [open]);
 
   if (!open) return null;

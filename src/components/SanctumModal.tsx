@@ -128,6 +128,7 @@ import {
   type SanctumScope,
   type SanctumTab,
 } from '../game/sanctumNav';
+import { safeDrawImage } from '../game/canvasSafety';
 
 export type { SanctumScope, SanctumTab };
 
@@ -143,15 +144,27 @@ const MonsterPreviewCanvas: React.FC<{ monsterType: MonsterType }> = ({ monsterT
     let lastTick = 0;
     const renderFrame = (tick: number = lastTick) => {
       lastTick = tick;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const frame = tick % 4;
-      const pose = PREVIEW_POSES[Math.floor(tick / 4) % PREVIEW_POSES.length];
-      const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
-      const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
-      const dw = Math.round(spr.width * scale);
-      const dh = Math.round(spr.height * scale);
-      ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
+      try {
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, c.width, c.height);
+        const frame = tick % 4;
+        const pose = PREVIEW_POSES[Math.floor(tick / 4) % PREVIEW_POSES.length];
+        const spr = getMonsterSprite(monsterType, frame, 1, false, pose);
+        if (!spr || spr.width <= 0 || spr.height <= 0) return;
+        const scale = Math.min((c.width - 6) / spr.width, (c.height - 6) / spr.height);
+        const dw = Math.round(spr.width * scale);
+        const dh = Math.round(spr.height * scale);
+        safeDrawImage(
+          ctx,
+          spr,
+          Math.round((c.width - dw) * 0.5),
+          Math.round((c.height - dh) * 0.5),
+          dw,
+          dh
+        );
+      } catch {
+        // Skip broken frame safely
+      }
     };
     const unsubTick = subscribeMonsterPreviewTick(renderFrame);
     const unsubMonster = subscribeMonsterAssetsReady(() => renderFrame(lastTick));
@@ -321,52 +334,62 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   useEffect(() => {
     if (!open || tab !== 'weapon') return;
     const drawPreview = () => {
-      const canvas = previewCanvasRef.current;
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const spr =
-        save.selectedCharacter === 'luna'
-          ? getLunaSprite('idle0', save.lunaWeapon?.style ?? 'umbral_crescent_scythe', false)
-          : save.selectedCharacter === 'witch'
-            ? getWitchSprite('idle0', save.witchWeapon?.style ?? 'raven_gnarled_staff', false)
-            : save.selectedCharacter === 'lyria'
-              ? getLyriaSprite('idle0', save.lyriaWeapon?.style ?? 'abyssal_codex', false)
-              : save.selectedCharacter === 'ren'
-                ? getRenSprite('idle0', save.renWeapon?.style ?? 'ember_obsidian_katana', false)
-                : save.selectedCharacter === 'lyra'
-                  ? getLyraSprite('idle0', true, false, save.lyraWeapon?.style ?? 'iron_knuckle')
-                  : getVelveraSprite('idle0', save.weapon.style, save.weapon.aura, false);
-      const scale = Math.min((canvas.width - 14) / spr.width, (canvas.height - 14) / spr.height);
-      const dw = Math.round(spr.width * scale);
-      const dh = Math.round(spr.height * scale);
-      ctx.drawImage(
-        spr,
-        Math.round((canvas.width - dw) * 0.5),
-        Math.round((canvas.height - dh) * 0.5),
-        dw,
-        dh
-      );
-      if (save.selectedCharacter === 'velvera' && velveraBladeArtCanvasRef.current) {
-        const bc = velveraBladeArtCanvasRef.current;
-        const bctx = bc.getContext('2d');
-        if (bctx) {
-          bctx.imageSmoothingEnabled = false;
-          bctx.clearRect(0, 0, bc.width, bc.height);
-          const art = getVelveraDualBladeArtCanvas(save.weapon.style, save.weapon.aura);
-          const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
-          const bw = Math.round(art.width * bs);
-          const bh = Math.round(art.height * bs);
-          bctx.drawImage(
-            art,
-            Math.round((bc.width - bw) * 0.5),
-            Math.round((bc.height - bh) * 0.5),
-            bw,
-            bh
+      try {
+        const canvas = previewCanvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const spr =
+          save.selectedCharacter === 'luna'
+            ? getLunaSprite('idle0', save.lunaWeapon?.style ?? 'umbral_crescent_scythe', false)
+            : save.selectedCharacter === 'witch'
+              ? getWitchSprite('idle0', save.witchWeapon?.style ?? 'raven_gnarled_staff', false)
+              : save.selectedCharacter === 'lyria'
+                ? getLyriaSprite('idle0', save.lyriaWeapon?.style ?? 'abyssal_codex', false)
+                : save.selectedCharacter === 'ren'
+                  ? getRenSprite('idle0', save.renWeapon?.style ?? 'ember_obsidian_katana', false)
+                  : save.selectedCharacter === 'lyra'
+                    ? getLyraSprite('idle0', true, false, save.lyraWeapon?.style ?? 'iron_knuckle')
+                    : getVelveraSprite('idle0', save.weapon.style, save.weapon.aura, false);
+        if (spr && spr.width > 0 && spr.height > 0) {
+          const scale = Math.min((canvas.width - 14) / spr.width, (canvas.height - 14) / spr.height);
+          const dw = Math.round(spr.width * scale);
+          const dh = Math.round(spr.height * scale);
+          safeDrawImage(
+            ctx,
+            spr,
+            Math.round((canvas.width - dw) * 0.5),
+            Math.round((canvas.height - dh) * 0.5),
+            dw,
+            dh
           );
         }
+        if (save.selectedCharacter === 'velvera' && velveraBladeArtCanvasRef.current) {
+          const bc = velveraBladeArtCanvasRef.current;
+          const bctx = bc.getContext('2d');
+          if (bctx) {
+            bctx.imageSmoothingEnabled = false;
+            bctx.clearRect(0, 0, bc.width, bc.height);
+            const art = getVelveraDualBladeArtCanvas(save.weapon.style, save.weapon.aura);
+            if (art && art.width > 0 && art.height > 0) {
+              const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
+              const bw = Math.round(art.width * bs);
+              const bh = Math.round(art.height * bs);
+              safeDrawImage(
+                bctx,
+                art,
+                Math.round((bc.width - bw) * 0.5),
+                Math.round((bc.height - bh) * 0.5),
+                bw,
+                bh
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore transient preview draw errors
       }
     };
     drawPreview();

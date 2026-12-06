@@ -44,6 +44,7 @@ import {
 import { subscribeHeroSheetAssetsReady } from '../engine/heroSheetAssets';
 import { subscribeLunaAssetsReady } from '../engine/lunaAssets';
 import { subscribeVelveraAssetsReady } from '../engine/velveraAssets';
+import { safeDrawImage } from '../game/canvasSafety';
 
 type AnyWeaponSkinId =
   | ScytheWeaponId
@@ -100,84 +101,104 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    const npcSpr = getWeaponNpcSprite(0);
-    ctx.drawImage(npcSpr, 4, 2, 56, 74);
+    try {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, c.width, c.height);
+      const npcSpr = getWeaponNpcSprite(0);
+      safeDrawImage(ctx, npcSpr, 4, 2, 56, 74);
+    } catch {
+      // Ignore transient draw error
+    }
   }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const drawPreview = () => {
-      const c = previewCanvasRef.current;
-      if (!c) return;
-      const ctx = c.getContext('2d');
-      if (!ctx) return;
-      ctx.imageSmoothingEnabled = false;
-      ctx.clearRect(0, 0, c.width, c.height);
-      const spr =
-        activeTab === 'luna'
-          ? getLunaSprite(
-              'slash1',
-              hoveredLuna ?? save.lunaWeapon?.style ?? 'umbral_crescent_scythe',
-              false
-            )
-          : activeTab === 'witch'
-            ? getWitchSprite(
-                'cast',
-                hoveredWitch ?? save.witchWeapon?.style ?? 'raven_gnarled_staff',
+      try {
+        const c = previewCanvasRef.current;
+        if (!c) return;
+        const ctx = c.getContext('2d');
+        if (!ctx) return;
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, c.width, c.height);
+        const spr =
+          activeTab === 'luna'
+            ? getLunaSprite(
+                'slash1',
+                hoveredLuna ?? save.lunaWeapon?.style ?? 'umbral_crescent_scythe',
                 false
               )
-            : activeTab === 'lyria'
-              ? getLyriaSprite(
+            : activeTab === 'witch'
+              ? getWitchSprite(
                   'cast',
-                  hoveredLyria ?? save.lyriaWeapon?.style ?? 'abyssal_codex',
+                  hoveredWitch ?? save.witchWeapon?.style ?? 'raven_gnarled_staff',
                   false
                 )
-              : activeTab === 'ren'
-                ? getRenSprite(
-                    'slash1',
-                    hoveredRen ?? save.renWeapon?.style ?? 'ember_obsidian_katana',
+              : activeTab === 'lyria'
+                ? getLyriaSprite(
+                    'cast',
+                    hoveredLyria ?? save.lyriaWeapon?.style ?? 'abyssal_codex',
                     false
                   )
-                : activeTab === 'lyra'
-                  ? getLyraSprite(
+                : activeTab === 'ren'
+                  ? getRenSprite(
                       'slash1',
-                      true,
-                      false,
-                      hoveredLyra ?? save.lyraWeapon?.style ?? 'iron_knuckle'
-                    )
-                  : getVelveraSprite(
-                      'slash1',
-                      hoveredVelvera ?? save.weapon.style,
-                      save.weapon.aura,
+                      hoveredRen ?? save.renWeapon?.style ?? 'ember_obsidian_katana',
                       false
-                    );
-      const scale = Math.min((c.width - 12) / spr.width, (c.height - 12) / spr.height);
-      const dw = Math.round(spr.width * scale);
-      const dh = Math.round(spr.height * scale);
-      ctx.drawImage(spr, Math.round((c.width - dw) * 0.5), Math.round((c.height - dh) * 0.5), dw, dh);
-      if (activeTab === 'velvera' && velveraBladeArtCanvasRef.current) {
-        const bc = velveraBladeArtCanvasRef.current;
-        const bctx = bc.getContext('2d');
-        if (bctx) {
-          bctx.imageSmoothingEnabled = false;
-          bctx.clearRect(0, 0, bc.width, bc.height);
-          const art = getVelveraDualBladeArtCanvas(
-            hoveredVelvera ?? save.weapon.style,
-            save.weapon.aura
-          );
-          const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
-          const bw = Math.round(art.width * bs);
-          const bh = Math.round(art.height * bs);
-          bctx.drawImage(
-            art,
-            Math.round((bc.width - bw) * 0.5),
-            Math.round((bc.height - bh) * 0.5),
-            bw,
-            bh
+                    )
+                  : activeTab === 'lyra'
+                    ? getLyraSprite(
+                        'slash1',
+                        true,
+                        false,
+                        hoveredLyra ?? save.lyraWeapon?.style ?? 'iron_knuckle'
+                      )
+                    : getVelveraSprite(
+                        'slash1',
+                        hoveredVelvera ?? save.weapon.style,
+                        save.weapon.aura,
+                        false
+                      );
+        if (spr && spr.width > 0 && spr.height > 0) {
+          const scale = Math.min((c.width - 12) / spr.width, (c.height - 12) / spr.height);
+          const dw = Math.round(spr.width * scale);
+          const dh = Math.round(spr.height * scale);
+          safeDrawImage(
+            ctx,
+            spr,
+            Math.round((c.width - dw) * 0.5),
+            Math.round((c.height - dh) * 0.5),
+            dw,
+            dh
           );
         }
+        if (activeTab === 'velvera' && velveraBladeArtCanvasRef.current) {
+          const bc = velveraBladeArtCanvasRef.current;
+          const bctx = bc.getContext('2d');
+          if (bctx) {
+            bctx.imageSmoothingEnabled = false;
+            bctx.clearRect(0, 0, bc.width, bc.height);
+            const art = getVelveraDualBladeArtCanvas(
+              hoveredVelvera ?? save.weapon.style,
+              save.weapon.aura
+            );
+            if (art && art.width > 0 && art.height > 0) {
+              const bs = Math.min((bc.width - 8) / art.width, (bc.height - 8) / art.height);
+              const bw = Math.round(art.width * bs);
+              const bh = Math.round(art.height * bs);
+              safeDrawImage(
+                bctx,
+                art,
+                Math.round((bc.width - bw) * 0.5),
+                Math.round((bc.height - bh) * 0.5),
+                bw,
+                bh
+              );
+            }
+          }
+        }
+      } catch {
+        // Ignore transient preview draw errors
       }
     };
     drawPreview();

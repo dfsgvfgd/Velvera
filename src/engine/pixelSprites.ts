@@ -34,28 +34,23 @@ import {
 } from './lunaAssets';
 import {
   getLoadedVelveraDualBladesImage,
-  getLoadedVelveraLocomotionSheet,
   getLoadedVelveraPoseImage,
-  getVelveraLocomotionCell,
+  getLoadedVelveraRun24Frame,
   getVelveraPoseKey,
+  getVelveraRun24GridPos,
   preloadVelveraImages,
-  VELVERA_LOCOMOTION_CELL_H,
-  VELVERA_LOCOMOTION_CELL_W,
+  VELVERA_RUN_CELL_H,
+  VELVERA_RUN_CELL_W,
 } from './velveraAssets';
 import {
   getLoadedMonsterCellCanvas,
   preloadMonsterSheet,
 } from './monsterAssets';
+import { safeDrawImage, safeDrawImageSliced } from '../game/canvasSafety';
 
 export type VelveraAnimFrame =
   | 'idle0'
   | 'idle1'
-  | 'walk0'
-  | 'walk1'
-  | 'walk2'
-  | 'walk3'
-  | 'walk4'
-  | 'walk5'
   | 'run0'
   | 'run1'
   | 'run2'
@@ -64,6 +59,22 @@ export type VelveraAnimFrame =
   | 'run5'
   | 'run6'
   | 'run7'
+  | 'run8'
+  | 'run9'
+  | 'run10'
+  | 'run11'
+  | 'run12'
+  | 'run13'
+  | 'run14'
+  | 'run15'
+  | 'run16'
+  | 'run17'
+  | 'run18'
+  | 'run19'
+  | 'run20'
+  | 'run21'
+  | 'run22'
+  | 'run23'
   | 'jump'
   | 'fall'
   | 'slash1'
@@ -89,11 +100,15 @@ const spriteCache = new Map<string, HTMLCanvasElement>();
 
 function makeOffscreen(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.imageSmoothingEnabled = false;
-  return [c, ctx];
+  c.width = Math.max(1, Math.round(Number.isFinite(w) && w > 0 ? w : 1));
+  c.height = Math.max(1, Math.round(Number.isFinite(h) && h > 0 ? h : 1));
+  const ctx =
+    c.getContext('2d', { willReadFrequently: true }) ??
+    c.getContext('2d');
+  if (ctx) {
+    ctx.imageSmoothingEnabled = false;
+  }
+  return [c, ctx as CanvasRenderingContext2D];
 }
 
 function px(
@@ -221,33 +236,38 @@ function applyPixelOutline(
 ): HTMLCanvasElement {
   const w = canvas.width;
   const h = canvas.height;
-  const srcCtx = canvas.getContext('2d')!;
-  const img = srcCtx.getImageData(0, 0, w, h);
-  const src = img.data;
+  const srcCtx = canvas.getContext('2d');
+  if (!srcCtx || w <= 2 || h <= 2) return canvas;
+  try {
+    const img = srcCtx.getImageData(0, 0, w, h);
+    const src = img.data;
 
-  const rOut = parseInt(outlineHex.slice(1, 3), 16);
-  const gOut = parseInt(outlineHex.slice(3, 5), 16);
-  const bOut = parseInt(outlineHex.slice(5, 7), 16);
+    const rOut = parseInt(outlineHex.slice(1, 3), 16);
+    const gOut = parseInt(outlineHex.slice(3, 5), 16);
+    const bOut = parseInt(outlineHex.slice(5, 7), 16);
 
-  const outData = new Uint8ClampedArray(src);
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const idx = (y * w + x) * 4;
-      if (src[idx + 3] > 20) continue;
-      const up = src[((y - 1) * w + x) * 4 + 3] > 120;
-      const dn = src[((y + 1) * w + x) * 4 + 3] > 120;
-      const lt = src[(y * w + x - 1) * 4 + 3] > 120;
-      const rt = src[(y * w + x + 1) * 4 + 3] > 120;
-      if (up || dn || lt || rt) {
-        outData[idx] = rOut;
-        outData[idx + 1] = gOut;
-        outData[idx + 2] = bOut;
-        outData[idx + 3] = 240;
+    const outData = new Uint8ClampedArray(src);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        if (src[idx + 3] > 20) continue;
+        const up = src[((y - 1) * w + x) * 4 + 3] > 120;
+        const dn = src[((y + 1) * w + x) * 4 + 3] > 120;
+        const lt = src[(y * w + x - 1) * 4 + 3] > 120;
+        const rt = src[(y * w + x + 1) * 4 + 3] > 120;
+        if (up || dn || lt || rt) {
+          outData[idx] = rOut;
+          outData[idx + 1] = gOut;
+          outData[idx + 2] = bOut;
+          outData[idx + 3] = 240;
+        }
       }
     }
+    img.data.set(outData);
+    srcCtx.putImageData(img, 0, 0);
+  } catch {
+    // Ignore readback failure on constrained canvases
   }
-  img.data.set(outData);
-  srcCtx.putImageData(img, 0, 0);
   return canvas;
 }
 
@@ -269,27 +289,32 @@ function applyPixelRimLight(
 ): void {
   const w = canvas.width;
   const h = canvas.height;
-  const ctx = canvas.getContext('2d')!;
-  const img = ctx.getImageData(0, 0, w, h);
-  const d = img.data;
-  const rr = parseInt(rimHex.slice(1, 3), 16);
-  const rg = parseInt(rimHex.slice(3, 5), 16);
-  const rb = parseInt(rimHex.slice(5, 7), 16);
+  const ctx = canvas.getContext('2d');
+  if (!ctx || w <= 2 || h <= 2) return;
+  try {
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    const rr = parseInt(rimHex.slice(1, 3), 16);
+    const rg = parseInt(rimHex.slice(3, 5), 16);
+    const rb = parseInt(rimHex.slice(5, 7), 16);
 
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const idx = (y * w + x) * 4;
-      if (d[idx + 3] < 180) continue;
-      const topEmpty = d[((y - 1) * w + x) * 4 + 3] < 60;
-      const rightEmpty = d[(y * w + x + 1) * 4 + 3] < 60;
-      if (topEmpty || rightEmpty) {
-        d[idx] = Math.min(255, Math.round(d[idx] * (1 - strength) + rr * strength));
-        d[idx + 1] = Math.min(255, Math.round(d[idx + 1] * (1 - strength) + rg * strength));
-        d[idx + 2] = Math.min(255, Math.round(d[idx + 2] * (1 - strength) + rb * strength));
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = (y * w + x) * 4;
+        if (d[idx + 3] < 180) continue;
+        const topEmpty = d[((y - 1) * w + x) * 4 + 3] < 60;
+        const rightEmpty = d[(y * w + x + 1) * 4 + 3] < 60;
+        if (topEmpty || rightEmpty) {
+          d[idx] = Math.min(255, Math.round(d[idx] * (1 - strength) + rr * strength));
+          d[idx + 1] = Math.min(255, Math.round(d[idx + 1] * (1 - strength) + rg * strength));
+          d[idx + 2] = Math.min(255, Math.round(d[idx + 2] * (1 - strength) + rb * strength));
+        }
       }
     }
+    ctx.putImageData(img, 0, 0);
+  } catch {
+    // Ignore readback failure
   }
-  ctx.putImageData(img, 0, 0);
 }
 
 /**
@@ -312,44 +337,49 @@ export function getLunaSprite(
   if (cached) return cached;
 
   const poseImg = getLoadedLunaPoseImage(poseKey);
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.luna);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
-
-    // Subtle cosmic-scythe edge glint accents for alternate scythe skins without altering Luna's face/hood/cloak
-    if (scytheStyle !== 'umbral_crescent_scythe') {
-      const sStyle = LUNA_SCYTHE_STYLES[scytheStyle] ?? LUNA_SCYTHE_STYLES.umbral_crescent_scythe;
-      const glintPts: Array<[number, number]> =
-        poseKey === 'slash'
-          ? [[304 + dx, 188 + bobY], [116 + dx, 102 + bobY]]
-          : poseKey === 'special'
-            ? [[318 + dx, 206 + bobY], [54 + dx, 128 + bobY]]
-            : poseKey === 'jump'
-              ? [[92 + dx, 84 + bobY], [122 + dx, 54 + bobY]]
-              : [[274 + dx, 238 + bobY], [256 + dx, 266 + bobY]];
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.68;
-      for (const [gx, gy] of glintPts) {
-        ctx.fillStyle = sStyle.bladeGlow;
-        ctx.fillRect(gx - 5, gy - 1, 11, 3);
-        ctx.fillRect(gx - 1, gy - 5, 3, 11);
-        ctx.fillStyle = sStyle.bladeCore;
-        ctx.fillRect(gx - 1, gy - 1, 3, 3);
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      let drawn = false;
+      if (poseKey === 'run' && frame.startsWith('run')) {
+        drawn = drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.luna);
+      } else {
+        drawn = safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
       }
-      ctx.restore();
-    }
+      if (drawn) {
+        if (scytheStyle !== 'umbral_crescent_scythe') {
+          const sStyle = LUNA_SCYTHE_STYLES[scytheStyle] ?? LUNA_SCYTHE_STYLES.umbral_crescent_scythe;
+          const glintPts: Array<[number, number]> =
+            poseKey === 'slash'
+              ? [[304 + dx, 188 + bobY], [116 + dx, 102 + bobY]]
+              : poseKey === 'special'
+                ? [[318 + dx, 206 + bobY], [54 + dx, 128 + bobY]]
+                : poseKey === 'jump'
+                  ? [[92 + dx, 84 + bobY], [122 + dx, 54 + bobY]]
+                  : [[274 + dx, 238 + bobY], [256 + dx, 266 + bobY]];
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.68;
+          for (const [gx, gy] of glintPts) {
+            ctx.fillStyle = sStyle.bladeGlow;
+            ctx.fillRect(gx - 5, gy - 1, 11, 3);
+            ctx.fillRect(gx - 1, gy - 5, 3, 11);
+            ctx.fillStyle = sStyle.bladeCore;
+            ctx.fillRect(gx - 1, gy - 1, 3, 3);
+          }
+          ctx.restore();
+        }
 
-    if (hurtFlash) {
-      applySoftHurtTint(ctx, 360, 300);
+        if (hurtFlash) {
+          applySoftHurtTint(ctx, 360, 300);
+        }
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback to procedural sprite below
     }
-    spriteCache.set(key, canvas);
-    return canvas;
   }
 
   preloadLunaImages();
@@ -1301,14 +1331,19 @@ export function getVelveraDualBladeArtCanvas(
   if (cached) return cached;
 
   const img = getLoadedVelveraDualBladesImage();
-  if (img) {
-    const w = img.naturalWidth || 128;
-    const h = img.naturalHeight || 160;
-    const [canvas, ctx] = makeOffscreen(w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-    recolorVelveraBladesAndOverlay(ctx, w, h, style, aura, false, Math.max(0.85, w / 160));
-    spriteCache.set(key, canvas);
-    return canvas;
+  if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    try {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      const [canvas, ctx] = makeOffscreen(w, h);
+      if (safeDrawImage(ctx, img, 0, 0, w, h)) {
+        recolorVelveraBladesAndOverlay(ctx, w, h, style, aura, false, Math.max(0.85, w / 160));
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback to procedural blades below
+    }
   }
 
   preloadVelveraImages();
@@ -1346,61 +1381,62 @@ export function getVelveraSprite(
   hurtFlash = false
 ): HTMLCanvasElement {
   const poseKey = getVelveraPoseKey(frame);
-  const locoCell = getVelveraLocomotionCell(frame);
-  const key = `velvera_ref_v3:${poseKey}:${frame}:${style}:${aura}:${hurtFlash ? '1' : '0'}`;
+  const runGrid = getVelveraRun24GridPos(frame);
+  const key = `velvera_ref_v4:${poseKey}:${frame}:${style}:${aura}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
 
-  const locoSheet = locoCell ? getLoadedVelveraLocomotionSheet() : null;
+  const run24Cell = runGrid ? getLoadedVelveraRun24Frame(runGrid.index) : null;
   const poseImg = getLoadedVelveraPoseImage(poseKey);
-  if (locoCell && locoSheet) {
-    const [canvas, ctx] = makeOffscreen(VELVERA_LOCOMOTION_CELL_W, VELVERA_LOCOMOTION_CELL_H);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(
-      locoSheet,
-      locoCell.col * VELVERA_LOCOMOTION_CELL_W,
-      locoCell.row * VELVERA_LOCOMOTION_CELL_H,
-      VELVERA_LOCOMOTION_CELL_W,
-      VELVERA_LOCOMOTION_CELL_H,
-      0,
-      0,
-      VELVERA_LOCOMOTION_CELL_W,
-      VELVERA_LOCOMOTION_CELL_H
-    );
+  if (runGrid && run24Cell && run24Cell.width > 0 && run24Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(VELVERA_RUN_CELL_W, VELVERA_RUN_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, run24Cell, 0, 0, VELVERA_RUN_CELL_W, VELVERA_RUN_CELL_H)) {
+        recolorVelveraBladesAndOverlay(
+          ctx,
+          VELVERA_RUN_CELL_W,
+          VELVERA_RUN_CELL_H,
+          style,
+          aura,
+          true,
+          0.92
+        );
 
-    recolorVelveraBladesAndOverlay(
-      ctx,
-      VELVERA_LOCOMOTION_CELL_W,
-      VELVERA_LOCOMOTION_CELL_H,
-      style,
-      aura,
-      true,
-      0.85
-    );
-
-    if (hurtFlash) {
-      applySoftHurtTint(ctx, VELVERA_LOCOMOTION_CELL_W, VELVERA_LOCOMOTION_CELL_H);
+        if (hurtFlash) {
+          applySoftHurtTint(ctx, VELVERA_RUN_CELL_W, VELVERA_RUN_CELL_H);
+        }
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
     }
-    spriteCache.set(key, canvas);
-    return canvas;
   }
 
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && (frame.startsWith('run') || frame.startsWith('walk'))) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.velvera);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      let drawn = false;
+      if (poseKey === 'run' && frame.startsWith('run')) {
+        drawn = drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.velvera);
+      } else {
+        drawn = safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
+      }
 
-    recolorVelveraBladesAndOverlay(ctx, 360, 300, style, aura, true, 1.0);
+      if (drawn) {
+        recolorVelveraBladesAndOverlay(ctx, 360, 300, style, aura, true, 1.0);
 
-    if (hurtFlash) {
-      applySoftHurtTint(ctx, 360, 300);
+        if (hurtFlash) {
+          applySoftHurtTint(ctx, 360, 300);
+        }
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
     }
-    spriteCache.set(key, canvas);
-    return canvas;
   }
 
   preloadVelveraImages();
@@ -1714,7 +1750,7 @@ export function getVelveraSprite(
   }
 
   // Do NOT cache pre-load fallback so the real pixel-art PNG swaps in immediately once loaded
-  fallbackCtx.drawImage(canvas, 180 - 136 * 0.5, 292 - 148, 136, 154);
+  safeDrawImage(fallbackCtx, canvas, 180 - 136 * 0.5, 292 - 148, 136, 154);
   return fallbackCanvas;
 }
 
@@ -1827,15 +1863,19 @@ const runLegPartsCache = new Map<string, CachedRunLegParts>();
 
 function shadeLegCanvas(src: HTMLCanvasElement): HTMLCanvasElement {
   const [shaded, sctx] = makeOffscreen(src.width, src.height);
-  sctx.drawImage(src, 0, 0);
-  sctx.globalCompositeOperation = 'source-atop';
-  sctx.fillStyle = 'rgba(8, 8, 18, 0.28)';
-  sctx.fillRect(0, 0, src.width, src.height);
-  sctx.globalCompositeOperation = 'source-over';
+  if (safeDrawImage(sctx, src, 0, 0)) {
+    sctx.globalCompositeOperation = 'source-atop';
+    sctx.fillStyle = 'rgba(8, 8, 18, 0.28)';
+    sctx.fillRect(0, 0, src.width, src.height);
+    sctx.globalCompositeOperation = 'source-over';
+  }
   return shaded;
 }
 
-function getRunLegParts(poseImg: HTMLImageElement, anatomy: RunSheetAnatomy): CachedRunLegParts {
+function getRunLegParts(poseImg: HTMLImageElement, anatomy: RunSheetAnatomy): CachedRunLegParts | null {
+  if (!poseImg.complete || poseImg.naturalWidth <= 0 || poseImg.naturalHeight <= 0) {
+    return null;
+  }
   const key = `${poseImg.src}:${anatomy.hipX}:${anatomy.legSplitX}:${anatomy.rearMinX}:${anatomy.legSplitY}`;
   const existing = runLegPartsCache.get(key);
   if (existing) return existing;
@@ -1847,18 +1887,55 @@ function getRunLegParts(poseImg: HTMLImageElement, anatomy: RunSheetAnatomy): Ca
   const frontW = Math.max(1, 360 - legSplitX);
 
   const [extNear, extCtx] = makeOffscreen(360, 300);
-  extCtx.drawImage(poseImg, rearMinX, sliceTopY, rearW, legH, rearMinX, sliceTopY, rearW, legH);
+  const ok1 = safeDrawImageSliced(
+    extCtx,
+    poseImg,
+    rearMinX,
+    sliceTopY,
+    rearW,
+    legH,
+    rearMinX,
+    sliceTopY,
+    rearW,
+    legH
+  );
 
   // Horizontally flipped extended leg around hipX so boot toes point forward-right
   const [extFlipNear, flipCtx] = makeOffscreen(360, 300);
   flipCtx.save();
   flipCtx.translate(hipX * 2, 0);
   flipCtx.scale(-1, 1);
-  flipCtx.drawImage(poseImg, rearMinX, sliceTopY, rearW, legH, rearMinX, sliceTopY, rearW, legH);
+  const ok2 = safeDrawImageSliced(
+    flipCtx,
+    poseImg,
+    rearMinX,
+    sliceTopY,
+    rearW,
+    legH,
+    rearMinX,
+    sliceTopY,
+    rearW,
+    legH
+  );
   flipCtx.restore();
 
   const [bentNear, bentCtx] = makeOffscreen(360, 300);
-  bentCtx.drawImage(poseImg, legSplitX, sliceTopY, frontW, legH, legSplitX, sliceTopY, frontW, legH);
+  const ok3 = safeDrawImageSliced(
+    bentCtx,
+    poseImg,
+    legSplitX,
+    sliceTopY,
+    frontW,
+    legH,
+    legSplitX,
+    sliceTopY,
+    frontW,
+    legH
+  );
+
+  if (!ok1 && !ok2 && !ok3) {
+    return null;
+  }
 
   const parts: CachedRunLegParts = {
     extNear,
@@ -1877,13 +1954,19 @@ function drawArticulatedRunSheet(
   poseImg: HTMLImageElement,
   frame: VelveraAnimFrame,
   anatomy: RunSheetAnatomy
-): void {
+): boolean {
+  if (!poseImg.complete || poseImg.naturalWidth <= 0 || poseImg.naturalHeight <= 0) {
+    return false;
+  }
   const runIdx = frame.startsWith('run')
-    ? Math.max(0, Math.min(7, Number(frame.slice(3)) || 0))
+    ? Math.max(0, (Number(frame.slice(3)) || 0) % 8)
     : 0;
   const p = RUN_CYCLE_PHASES[runIdx];
   const { hipX, pivotY, legSplitY, cloakSplitX, hasCoatTailBelowSplit } = anatomy;
   const parts = getRunLegParts(poseImg, anatomy);
+  if (!parts) {
+    return safeDrawImage(ctx, poseImg, p.dx, p.bobY, 360, 300);
+  }
 
   const drawLeg = (pose: RunCycleLegPose, shaded: boolean) => {
     const legCanvas =
@@ -1902,7 +1985,7 @@ function drawArticulatedRunSheet(
     ctx.translate(hipX + p.dx + pose.xOff, pivotY + p.bobY + pose.yOff);
     ctx.rotate(pose.rot);
     ctx.scale(1, pose.scaleY);
-    ctx.drawImage(legCanvas, -hipX, -pivotY);
+    safeDrawImage(ctx, legCanvas, -hipX, -pivotY);
     ctx.restore();
   };
 
@@ -1922,7 +2005,8 @@ function drawArticulatedRunSheet(
   ctx.save();
   ctx.translate(hipX + p.dx, pivotY + p.bobY + p.cloakFlutterY);
   ctx.rotate(p.lean + p.cloakRot);
-  ctx.drawImage(
+  safeDrawImageSliced(
+    ctx,
     poseImg,
     0,
     0,
@@ -1939,7 +2023,8 @@ function drawArticulatedRunSheet(
   ctx.save();
   ctx.translate(hipX + p.dx, pivotY + p.bobY);
   ctx.rotate(p.lean);
-  ctx.drawImage(
+  safeDrawImageSliced(
+    ctx,
     poseImg,
     cloakSplitX - 2,
     0,
@@ -1951,6 +2036,7 @@ function drawArticulatedRunSheet(
     legSplitY + 4
   );
   ctx.restore();
+  return true;
 }
 
 function computeSheetPoseMotion(frame: VelveraAnimFrame): { dx: number; bobY: number } {
@@ -1960,10 +2046,8 @@ function computeSheetPoseMotion(frame: VelveraAnimFrame): { dx: number; bobY: nu
   let dx = 0;
   let bobY = 0;
   if (frame === 'idle1') bobY = 3;
-  else if (frame.startsWith('walk')) {
-    return { dx: 0, bobY: 0 };
-  } else if (frame.startsWith('run')) {
-    const runIdx = Math.max(0, Math.min(7, Number(frame.slice(3)) || 0));
+  else if (frame.startsWith('run')) {
+    const runIdx = Math.max(0, (Number(frame.slice(3)) || 0) % 8);
     return { dx: RUN_CYCLE_PHASES[runIdx].dx, bobY: RUN_CYCLE_PHASES[runIdx].bobY };
   } else if (frame === 'dash') {
     dx = 6;
@@ -2026,42 +2110,46 @@ export function getLyraSprite(
   if (cached) return cached;
 
   const poseImg = getLoadedLyraPoseImage(poseKey);
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyra);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      const drawn =
+        poseKey === 'run' && frame.startsWith('run')
+          ? drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyra)
+          : safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
 
-    const wStyle = LYRA_WEAPON_STYLES[lyraWeaponId] ?? LYRA_WEAPON_STYLES.iron_knuckle;
-    if (auraOverdrive) {
-      // Blazing golden-orange Chi aura ring & fist flare during Iron Will
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const chiGrad = ctx.createRadialGradient(180 + dx, 170 + bobY, 16, 180 + dx, 170 + bobY, 112);
-      chiGrad.addColorStop(0, 'rgba(254, 240, 138, 0.32)');
-      chiGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.24)');
-      chiGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
-      ctx.fillStyle = chiGrad;
-      ctx.beginPath();
-      ctx.arc(180 + dx, 170 + bobY, 112, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+      if (drawn) {
+        const wStyle = LYRA_WEAPON_STYLES[lyraWeaponId] ?? LYRA_WEAPON_STYLES.iron_knuckle;
+        if (auraOverdrive) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const chiGrad = ctx.createRadialGradient(180 + dx, 170 + bobY, 16, 180 + dx, 170 + bobY, 112);
+          chiGrad.addColorStop(0, 'rgba(254, 240, 138, 0.32)');
+          chiGrad.addColorStop(0.55, 'rgba(249, 115, 22, 0.24)');
+          chiGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = chiGrad;
+          ctx.beginPath();
+          ctx.arc(180 + dx, 170 + bobY, 112, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
 
-    if (lyraWeaponId !== 'iron_knuckle' || auraOverdrive) {
-      const pts: Array<[number, number]> =
-        poseKey === 'slash' || poseKey === 'special'
-          ? [[286 + dx, 152 + bobY], [250 + dx, 198 + bobY]]
-          : [[224 + dx, 148 + bobY], [142 + dx, 172 + bobY]];
-      drawSheetSparkGlints(ctx, pts, wStyle.auraHex, '#FEF08A', auraOverdrive ? 0.85 : 0.65);
-    }
+        if (lyraWeaponId !== 'iron_knuckle' || auraOverdrive) {
+          const pts: Array<[number, number]> =
+            poseKey === 'slash' || poseKey === 'special'
+              ? [[286 + dx, 152 + bobY], [250 + dx, 198 + bobY]]
+              : [[224 + dx, 148 + bobY], [142 + dx, 172 + bobY]];
+          drawSheetSparkGlints(ctx, pts, wStyle.auraHex, '#FEF08A', auraOverdrive ? 0.85 : 0.65);
+        }
 
-    if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
-    spriteCache.set(key, canvas);
-    return canvas;
+        if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
   }
 
   preloadAllHeroSheetImages();
@@ -2087,31 +2175,36 @@ export function getWitchSprite(
   if (cached) return cached;
 
   const poseImg = getLoadedSeraphinaPoseImage(poseKey);
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.witch);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      const drawn =
+        poseKey === 'run' && frame.startsWith('run')
+          ? drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.witch)
+          : safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
 
-    if (witchWeaponId !== 'raven_gnarled_staff') {
-      const wStyle = WITCH_WEAPON_STYLES[witchWeaponId] ?? WITCH_WEAPON_STYLES.raven_gnarled_staff;
-      const pts: Array<[number, number]> =
-        poseKey === 'slash'
-          ? [[300 + dx, 174 + bobY], [270 + dx, 134 + bobY]]
-          : poseKey === 'special'
-            ? [[296 + dx, 184 + bobY], [94 + dx, 134 + bobY]]
-            : poseKey === 'jump'
-              ? [[106 + dx, 58 + bobY], [250 + dx, 198 + bobY]]
-              : [[96 + dx, 76 + bobY], [268 + dx, 118 + bobY]];
-      drawSheetSparkGlints(ctx, pts, wStyle.lanternGlow, '#F5D0FE', 0.72);
-    }
+      if (drawn) {
+        if (witchWeaponId !== 'raven_gnarled_staff') {
+          const wStyle = WITCH_WEAPON_STYLES[witchWeaponId] ?? WITCH_WEAPON_STYLES.raven_gnarled_staff;
+          const pts: Array<[number, number]> =
+            poseKey === 'slash'
+              ? [[300 + dx, 174 + bobY], [270 + dx, 134 + bobY]]
+              : poseKey === 'special'
+                ? [[296 + dx, 184 + bobY], [94 + dx, 134 + bobY]]
+                : poseKey === 'jump'
+                  ? [[106 + dx, 58 + bobY], [250 + dx, 198 + bobY]]
+                  : [[96 + dx, 76 + bobY], [268 + dx, 118 + bobY]];
+          drawSheetSparkGlints(ctx, pts, wStyle.lanternGlow, '#F5D0FE', 0.72);
+        }
 
-    if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
-    spriteCache.set(key, canvas);
-    return canvas;
+        if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
   }
 
   preloadAllHeroSheetImages();
@@ -2137,27 +2230,32 @@ export function getLyriaSprite(
   if (cached) return cached;
 
   const poseImg = getLoadedLyriaPoseImage(poseKey);
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyria);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      const drawn =
+        poseKey === 'run' && frame.startsWith('run')
+          ? drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.lyria)
+          : safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
 
-    if (lyriaWeaponId !== 'abyssal_codex') {
-      const wStyle = LYRIA_WEAPON_STYLES[lyriaWeaponId] ?? LYRIA_WEAPON_STYLES.abyssal_codex;
-      const pts: Array<[number, number]> =
-        poseKey === 'slash' || poseKey === 'special'
-          ? [[286 + dx, 142 + bobY], [254 + dx, 182 + bobY]]
-          : [[262 + dx, 152 + bobY], [140 + dx, 198 + bobY]];
-      drawSheetSparkGlints(ctx, pts, wStyle.tomeGlow, wStyle.trimGold, 0.72);
-    }
+      if (drawn) {
+        if (lyriaWeaponId !== 'abyssal_codex') {
+          const wStyle = LYRIA_WEAPON_STYLES[lyriaWeaponId] ?? LYRIA_WEAPON_STYLES.abyssal_codex;
+          const pts: Array<[number, number]> =
+            poseKey === 'slash' || poseKey === 'special'
+              ? [[286 + dx, 142 + bobY], [254 + dx, 182 + bobY]]
+              : [[262 + dx, 152 + bobY], [140 + dx, 198 + bobY]];
+          drawSheetSparkGlints(ctx, pts, wStyle.tomeGlow, wStyle.trimGold, 0.72);
+        }
 
-    if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
-    spriteCache.set(key, canvas);
-    return canvas;
+        if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
   }
 
   preloadAllHeroSheetImages();
@@ -2183,27 +2281,32 @@ export function getRenSprite(
   if (cached) return cached;
 
   const poseImg = getLoadedRenPoseImage(poseKey);
-  if (poseImg) {
-    const [canvas, ctx] = makeOffscreen(360, 300);
-    const { dx, bobY } = computeSheetPoseMotion(frame);
-    if (poseKey === 'run' && frame.startsWith('run')) {
-      drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.ren);
-    } else {
-      ctx.drawImage(poseImg, dx, bobY, 360, 300);
-    }
+  if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(360, 300);
+      const { dx, bobY } = computeSheetPoseMotion(frame);
+      const drawn =
+        poseKey === 'run' && frame.startsWith('run')
+          ? drawArticulatedRunSheet(ctx, poseImg, frame, HERO_RUN_ANATOMY.ren)
+          : safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
 
-    if (renWeaponId !== 'ember_obsidian_katana') {
-      const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
-      const pts: Array<[number, number]> =
-        poseKey === 'slash' || poseKey === 'special'
-          ? [[296 + dx, 186 + bobY], [268 + dx, 132 + bobY]]
-          : [[246 + dx, 188 + bobY], [136 + dx, 174 + bobY]];
-      drawSheetSparkGlints(ctx, pts, wStyle.crimsonArc, wStyle.emberGold, 0.74);
-    }
+      if (drawn) {
+        if (renWeaponId !== 'ember_obsidian_katana') {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          const pts: Array<[number, number]> =
+            poseKey === 'slash' || poseKey === 'special'
+              ? [[296 + dx, 186 + bobY], [268 + dx, 132 + bobY]]
+              : [[246 + dx, 188 + bobY], [136 + dx, 174 + bobY]];
+          drawSheetSparkGlints(ctx, pts, wStyle.crimsonArc, wStyle.emberGold, 0.74);
+        }
 
-    if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
-    spriteCache.set(key, canvas);
-    return canvas;
+        if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
   }
 
   preloadAllHeroSheetImages();
@@ -2505,7 +2608,7 @@ function renderSheetMonsterSprite(
   }
   ctx.scale(sx, sy);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(cell, Math.round(-drawW * 0.5), -drawH, drawW, drawH);
+  safeDrawImage(ctx, cell, Math.round(-drawW * 0.5), -drawH, drawW, drawH);
   ctx.restore();
 
   drawSheetMonsterVfx(
@@ -2538,7 +2641,8 @@ export function getMonsterSprite(
   pose: EnemyAnimPose = 'idle'
 ): HTMLCanvasElement {
   const safeFrame = (Math.max(0, Math.min(3, Math.floor(frame || 0))) as MonsterAnimFrame);
-  const sheetCell = type === 'boss' ? null : getLoadedMonsterCellCanvas(type);
+  const rawCell = type === 'boss' ? null : getLoadedMonsterCellCanvas(type);
+  const sheetCell = rawCell && rawCell.width > 0 && rawCell.height > 0 ? rawCell : null;
   const sheetFlag = sheetCell ? 's1' : 's0';
   const key = `monster_ds_v6:${type}:${sheetFlag}:${safeFrame}:${pose}:${type === 'boss' ? stage : 0}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
@@ -2547,9 +2651,15 @@ export function getMonsterSprite(
   if (type !== 'boss') {
     preloadMonsterSheet();
     if (sheetCell) {
-      const rendered = renderSheetMonsterSprite(type, sheetCell, safeFrame, pose, hurtFlash);
-      spriteCache.set(key, rendered);
-      return rendered;
+      try {
+        const rendered = renderSheetMonsterSprite(type, sheetCell, safeFrame, pose, hurtFlash);
+        if (rendered.width > 0 && rendered.height > 0) {
+          spriteCache.set(key, rendered);
+          return rendered;
+        }
+      } catch {
+        // Fall through to procedural monster sprite below
+      }
     }
   }
 
@@ -3678,149 +3788,158 @@ function notifyGachaStatueReady(): void {
   }
 }
 
-function buildCroppedLadyJusticeStatue(img: HTMLImageElement): HTMLCanvasElement {
-  const w = img.naturalWidth;
-  const h = img.naturalHeight;
-  const [rawCanvas, rawCtx] = makeOffscreen(w, h);
-  rawCtx.drawImage(img, 0, 0);
-  const imgData = rawCtx.getImageData(0, 0, w, h);
-  const data = imgData.data;
-
-  // 4-edge BFS flood-fill to strip solid/near-white background without harming bright gold/pearl interior pixels
-  const total = w * h;
-  const visited = new Uint8Array(total);
-  const queue = new Int32Array(total);
-  let head = 0;
-  let tail = 0;
-
-  const isBgCandidate = (idx: number): boolean => {
-    const p = idx * 4;
-    const a = data[p + 3];
-    if (a <= 12) return true;
-    const r = data[p];
-    const g = data[p + 1];
-    const b = data[p + 2];
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    return minC >= 228 && maxC - minC <= 22;
-  };
-
-  const enqueueIfBg = (x: number, y: number) => {
-    const idx = y * w + x;
-    if (visited[idx]) return;
-    if (!isBgCandidate(idx)) return;
-    visited[idx] = 1;
-    queue[tail++] = idx;
-  };
-
-  for (let x = 0; x < w; x++) {
-    enqueueIfBg(x, 0);
-    enqueueIfBg(x, h - 1);
-  }
-  for (let y = 1; y < h - 1; y++) {
-    enqueueIfBg(0, y);
-    enqueueIfBg(w - 1, y);
-  }
-
-  while (head < tail) {
-    const idx = queue[head++];
-    data[idx * 4 + 3] = 0;
-    const x = idx % w;
-    const y = (idx - x) / w;
-    if (x > 0) enqueueIfBg(x - 1, y);
-    if (x + 1 < w) enqueueIfBg(x + 1, y);
-    if (y > 0) enqueueIfBg(x, y - 1);
-    if (y + 1 < h) enqueueIfBg(x, y + 1);
-  }
-
-  // Also clear enclosed interior white background pockets (between scales, arms, robes, and sword)
-  const pocketVisited = new Uint8Array(total);
-  const compQueue = new Int32Array(total);
-  for (let startIdx = 0; startIdx < total; startIdx++) {
-    if (visited[startIdx] || pocketVisited[startIdx]) continue;
-    if (!isBgCandidate(startIdx)) continue;
-    let cHead = 0;
-    let cTail = 0;
-    pocketVisited[startIdx] = 1;
-    compQueue[cTail++] = startIdx;
-    while (cHead < cTail) {
-      const idx = compQueue[cHead++];
-      const x = idx % w;
-      const y = (idx - x) / w;
-      const neighbors = [
-        x > 0 ? idx - 1 : -1,
-        x + 1 < w ? idx + 1 : -1,
-        y > 0 ? idx - w : -1,
-        y + 1 < h ? idx + w : -1,
-      ];
-      for (let k = 0; k < 4; k++) {
-        const nIdx = neighbors[k];
-        if (nIdx >= 0 && !visited[nIdx] && !pocketVisited[nIdx] && isBgCandidate(nIdx)) {
-          pocketVisited[nIdx] = 1;
-          compQueue[cTail++] = nIdx;
-        }
-      }
+function buildCroppedLadyJusticeStatue(img: HTMLImageElement): HTMLCanvasElement | null {
+  try {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+      return null;
     }
-    if (cTail >= 8) {
-      for (let i = 0; i < cTail; i++) {
-        const pIdx = compQueue[i];
-        visited[pIdx] = 1;
-        data[pIdx * 4 + 3] = 0;
-      }
+    const [rawCanvas, rawCtx] = makeOffscreen(w, h);
+    if (!rawCtx || !safeDrawImage(rawCtx, img, 0, 0)) {
+      return null;
     }
-  }
+    const imgData = rawCtx.getImageData(0, 0, w, h);
+    const data = imgData.data;
 
-  // Gentle 1px anti-halo fringe trim on opaque pixels bordering cleared background
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const idx = y * w + x;
-      if (visited[idx]) continue;
-      const touchesBg =
-        visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
-      if (!touchesBg) continue;
+    // 4-edge BFS flood-fill to strip solid/near-white background without harming bright gold/pearl interior pixels
+    const total = w * h;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let head = 0;
+    let tail = 0;
+
+    const isBgCandidate = (idx: number): boolean => {
       const p = idx * 4;
+      const a = data[p + 3];
+      if (a <= 12) return true;
       const r = data[p];
       const g = data[p + 1];
       const b = data[p + 2];
-      const minC = Math.min(r, g, b);
       const maxC = Math.max(r, g, b);
-      if (minC >= 205 && maxC - minC <= 26) {
-        data[p + 3] = minC >= 222 ? 0 : 96;
-      }
-    }
-  }
+      const minC = Math.min(r, g, b);
+      return minC >= 228 && maxC - minC <= 22;
+    };
 
-  rawCtx.putImageData(imgData, 0, 0);
+    const enqueueIfBg = (x: number, y: number) => {
+      const idx = y * w + x;
+      if (visited[idx]) return;
+      if (!isBgCandidate(idx)) return;
+      visited[idx] = 1;
+      queue[tail++] = idx;
+    };
 
-  // Scan tight opaque bounding box so the pedestal rests cleanly at bottom y = height
-  let minX = w;
-  let minY = h;
-  let maxX = -1;
-  let maxY = -1;
-  for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const a = data[(y * w + x) * 4 + 3];
-      if (a > 16) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+      enqueueIfBg(x, 0);
+      enqueueIfBg(x, h - 1);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      enqueueIfBg(0, y);
+      enqueueIfBg(w - 1, y);
+    }
+
+    while (head < tail) {
+      const idx = queue[head++];
+      data[idx * 4 + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x > 0) enqueueIfBg(x - 1, y);
+      if (x + 1 < w) enqueueIfBg(x + 1, y);
+      if (y > 0) enqueueIfBg(x, y - 1);
+      if (y + 1 < h) enqueueIfBg(x, y + 1);
+    }
+
+    // Also clear enclosed interior white background pockets (between scales, arms, robes, and sword)
+    const pocketVisited = new Uint8Array(total);
+    const compQueue = new Int32Array(total);
+    for (let startIdx = 0; startIdx < total; startIdx++) {
+      if (visited[startIdx] || pocketVisited[startIdx]) continue;
+      if (!isBgCandidate(startIdx)) continue;
+      let cHead = 0;
+      let cTail = 0;
+      pocketVisited[startIdx] = 1;
+      compQueue[cTail++] = startIdx;
+      while (cHead < cTail) {
+        const idx = compQueue[cHead++];
+        const x = idx % w;
+        const y = (idx - x) / w;
+        const neighbors = [
+          x > 0 ? idx - 1 : -1,
+          x + 1 < w ? idx + 1 : -1,
+          y > 0 ? idx - w : -1,
+          y + 1 < h ? idx + w : -1,
+        ];
+        for (let k = 0; k < 4; k++) {
+          const nIdx = neighbors[k];
+          if (nIdx >= 0 && !visited[nIdx] && !pocketVisited[nIdx] && isBgCandidate(nIdx)) {
+            pocketVisited[nIdx] = 1;
+            compQueue[cTail++] = nIdx;
+          }
+        }
+      }
+      if (cTail >= 8) {
+        for (let i = 0; i < cTail; i++) {
+          const pIdx = compQueue[i];
+          visited[pIdx] = 1;
+          data[pIdx * 4 + 3] = 0;
+        }
       }
     }
-  }
 
-  if (maxX < minX || maxY < minY) {
-    return rawCanvas;
-  }
+    // Gentle 1px anti-halo fringe trim on opaque pixels bordering cleared background
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const idx = y * w + x;
+        if (visited[idx]) continue;
+        const touchesBg =
+          visited[idx - 1] || visited[idx + 1] || visited[idx - w] || visited[idx + w];
+        if (!touchesBg) continue;
+        const p = idx * 4;
+        const r = data[p];
+        const g = data[p + 1];
+        const b = data[p + 2];
+        const minC = Math.min(r, g, b);
+        const maxC = Math.max(r, g, b);
+        if (minC >= 205 && maxC - minC <= 26) {
+          data[p + 3] = minC >= 222 ? 0 : 96;
+        }
+      }
+    }
 
-  const cropW = maxX - minX + 1;
-  const cropH = maxY - minY + 1;
-  const targetH = 310;
-  const targetW = Math.max(64, Math.round((cropW / cropH) * targetH));
-  const [outCanvas, outCtx] = makeOffscreen(targetW, targetH);
-  outCtx.imageSmoothingEnabled = false;
-  outCtx.drawImage(rawCanvas, minX, minY, cropW, cropH, 0, 0, targetW, targetH);
-  return outCanvas;
+    rawCtx.putImageData(imgData, 0, 0);
+
+    // Scan tight opaque bounding box so the pedestal rests cleanly at bottom y = height
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const a = data[(y * w + x) * 4 + 3];
+        if (a > 16) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX < minX || maxY < minY) {
+      return rawCanvas;
+    }
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+    const targetH = 310;
+    const targetW = Math.max(64, Math.round((cropW / cropH) * targetH));
+    const [outCanvas, outCtx] = makeOffscreen(targetW, targetH);
+    outCtx.imageSmoothingEnabled = false;
+    safeDrawImageSliced(outCtx, rawCanvas, minX, minY, cropW, cropH, 0, 0, targetW, targetH);
+    return outCanvas;
+  } catch {
+    return null;
+  }
 }
 
 function preloadGachaStatueImage(): void {
@@ -3833,6 +3952,10 @@ function preloadGachaStatueImage(): void {
       gachaStatueProcessed = buildCroppedLadyJusticeStatue(img);
       notifyGachaStatueReady();
     }
+  };
+  img.onerror = () => {
+    gachaStatueProcessed = null;
+    notifyGachaStatueReady();
   };
   img.src = GACHA_STATUE_IMAGE_PATH;
   gachaStatueImg = img;

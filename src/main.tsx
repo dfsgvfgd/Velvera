@@ -12,26 +12,44 @@ if (typeof window !== 'undefined') {
   window.addEventListener('unhandledrejection', (event) => {
     console.error('[UnhandledRejection]', event.reason);
   });
+  window.addEventListener('vite:preloadError', () => {
+    try {
+      const key = 'velvera_preload_reloaded';
+      if (!window.sessionStorage.getItem(key)) {
+        window.sessionStorage.setItem(key, '1');
+        window.location.reload();
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+  });
 }
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  const updateSW = registerSW({
-    immediate: true,
-    onNeedRefresh() {
-      window.dispatchEvent(new CustomEvent('app:sw-update-available'));
-    },
-    onRegisteredSW(_swUrl, registration) {
-      if (!registration) return;
-      window.setInterval(() => {
-        registration.update().catch(() => {});
-      }, 60_000);
-    },
-  });
-  setSwUpdateHandler(() => updateSW(true));
+  try {
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        window.dispatchEvent(new CustomEvent('app:sw-update-available'));
+      },
+      onRegisteredSW(_swUrl, registration) {
+        if (!registration) return;
+        window.setInterval(() => {
+          registration.update().catch(() => {});
+        }, 60_000);
+      },
+    });
+    setSwUpdateHandler(() => updateSW(true));
+  } catch (err) {
+    console.warn('[SW] Registration skipped:', err);
+  }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <ErrorBoundary>
-    <App />
-  </ErrorBoundary>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
+  );
+}

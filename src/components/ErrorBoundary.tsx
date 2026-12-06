@@ -43,6 +43,15 @@ export class ErrorBoundary extends React.Component<
     this.setState({ hasError: false, errorMessage: '' });
   };
 
+  private handleResetSaveAndReload = (): void => {
+    try {
+      window.localStorage.removeItem('velvera_abyssal_save_v1');
+    } catch {
+      // Ignore storage access errors
+    }
+    this.handleReload();
+  };
+
   render(): React.ReactNode {
     if (!this.state.hasError) {
       return this.props.children;
@@ -80,6 +89,13 @@ export class ErrorBoundary extends React.Component<
               className="px-4 py-2 text-xs font-bold rounded bg-[#7E22CE] hover:bg-[#9333EA] border border-[#C084FC]/70 text-white cursor-pointer"
             >
               Muat Ulang Game
+            </button>
+            <button
+              type="button"
+              onClick={this.handleResetSaveAndReload}
+              className="px-3.5 py-2 text-xs font-semibold rounded bg-[#2B1218] hover:bg-[#3F1922] border border-[#F87171]/45 text-[#FECACA] cursor-pointer"
+            >
+              Reset Save &amp; Muat Ulang
             </button>
           </div>
         </div>

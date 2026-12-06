@@ -58,7 +58,9 @@ function stripBackground(
 ): string {
   const w = img.naturalWidth;
   const h = img.naturalHeight;
-  if (!w || !h) return img.src;
+  if (!img.complete || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return img.src;
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -66,7 +68,11 @@ function stripBackground(
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return img.src;
 
-  ctx.drawImage(img, 0, 0);
+  try {
+    ctx.drawImage(img, 0, 0);
+  } catch {
+    return img.src;
+  }
 
   if (mode !== 'none') {
     const imgData = ctx.getImageData(0, 0, w, h);
@@ -168,17 +174,31 @@ function stripBackground(
 
   if (faceCrop) {
     const rect = getFaceCropRect(faceCrop, w, h);
-    const out = document.createElement('canvas');
-    out.width = 160;
-    out.height = 160;
-    const octx = out.getContext('2d');
-    if (octx) {
-      octx.drawImage(canvas, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, 160, 160);
-      return out.toDataURL('image/png');
+    if (rect.sw > 0 && rect.sh > 0 && rect.sx < w && rect.sy < h) {
+      const clampedW = Math.min(rect.sw, w - rect.sx);
+      const clampedH = Math.min(rect.sh, h - rect.sy);
+      if (clampedW > 0 && clampedH > 0) {
+        const out = document.createElement('canvas');
+        out.width = 160;
+        out.height = 160;
+        const octx = out.getContext('2d');
+        if (octx) {
+          try {
+            octx.drawImage(canvas, rect.sx, rect.sy, clampedW, clampedH, 0, 0, 160, 160);
+            return out.toDataURL('image/png');
+          } catch {
+            // Fall through to full canvas
+          }
+        }
+      }
     }
   }
 
-  return canvas.toDataURL('image/png');
+  try {
+    return canvas.toDataURL('image/png');
+  } catch {
+    return img.src;
+  }
 }
 
 interface CleanPortraitProps {
@@ -229,6 +249,10 @@ export const CleanPortrait: React.FC<CleanPortraitProps> = ({
       } catch {
         setResolvedSrc(src);
       }
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      setResolvedSrc(src);
     };
     img.src = src;
 

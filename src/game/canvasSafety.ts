@@ -1,0 +1,345 @@
+import type { LobbyRoomId } from './types';
+
+export interface ClampedCanvasBackingSize {
+  cssW: number;
+  cssH: number;
+  dpr: number;
+  backingW: number;
+  backingH: number;
+  effectiveDprX: number;
+  effectiveDprY: number;
+}
+
+export interface SafeSrcRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+export interface LobbyTransitionState {
+  active: boolean;
+  phase: 'none' | 'fade_out' | 'hold' | 'fade_in';
+  timer: number;
+  targetRoom: LobbyRoomId | null;
+  spawnSide: 'left' | 'right' | 'monolith';
+  swapped: boolean;
+}
+
+export interface StepLobbyTransitionResult {
+  next: LobbyTransitionState;
+  shouldSwapRoom: boolean;
+  finished: boolean;
+}
+
+export const LOBBY_TRANSITION_MAX_SEC = 1.3;
+export const LOBBY_TRANSITION_WATCHDOG_SEC = 2.2;
+
+export function createIdleLobbyTransition(): LobbyTransitionState {
+  return {
+    active: false,
+    phase: 'none',
+    timer: 0,
+    targetRoom: null,
+    spawnSide: 'left',
+    swapped: false,
+  };
+}
+
+export function clampCanvasBackingSize(
+  cssW: number,
+  cssH: number,
+  rawDpr: number,
+  maxPixels = 2_200_000,
+  maxDim = 2048
+): ClampedCanvasBackingSize {
+  const safeCssW = Math.max(
+    320,
+    Math.round(Number.isFinite(cssW) && cssW > 0 ? cssW : 1280)
+  );
+  const safeCssH = Math.max(
+    240,
+    Math.round(Number.isFinite(cssH) && cssH > 0 ? cssH : 720)
+  );
+  const safeMaxPixels =
+    Number.isFinite(maxPixels) && maxPixels >= 320 * 240 ? maxPixels : 2_200_000;
+  const safeMaxDim = Number.isFinite(maxDim) && maxDim >= 320 ? maxDim : 2048;
+
+  const isCompactMobile = safeCssW <= 960 || safeCssH <= 540;
+  const dprCap = isCompactMobile ? 1.25 : 1.5;
+  const finiteDpr =
+    Number.isFinite(rawDpr) && rawDpr > 0 ? Math.max(1, Math.min(dprCap, rawDpr)) : 1;
+
+  let backingW = Math.max(1, Math.round(safeCssW * finiteDpr));
+  let backingH = Math.max(1, Math.round(safeCssH * finiteDpr));
+
+  const axisShrink = Math.min(1, safeMaxDim / backingW, safeMaxDim / backingH);
+  const area = backingW * backingH;
+  const areaShrink = area > safeMaxPixels ? Math.sqrt(safeMaxPixels / area) : 1;
+  const shrink = Math.min(axisShrink, areaShrink);
+
+  let effectiveDpr = finiteDpr;
+  if (shrink < 1) {
+    effectiveDpr = Math.max(0.25, finiteDpr * shrink);
+    backingW = Math.max(1, Math.min(safeMaxDim, Math.round(safeCssW * effectiveDpr)));
+    backingH = Math.max(1, Math.min(safeMaxDim, Math.round(safeCssH * effectiveDpr)));
+  }
+
+  return {
+    cssW: safeCssW,
+    cssH: safeCssH,
+    dpr: effectiveDpr,
+    backingW,
+    backingH,
+    effectiveDprX: backingW / safeCssW,
+    effectiveDprY: backingH / safeCssH,
+  };
+}
+
+export function computeSafeSrcRect(
+  srcW: number,
+  srcH: number,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number
+): SafeSrcRect | null {
+  if (
+    !Number.isFinite(srcW) ||
+    !Number.isFinite(srcH) ||
+    !Number.isFinite(sx) ||
+    !Number.isFinite(sy) ||
+    !Number.isFinite(sw) ||
+    !Number.isFinite(sh)
+  ) {
+    return null;
+  }
+  const intW = Math.floor(srcW);
+  const intH = Math.floor(srcH);
+  if (intW <= 0 || intH <= 0 || sw <= 0 || sh <= 0) {
+    return null;
+  }
+  const x0 = Math.max(0, Math.min(intW - 1, Math.floor(sx)));
+  const y0 = Math.max(0, Math.min(intH - 1, Math.floor(sy)));
+  const x1 = Math.max(x0, Math.min(intW, Math.ceil(sx + sw)));
+  const y1 = Math.max(y0, Math.min(intH, Math.ceil(sy + sh)));
+  const cw = x1 - x0;
+  const ch = y1 - y0;
+  if (cw <= 0 || ch <= 0) {
+    return null;
+  }
+  return { sx: x0, sy: y0, sw: cw, sh: ch };
+}
+
+export function computeLobbyTransitionAlpha(
+  phase: LobbyTransitionState['phase'],
+  timer: number,
+  active: boolean
+): number {
+  if (!active || phase === 'none' || !Number.isFinite(timer)) return 0;
+  const t = Math.max(0, timer);
+  if (t >= LOBBY_TRANSITION_WATCHDOG_SEC) return 0;
+  if (phase === 'fade_out') {
+    return Math.max(0, Math.min(1, t / 0.44));
+  }
+  if (phase === 'hold') {
+    return 1;
+  }
+  if (phase === 'fade_in') {
+    return Math.max(0, Math.min(1, 1 - (t - 0.82) / 0.48));
+  }
+  return 0;
+}
+
+export function stepLobbyTransition(
+  state: LobbyTransitionState,
+  dt: number
+): StepLobbyTransitionResult {
+  if (!state.active) {
+    return {
+      next: state.phase === 'none' ? state : createIdleLobbyTransition(),
+      shouldSwapRoom: false,
+      finished: false,
+    };
+  }
+
+  const safeTimer = Number.isFinite(state.timer) && state.timer >= 0 ? state.timer : 0;
+  const safeDt = Number.isFinite(dt) && dt >= 0 ? Math.min(dt, 0.1) : 0.016;
+  const nextTimer = safeTimer + safeDt;
+
+  if (nextTimer >= LOBBY_TRANSITION_MAX_SEC || nextTimer >= LOBBY_TRANSITION_WATCHDOG_SEC) {
+    return {
+      next: createIdleLobbyTransition(),
+      shouldSwapRoom: !state.swapped && Boolean(state.targetRoom),
+      finished: true,
+    };
+  }
+
+  if (nextTimer < 0.44) {
+    return {
+      next: {
+        ...state,
+        phase: 'fade_out',
+        timer: nextTimer,
+      },
+      shouldSwapRoom: false,
+      finished: false,
+    };
+  }
+
+  if (nextTimer < 0.82) {
+    const shouldSwapRoom = !state.swapped && Boolean(state.targetRoom);
+    return {
+      next: {
+        ...state,
+        phase: 'hold',
+        timer: nextTimer,
+        swapped: state.swapped || shouldSwapRoom,
+      },
+      shouldSwapRoom,
+      finished: false,
+    };
+  }
+
+  const shouldSwapRoom = !state.swapped && Boolean(state.targetRoom);
+  return {
+    next: {
+      ...state,
+      phase: 'fade_in',
+      timer: nextTimer,
+      swapped: state.swapped || shouldSwapRoom,
+    },
+    shouldSwapRoom,
+    finished: false,
+  };
+}
+
+export function getDrawSourceSize(
+  src: HTMLCanvasElement | HTMLImageElement | null | undefined
+): { w: number; h: number } | null {
+  if (!src) return null;
+  if ('naturalWidth' in src) {
+    if (
+      !src.complete ||
+      !Number.isFinite(src.naturalWidth) ||
+      !Number.isFinite(src.naturalHeight) ||
+      src.naturalWidth <= 0 ||
+      src.naturalHeight <= 0
+    ) {
+      return null;
+    }
+    return { w: src.naturalWidth, h: src.naturalHeight };
+  }
+  if (
+    !Number.isFinite(src.width) ||
+    !Number.isFinite(src.height) ||
+    src.width <= 0 ||
+    src.height <= 0
+  ) {
+    return null;
+  }
+  return { w: src.width, h: src.height };
+}
+
+export function safeCreateOffscreenCanvas(
+  width: number,
+  height: number,
+  contextOptions?: CanvasRenderingContext2DSettings
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  const w = Number.isFinite(width) ? Math.max(1, Math.min(4096, Math.round(width))) : 0;
+  const h = Number.isFinite(height) ? Math.max(1, Math.min(2048, Math.round(height))) : 0;
+  if (w <= 0 || h <= 0) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = contextOptions
+      ? canvas.getContext('2d', contextOptions)
+      : canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = false;
+    return { canvas, ctx };
+  } catch {
+    return null;
+  }
+}
+
+export function safeDrawImage(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  src: HTMLCanvasElement | HTMLImageElement | null | undefined,
+  dx: number,
+  dy: number,
+  dw?: number,
+  dh?: number
+): boolean {
+  if (!ctx || !Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+  const size = getDrawSourceSize(src);
+  if (!size || !src) return false;
+  try {
+    if (dw !== undefined && dh !== undefined) {
+      if (!Number.isFinite(dw) || !Number.isFinite(dh) || dw <= 0 || dh <= 0) {
+        return false;
+      }
+      ctx.drawImage(src, dx, dy, dw, dh);
+    } else {
+      ctx.drawImage(src, dx, dy);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function safeDrawImageSliced(
+  ctx: CanvasRenderingContext2D | null | undefined,
+  src: HTMLCanvasElement | HTMLImageElement | null | undefined,
+  sx: number,
+  sy: number,
+  sw: number,
+  sh: number,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+): boolean {
+  if (
+    !ctx ||
+    !Number.isFinite(dx) ||
+    !Number.isFinite(dy) ||
+    !Number.isFinite(dw) ||
+    !Number.isFinite(dh) ||
+    dw <= 0 ||
+    dh <= 0
+  ) {
+    return false;
+  }
+  const size = getDrawSourceSize(src);
+  if (!size || !src) return false;
+  const rect = computeSafeSrcRect(size.w, size.h, sx, sy, sw, sh);
+  if (!rect) return false;
+
+  // Adjust destination coordinates if source rectangle was clipped at boundary
+  const scaleX = dw / sw;
+  const scaleY = dh / sh;
+  const adjDx = dx + (rect.sx - sx) * scaleX;
+  const adjDy = dy + (rect.sy - sy) * scaleY;
+  const adjDw = rect.sw * scaleX;
+  const adjDh = rect.sh * scaleY;
+  if (
+    !Number.isFinite(adjDx) ||
+    !Number.isFinite(adjDy) ||
+    !Number.isFinite(adjDw) ||
+    !Number.isFinite(adjDh) ||
+    adjDw <= 0 ||
+    adjDh <= 0
+  ) {
+    return false;
+  }
+  try {
+    ctx.drawImage(src, rect.sx, rect.sy, rect.sw, rect.sh, adjDx, adjDy, adjDw, adjDh);
+    return true;
+  } catch {
+    return false;
+  }
+}

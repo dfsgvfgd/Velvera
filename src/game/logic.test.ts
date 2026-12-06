@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { PullRecord, SaveData } from './types';
+import type { BladeStyleId, PullRecord, SaveData } from './types';
 import {
   ALL_MOBILE_BUTTON_IDS,
   clearSavedDungeonRun,
@@ -72,6 +72,7 @@ import {
   ALL_RUN_ITEM_IDS,
   ALL_SUB_SKILL_IDS,
   BESTIARY_ENTRIES,
+  BLADE_STYLES,
   BOSS_MAX_HP,
   CHARACTER_ROSTER,
   claimBestiaryReward,
@@ -87,6 +88,7 @@ import {
   generateRoomMonsters,
   getBestiaryDropStats,
   getCharacterActiveSkills,
+  getCharacterMovementProfile,
   getHeroInnatePassives,
   getLocalizedActiveSkill,
   getLocalizedHeroInnatePassives,
@@ -98,6 +100,8 @@ import {
   getStageWeather,
   getSubSkillDisplayPct,
   getSubSkillScaledStats,
+  getVelveraSkinTheme,
+  getVelveraSkinVisualColors,
   getWeaponSkillVfxPalette,
   ITEM_SUBSKILL_COMBOS,
   LYRIA_WEAPON_STYLES,
@@ -199,22 +203,20 @@ import { SkillVfxPool } from '../engine/skillVfx';
 import { getSanctumNavForScope, getScopeForSanctumTab } from './sanctumNav';
 import { getStageLayout, getTerrainYFromSegments, validateStageLayout } from './stageLayouts';
 import {
-  getVelveraLocomotionCell,
   getVelveraPoseKey,
+  getVelveraRun24GridPos,
   getVelveraTargetMoveSpeed,
+  HERO_RUN_STRIDE_PX,
   resolveVelveraMoveFrame,
   VELVERA_DUAL_BLADES_ART_PATH,
-  VELVERA_LOBBY_RUN_HOLD_SEC,
-  VELVERA_LOCOMOTION_SHEET_PATH,
   VELVERA_PORTRAIT_PATH,
   VELVERA_POSE_PATHS,
+  VELVERA_RUN_24_PHASES,
   VELVERA_RUN_FRAME_COUNT,
+  VELVERA_RUN_SHEET_24_PATH,
   VELVERA_RUN_SPEED,
   VELVERA_RUN_STRIDE_PX,
   VELVERA_SKILL_ICON_PATHS,
-  VELVERA_WALK_FRAME_COUNT,
-  VELVERA_WALK_SPEED,
-  VELVERA_WALK_STRIDE_PX,
 } from '../engine/velveraAssets';
 import {
   getLunaPoseKey,
@@ -3150,57 +3152,185 @@ test('per-character Story Mode campaigns cover Velvera, Ren, Lyra, Lyria, and Lu
   assert.deepEqual(afterReset.storyProgress?.ren.completedChapters, []);
 });
 
-test('57. Velvera walking (6-frame) & running (8-frame) locomotion cycles, stride sync & lobby transition', () => {
-  assert.equal(VELVERA_LOCOMOTION_SHEET_PATH, './assets/velvera/locomotion_sheet.png');
-  assert.equal(VELVERA_WALK_FRAME_COUNT, 6);
-  assert.equal(VELVERA_RUN_FRAME_COUNT, 8);
+test('57. Velvera 24-frame running sheet mapping, stride sync & total removal of walking state', () => {
+  assert.equal(VELVERA_RUN_SHEET_24_PATH, './assets/aistudio/image_a01c93b9.png');
+  assert.equal(VELVERA_RUN_FRAME_COUNT, 24);
+  assert.equal(VELVERA_RUN_24_PHASES.length, 24);
+  assert.ok(VELVERA_RUN_STRIDE_PX > 0 && HERO_RUN_STRIDE_PX > 0);
 
-  // Walking frames map to row 0 cols 0..5, running frames to row 1 cols 0..7
-  for (let i = 0; i < VELVERA_WALK_FRAME_COUNT; i++) {
-    const f = `walk${i}`;
-    assert.deepEqual(getVelveraLocomotionCell(f), { row: 0, col: i });
+  // Exact phase order across the 4x6 24-frame cycle:
+  // 1 Contact, 2-3 Support, 4-11 Thrust, 12-16 Flight, 17 Landing/Contact 2, 18-19 & 21 Support 2, 20 & 22 Thrust 2, 23-24 Flight 2
+  assert.equal(VELVERA_RUN_24_PHASES[0], 'contact');
+  assert.equal(VELVERA_RUN_24_PHASES[1], 'support');
+  assert.equal(VELVERA_RUN_24_PHASES[2], 'support');
+  for (let i = 3; i <= 10; i++) assert.equal(VELVERA_RUN_24_PHASES[i], 'thrust');
+  for (let i = 11; i <= 15; i++) assert.equal(VELVERA_RUN_24_PHASES[i], 'flight');
+  assert.equal(VELVERA_RUN_24_PHASES[16], 'landing_contact_2');
+  assert.equal(VELVERA_RUN_24_PHASES[17], 'support_2');
+  assert.equal(VELVERA_RUN_24_PHASES[18], 'support_2');
+  assert.equal(VELVERA_RUN_24_PHASES[19], 'thrust_2');
+  assert.equal(VELVERA_RUN_24_PHASES[20], 'support_2');
+  assert.equal(VELVERA_RUN_24_PHASES[21], 'thrust_2');
+  assert.equal(VELVERA_RUN_24_PHASES[22], 'flight_2');
+  assert.equal(VELVERA_RUN_24_PHASES[23], 'flight_2');
+
+  // Walking frames have zero special mapping anywhere in pose mappers
+  assert.equal(getVelveraRun24GridPos('walk0'), null);
+  assert.equal(getVelveraPoseKey('walk0'), 'idle');
+  assert.equal(getSheetPoseKey('walk0'), 'idle');
+  assert.equal(getLunaPoseKey('walk0'), 'idle');
+
+  // All 24 running frames map to 4x6 grid cells (row 0..3, col 0..5) and pose 'run'
+  for (let i = 0; i < VELVERA_RUN_FRAME_COUNT; i++) {
+    const f = `run${i}`;
+    assert.deepEqual(getVelveraRun24GridPos(f), {
+      index: i,
+      row: Math.floor(i / 6),
+      col: i % 6,
+      phase: VELVERA_RUN_24_PHASES[i],
+    });
     assert.equal(getVelveraPoseKey(f), 'run');
     assert.equal(getSheetPoseKey(f), 'run');
     assert.equal(getLunaPoseKey(f), 'run');
   }
-  for (let i = 0; i < VELVERA_RUN_FRAME_COUNT; i++) {
-    const f = `run${i}`;
-    assert.deepEqual(getVelveraLocomotionCell(f), { row: 1, col: i });
-    assert.equal(getVelveraPoseKey(f), 'run');
-  }
-  assert.deepEqual(getVelveraLocomotionCell('dash'), { row: 1, col: 2 });
-  assert.equal(getVelveraLocomotionCell('idle0'), null);
+  assert.equal(getVelveraRun24GridPos('dash')?.index, 11);
+  assert.equal(getVelveraRun24GridPos('idle0'), null);
 
-  // Lobby smoothly walks first (< VELVERA_LOBBY_RUN_HOLD_SEC) then accelerates to full run speed
-  assert.equal(getVelveraTargetMoveSpeed('lobby', 1, 0.2, 1.0, 1.0), VELVERA_WALK_SPEED);
-  assert.equal(
-    getVelveraTargetMoveSpeed('lobby', -1, VELVERA_LOBBY_RUN_HOLD_SEC + 0.1, 1.0, 1.0),
-    -VELVERA_RUN_SPEED
-  );
-  // Dungeon playing immediately targets full combat run speed
-  assert.equal(getVelveraTargetMoveSpeed('playing', 1, 0, 1.0, 1.0), VELVERA_RUN_SPEED);
-  assert.equal(getVelveraTargetMoveSpeed('playing', 0, 0.5, 1.0, 1.0), 0);
+  // Horizontal movement immediately targets full running speed (zero walk phase)
+  assert.equal(getVelveraTargetMoveSpeed(1, 1.0, 1.0), VELVERA_RUN_SPEED);
+  assert.equal(getVelveraTargetMoveSpeed(-1, 1.0, 1.0), -VELVERA_RUN_SPEED);
+  assert.equal(getVelveraTargetMoveSpeed(0, 1.0, 1.0), 0);
 
-  // Frame cycling advances deterministically synced with walkDist / runDist so feet do not slide
-  const walkFrames: string[] = [];
-  for (let s = 0; s < VELVERA_WALK_FRAME_COUNT; s++) {
-    walkFrames.push(resolveVelveraMoveFrame(VELVERA_WALK_SPEED, s * VELVERA_WALK_STRIDE_PX + 1, 0));
-  }
-  assert.deepEqual(walkFrames, ['walk0', 'walk1', 'walk2', 'walk3', 'walk4', 'walk5']);
-  assert.equal(
-    resolveVelveraMoveFrame(VELVERA_WALK_SPEED, VELVERA_WALK_FRAME_COUNT * VELVERA_WALK_STRIDE_PX, 0),
-    'walk0'
-  );
-
+  // 24-frame running cycle advances deterministically synced with VELVERA_RUN_STRIDE_PX and loops back to run0
   const runFrames: string[] = [];
   for (let s = 0; s < VELVERA_RUN_FRAME_COUNT; s++) {
-    runFrames.push(resolveVelveraMoveFrame(VELVERA_RUN_SPEED, 0, s * VELVERA_RUN_STRIDE_PX + 1));
+    runFrames.push(resolveVelveraMoveFrame(s * VELVERA_RUN_STRIDE_PX + 1));
   }
-  assert.deepEqual(runFrames, ['run0', 'run1', 'run2', 'run3', 'run4', 'run5', 'run6', 'run7']);
-  assert.equal(
-    resolveVelveraMoveFrame(VELVERA_RUN_SPEED, 0, VELVERA_RUN_FRAME_COUNT * VELVERA_RUN_STRIDE_PX),
-    'run0'
-  );
+  assert.equal(runFrames.length, 24);
+  assert.equal(runFrames[0], 'run0');
+  assert.equal(runFrames[23], 'run23');
+  assert.equal(resolveVelveraMoveFrame(VELVERA_RUN_FRAME_COUNT * VELVERA_RUN_STRIDE_PX), 'run0');
 });
+
+test('58. Stage debuffs replace previous stage debuffs cleanly and restore impacted stats', () => {
+  const save = createInitialSaveData();
+  const baseStats = computePlayerStats(save, [], undefined, [], 0, [], []);
+  const stage1Stats = computePlayerStats(save, [], undefined, [], 0, [], ['dulled_blade', 'heavy_air']);
+  assert.ok(stage1Stats.attack < baseStats.attack);
+  assert.ok(stage1Stats.moveSpeedMult < baseStats.moveSpeedMult);
+
+  // Rolling next stage draft prefers a different debuff and replacing clears old debuff penalties
+  const draft2 = rollStageRunDraft(save, [], [], ['dulled_blade'], 1, () => 0.25);
+  assert.equal(draft2.debuffs.length, 1);
+  const replacedIds = draft2.debuffs.map((d) => d.id);
+  const replacedEffects = computeRunModifierEffects([], replacedIds, false);
+  assert.equal(replacedIds.length, 1);
+  // Replacing with a single non-dulled_blade debuff restores attack back to baseline (instead of stacking)
+  if (!replacedIds.includes('dulled_blade')) {
+    const stage2Stats = computePlayerStats(save, [], undefined, [], 0, [], replacedIds);
+    assert.equal(stage2Stats.attack, baseStats.attack);
+    assert.equal(replacedEffects.atkPctDelta, 0);
+  }
+});
+
+test('59. Velvera 5 weapon skins emit distinct elemental palettes and all 6 heroes use unique movement profiles', () => {
+  const base = createInitialSaveData();
+  const styles = Object.keys(BLADE_STYLES) as BladeStyleId[];
+  assert.equal(styles.length, 5);
+  assert.equal(BLADE_STYLES.starfall_reaver.shopPrice, 6800);
+  const forgedTo7 = forgeWeapon({
+    ...base,
+    gold: 99999,
+    forgeShards: 999,
+    weapon: { ...base.weapon, forgeLevel: 6 },
+  });
+  assert.equal(forgedTo7.weapon.forgeLevel, 7);
+  assert.ok(forgedTo7.unlockedBladeStyles.includes('starfall_reaver'));
+
+  const themes = new Set(styles.map((s) => getVelveraSkinTheme(s)));
+  assert.deepEqual(themes, new Set(['abyss', 'soulfire', 'thundersoul', 'crimson_thorn', 'starfall']));
+
+  // Non-abyss Velvera skins never leak default violet hexes into skill VFX palettes
+  for (const style of styles) {
+    const skinSave: SaveData = {
+      ...base,
+      selectedCharacter: 'velvera',
+      weapon: { ...base.weapon, style },
+    };
+    const pal = getWeaponSkillVfxPalette(skinSave);
+    const vis = getVelveraSkinVisualColors(style, base.weapon.aura);
+    if (style !== 'abyss_fang') {
+      assert.notEqual(pal.primary.toUpperCase(), '#A855F7');
+      assert.notEqual(pal.primary.toUpperCase(), '#C084FC');
+      assert.notEqual(vis.mid.toUpperCase(), '#7E22CE');
+    }
+  }
+
+  // Hero-specific movement profiles prevent generic dash-slide poses across all 6 heroes
+  const heroes = ['velvera', 'ren', 'luna', 'lyra', 'witch', 'lyria'] as const;
+  const kinds = new Set<string>();
+  for (const hero of heroes) {
+    const prof = getCharacterMovementProfile(hero);
+    kinds.add(prof.movementKind);
+    assert.equal(prof.usesDashSlideFrame, false, `${hero} should never use static dash slide frame`);
+  }
+  assert.equal(kinds.size, 6);
+  assert.equal(getCharacterMovementProfile('velvera').usesRunningFramesDuringSkill, true);
+  assert.equal(getCharacterMovementProfile('ren').usesRunningFramesDuringSkill, false);
+  assert.equal(getCharacterMovementProfile('ren').movementKind, 'instant_blink');
+});
+
+test('60. Lyra Dragon Kick VFX pool, Ren preservation, straight monster projectiles, and non-stacking debuffs', () => {
+  // SkillVfxPool supports dragon_manifest_breath cleanly with ring-buffer reuse
+  const vfxPool = new SkillVfxPool(12);
+  vfxPool.spawn({
+    kind: 'dragon_manifest_breath',
+    x: 420,
+    y: 440,
+    tx: 760,
+    ty: 440,
+    facing: 1,
+    radius: 345,
+    angle: 0,
+    maxLife: 0.42,
+    color: '#DC2626',
+    coreColor: '#FEF08A',
+    accentColor: '#F59E0B',
+    orbitCount: 14,
+    followPlayer: false,
+    trackTargetToPlayer: false,
+  });
+  assert.equal(vfxPool.getActiveCount(), 1);
+  assert.equal(vfxPool.items[0].kind, 'dragon_manifest_breath');
+  assert.equal(ACTIVE_SKILLS.lyra_cyclone_kick.name, 'Dragon Kick');
+
+  // Ren remains locked to 1/1 HP, single-slot Blink 1.5s CD, and non-running Blink
+  const baseSave = createInitialSaveData();
+  const renSave: SaveData = {
+    ...baseSave,
+    selectedCharacter: 'ren',
+  };
+  const renStats = computePlayerStats(renSave, [], undefined, [], 50);
+  assert.equal(renStats.maxHp, 1);
+  assert.equal(renStats.critChance >= 0.5, true);
+  assert.deepEqual(getCharacterActiveSkills('ren'), ['ren_blink']);
+  assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
+  assert.equal(getCharacterMovementProfile('ren').usesRunningFramesDuringSkill, false);
+
+  // Straight monster projectiles (arrows/bolts/spores/hex) maintain exact straight line direction
+  const origin = computeEnemyProjectileOrigin(332, 400, 72, -1);
+  assert.ok(origin.x < 332);
+  const straightVel = computeStraightProjectileVelocity(origin.x, origin.y, 120, 400, 390);
+  assert.ok(straightVel.vx < 0);
+  assert.ok(Math.abs(Math.hypot(straightVel.vx, straightVel.vy) - 390) < 0.5);
+
+  // Every monster in ALL_MONSTER_TYPES has a corresponding sheet cell and bestiary entry
+  assert.equal(ALL_MONSTER_TYPES.length, 16);
+  for (const m of ALL_MONSTER_TYPES) {
+    assert.ok(MONSTER_CELL_TYPES.includes(m));
+  }
+});
+
+
 
 

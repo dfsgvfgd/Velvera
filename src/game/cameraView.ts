@@ -23,8 +23,10 @@ export function computeViewportCameraFit(
   activeWorldW: number,
   activeWorldH: number
 ): ViewportCameraFit {
-  const safeW = Math.max(320, Math.round(viewW));
-  const safeH = Math.max(240, Math.round(viewH));
+  const safeW = Math.max(320, Math.round(Number.isFinite(viewW) && viewW > 0 ? viewW : VIEW_WORLD_W));
+  const safeH = Math.max(240, Math.round(Number.isFinite(viewH) && viewH > 0 ? viewH : VIEW_WORLD_H));
+  const safeWorldW = Number.isFinite(activeWorldW) && activeWorldW > 0 ? activeWorldW : VIEW_WORLD_W;
+  const safeWorldH = Number.isFinite(activeWorldH) && activeWorldH > 0 ? activeWorldH : VIEW_WORLD_H;
   const scaleX = safeW / VIEW_WORLD_W;
   const scaleY = safeH / VIEW_WORLD_H;
   const isCompactMobile = safeH <= 520 || safeW <= 960;
@@ -38,11 +40,14 @@ export function computeViewportCameraFit(
       scale = Math.max(scaleX, scaleY * 0.92);
     }
   }
+  if (!Number.isFinite(scale) || scale <= 0) {
+    scale = 1;
+  }
 
   const visibleWorldW = safeW / scale;
   const visibleWorldH = safeH / scale;
-  const offsetX = Math.max(0, (safeW - activeWorldW * scale) * 0.5);
-  const offsetY = Math.max(0, (safeH - activeWorldH * scale) * 0.5);
+  const offsetX = Math.max(0, (safeW - safeWorldW * scale) * 0.5);
+  const offsetY = Math.max(0, (safeH - safeWorldH * scale) * 0.5);
 
   return {
     scale,
@@ -69,16 +74,22 @@ export function computeTargetCameraY(params: {
   const { mode, playerY, playerH, visibleWorldH, worldH, lobbyGroundY = 530 } = params;
   if (mode === 'title') return 0;
 
-  const maxCamY = Math.max(0, worldH - visibleWorldH);
+  const safeVisibleH = Number.isFinite(visibleWorldH) && visibleWorldH > 0 ? visibleWorldH : VIEW_WORLD_H;
+  const safeWorldH = Number.isFinite(worldH) && worldH > 0 ? worldH : VIEW_WORLD_H;
+  const maxCamY = Math.max(0, safeWorldH - safeVisibleH);
   if (maxCamY <= 0) return 0;
 
   if (mode === 'lobby') {
-    const desiredGroundFocus = lobbyGroundY - visibleWorldH * 0.74;
-    return Math.max(0, Math.min(maxCamY, desiredGroundFocus));
+    const desiredGroundFocus = lobbyGroundY - safeVisibleH * 0.74;
+    const clamped = Math.max(0, Math.min(maxCamY, desiredGroundFocus));
+    return Number.isFinite(clamped) ? clamped : 0;
   }
 
-  const playerCenterY = playerY + playerH * 0.5;
-  return Math.max(0, Math.min(maxCamY, playerCenterY - visibleWorldH * 0.52));
+  const safePy = Number.isFinite(playerY) ? playerY : 0;
+  const safePh = Number.isFinite(playerH) ? playerH : 0;
+  const playerCenterY = safePy + safePh * 0.5;
+  const clamped = Math.max(0, Math.min(maxCamY, playerCenterY - safeVisibleH * 0.52));
+  return Number.isFinite(clamped) ? clamped : 0;
 }
 
 /**

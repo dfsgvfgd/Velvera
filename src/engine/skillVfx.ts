@@ -1,3 +1,5 @@
+import { safeDrawImage } from '../game/canvasSafety';
+
 export type SkillVfxKind =
   | 'eclipse_dome'
   | 'scythe_eclipse'
@@ -36,7 +38,15 @@ export type SkillVfxKind =
   | 'dark_tome_aura'
   | 'ember_triple_crescent'
   | 'stardust_star_wave'
-  | 'arcane_rune_shield';
+  | 'arcane_rune_shield'
+  | 'demon_step_wake'
+  | 'ren_vanish_flash'
+  | 'ren_blink_tear'
+  | 'reaper_shadow_wake'
+  | 'chi_flame_surge'
+  | 'starlight_blink_sigil'
+  | 'astral_sigil_glide'
+  | 'dragon_manifest_breath';
 
 export interface PooledSkillVfx {
   active: boolean;
@@ -57,6 +67,7 @@ export interface PooledSkillVfx {
   seed: number;
   followPlayer: boolean;
   trackTargetToPlayer: boolean;
+  variant?: string;
 }
 
 const CACHED_GLOW_SPRITES = new Map<string, HTMLCanvasElement>();
@@ -93,9 +104,12 @@ function drawCachedGlow(
   cy: number,
   radius: number
 ): void {
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(radius) || radius <= 0) {
+    return;
+  }
   const sprite = getCachedRadialGlow(key, stops);
-  if (!sprite || radius <= 0) return;
-  ctx.drawImage(sprite, cx - radius, cy - radius, radius * 2, radius * 2);
+  if (!sprite) return;
+  safeDrawImage(ctx, sprite, cx - radius, cy - radius, radius * 2, radius * 2);
 }
 
 /**
@@ -127,6 +141,7 @@ export class SkillVfxPool {
         seed: i * 0.73,
         followPlayer: false,
         trackTargetToPlayer: false,
+        variant: undefined,
       });
     }
   }
@@ -177,6 +192,7 @@ export class SkillVfxPool {
     v.seed = cfg.seed ?? Math.random() * 6.28;
     v.followPlayer = cfg.followPlayer;
     v.trackTargetToPlayer = cfg.trackTargetToPlayer;
+    v.variant = cfg.variant;
   }
 
   update(dt: number, playerCx: number, playerCy: number): void {
@@ -216,6 +232,8 @@ export class SkillVfxPool {
       const alpha = Math.max(0, Math.min(1, v.life / Math.max(0.01, v.maxLife)));
       const progress = 1 - alpha;
 
+      ctx.save();
+      try {
       switch (v.kind) {
         case 'eclipse_dome':
           this.drawEclipseDome(ctx, v, alpha, progress);
@@ -331,6 +349,35 @@ export class SkillVfxPool {
         case 'arcane_rune_shield':
           this.drawArcaneRuneShield(ctx, v, alpha, progress);
           break;
+        case 'demon_step_wake':
+          this.drawDemonStepWake(ctx, v, alpha, progress);
+          break;
+        case 'ren_vanish_flash':
+          this.drawRenVanishFlash(ctx, v, alpha, progress);
+          break;
+        case 'ren_blink_tear':
+          this.drawRenBlinkTear(ctx, v, alpha, progress);
+          break;
+        case 'reaper_shadow_wake':
+          this.drawReaperShadowWake(ctx, v, alpha, progress);
+          break;
+        case 'chi_flame_surge':
+          this.drawChiFlameSurge(ctx, v, alpha, progress);
+          break;
+        case 'starlight_blink_sigil':
+          this.drawStarlightBlinkSigil(ctx, v, alpha, progress);
+          break;
+        case 'astral_sigil_glide':
+          this.drawAstralSigilGlide(ctx, v, alpha, progress);
+          break;
+        case 'dragon_manifest_breath':
+          this.drawDragonManifestBreath(ctx, v, alpha, progress);
+          break;
+      }
+      } catch {
+        // Isolate malformed VFX frame so main render loop continues safely
+      } finally {
+        ctx.restore();
       }
     }
   }
@@ -643,7 +690,7 @@ export class SkillVfxPool {
       ctx.quadraticCurveTo(0, width * 0.56, -len * 0.84, 0);
       ctx.fill();
 
-      // Razor white/cyan center gleam
+      // Razor white/themed center gleam
       ctx.globalAlpha = alpha;
       ctx.strokeStyle = v.coreColor;
       ctx.lineWidth = Math.max(1.5, width * 0.3);
@@ -651,7 +698,90 @@ export class SkillVfxPool {
       ctx.moveTo(-len * 0.92, 0);
       ctx.lineTo(len * 0.92, 0);
       ctx.stroke();
+
+      // Velvera weapon skin thematic flourishes along each crossed blade
+      if (v.variant === 'soulfire') {
+        // Cold blue ethereal flame tongues licking along blade edge
+        for (let f = -2; f <= 2; f++) {
+          if (f === 0) continue;
+          const fx = f * len * 0.28;
+          const fh = (10 + Math.abs(f) * 3) * alpha;
+          ctx.fillStyle = f % 2 === 0 ? v.coreColor : v.accentColor;
+          ctx.globalAlpha = alpha * 0.85;
+          ctx.beginPath();
+          ctx.moveTo(fx - 4, 0);
+          ctx.lineTo(fx - 1, -fh * (f > 0 ? 1 : -1));
+          ctx.lineTo(fx + 5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (v.variant === 'thundersoul') {
+        // Crackling golden lightning arc snapping along blade axis
+        ctx.strokeStyle = v.coreColor;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.85, 0);
+        for (let s = -3; s <= 3; s++) {
+          const sx = (s / 4) * len * 0.85;
+          const sy = (s % 2 === 0 ? 1 : -1) * (6 + Math.abs(s) * 2) * alpha;
+          ctx.lineTo(sx, sy);
+        }
+        ctx.lineTo(len * 0.85, 0);
+        ctx.stroke();
+      } else if (v.variant === 'crimson_thorn') {
+        // Sharp crimson rose-thorn barbs projecting along blade edge
+        for (let b = -3; b <= 3; b++) {
+          if (b === 0) continue;
+          const bx = (b / 4) * len * 0.82;
+          const dir = b % 2 === 0 ? 1 : -1;
+          ctx.fillStyle = Math.abs(b) % 2 === 1 ? v.coreColor : v.color;
+          ctx.globalAlpha = alpha * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(bx - 3, 0);
+          ctx.lineTo(bx + 2, dir * (9 + (3 - Math.abs(b)) * 2.5) * alpha);
+          ctx.lineTo(bx + 5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (v.variant === 'starfall') {
+        // Diamond prism stardust flecks orbiting tips
+        for (let p = -1; p <= 1; p += 2) {
+          const px = p * len * 0.72;
+          const py = p * 7 * alpha;
+          const sr = 5.5 * alpha;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.globalAlpha = alpha * 0.94;
+          ctx.beginPath();
+          ctx.moveTo(px, py - sr);
+          ctx.lineTo(px + sr * 0.45, py);
+          ctx.lineTo(px, py + sr);
+          ctx.lineTo(px - sr * 0.45, py);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
       ctx.restore();
+    }
+
+    if (v.variant === 'starfall') {
+      // Crisp 4-point starlight flare at cross center
+      const cr = 18 * alpha;
+      const ci = cr * 0.24;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(0, -cr);
+      ctx.lineTo(ci, -ci);
+      ctx.lineTo(cr, 0);
+      ctx.lineTo(ci, ci);
+      ctx.lineTo(0, cr);
+      ctx.lineTo(-ci, ci);
+      ctx.lineTo(-cr, 0);
+      ctx.lineTo(-ci, -ci);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -950,7 +1080,7 @@ export class SkillVfxPool {
     ctx.arc(6, 0, r * 0.75, -0.88, 0.88);
     ctx.stroke();
 
-    // Backward air-cleave needles from launch point
+    // Backward air-cleave needles from launch point (skin-themed for Velvera)
     for (let k = -2; k <= 2; k++) {
       const sy = k * 9;
       const sx = -12 - Math.abs(k) * 9 - progress * 30;
@@ -959,8 +1089,34 @@ export class SkillVfxPool {
       ctx.lineWidth = k === 0 ? 2.6 : 1.6;
       ctx.beginPath();
       ctx.moveTo(sx + 20, sy);
+      if (v.variant === 'thundersoul') {
+        ctx.lineTo(sx + 10, sy + (k % 2 === 0 ? -5 : 5));
+      }
       ctx.lineTo(sx, sy + k * 2);
       ctx.stroke();
+    }
+    if (v.variant === 'starfall') {
+      const sr = 12 * alpha;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(4, -sr);
+      ctx.lineTo(6.5, -2.5);
+      ctx.lineTo(4 + sr, 0);
+      ctx.lineTo(6.5, 2.5);
+      ctx.lineTo(4, sr);
+      ctx.lineTo(1.5, 2.5);
+      ctx.lineTo(4 - sr, 0);
+      ctx.lineTo(1.5, -2.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (v.variant === 'soulfire') {
+      ctx.fillStyle = v.coreColor;
+      ctx.globalAlpha = alpha * 0.8;
+      ctx.beginPath();
+      ctx.arc(-8 - progress * 14, -10, 4.5 * alpha, 0, Math.PI * 2);
+      ctx.arc(-10 - progress * 16, 10, 3.8 * alpha, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -1023,14 +1179,46 @@ export class SkillVfxPool {
       ctx.arc(10, 0, r * 0.72, -0.7, 0.85);
       ctx.stroke();
 
-      // Razor wind needle
+      // Razor wind needle / skin-themed blade tip
       ctx.fillStyle = v.accentColor;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.96, 0);
-      ctx.lineTo(r * 0.62, -5);
-      ctx.lineTo(r * 0.68, 5);
-      ctx.closePath();
-      ctx.fill();
+      if (v.variant === 'thundersoul') {
+        ctx.strokeStyle = v.coreColor;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.54, -4);
+        ctx.lineTo(r * 0.74, 4);
+        ctx.lineTo(r * 0.98, -2);
+        ctx.stroke();
+      } else if (v.variant === 'crimson_thorn') {
+        ctx.beginPath();
+        ctx.moveTo(r * 1.04, 0);
+        ctx.lineTo(r * 0.64, -7);
+        ctx.lineTo(r * 0.72, -1);
+        ctx.lineTo(r * 0.56, 6);
+        ctx.closePath();
+        ctx.fill();
+      } else if (v.variant === 'starfall') {
+        const sx = r * 0.86;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(sx, -6);
+        ctx.lineTo(sx + 2.5, -2);
+        ctx.lineTo(sx + 7, 0);
+        ctx.lineTo(sx + 2.5, 2);
+        ctx.lineTo(sx, 6);
+        ctx.lineTo(sx - 2.5, 2);
+        ctx.lineTo(sx - 7, 0);
+        ctx.lineTo(sx - 2.5, -2);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(r * 0.96, 0);
+        ctx.lineTo(r * 0.62, -5);
+        ctx.lineTo(r * 0.68, 5);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.restore();
     }
     ctx.restore();
@@ -1185,23 +1373,56 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // Accretion gravity field (cached sprite)
+    // Accretion gravity field (skin-matched cached radial sprite, zero purple leak)
     ctx.globalAlpha = alpha;
-    drawCachedGlow(
-      ctx,
-      'singularity_field',
-      [
-        [0, 'rgba(8, 4, 18, 0.92)'],
-        [0.28, 'rgba(88, 28, 135, 0.5)'],
-        [0.75, 'rgba(192, 132, 252, 0.16)'],
-        [1, 'rgba(192, 132, 252, 0)'],
-      ],
-      0,
-      0,
-      r * pulse
-    );
+    const glowKey =
+      v.variant === 'soulfire'
+        ? 'singularity_soulfire'
+        : v.variant === 'thundersoul'
+          ? 'singularity_thundersoul'
+          : v.variant === 'crimson_thorn'
+            ? 'singularity_crimson_thorn'
+            : v.variant === 'starfall'
+              ? 'singularity_starfall'
+              : 'singularity_field';
+    const glowStops: ReadonlyArray<[number, string]> =
+      v.variant === 'soulfire'
+        ? [
+            [0, 'rgba(4, 18, 34, 0.92)'],
+            [0.28, 'rgba(14, 116, 144, 0.55)'],
+            [0.75, 'rgba(56, 189, 248, 0.18)'],
+            [1, 'rgba(56, 189, 248, 0)'],
+          ]
+        : v.variant === 'thundersoul'
+          ? [
+              [0, 'rgba(22, 16, 4, 0.92)'],
+              [0.28, 'rgba(180, 83, 9, 0.52)'],
+              [0.75, 'rgba(250, 204, 21, 0.18)'],
+              [1, 'rgba(250, 204, 21, 0)'],
+            ]
+          : v.variant === 'crimson_thorn'
+            ? [
+                [0, 'rgba(22, 4, 10, 0.92)'],
+                [0.28, 'rgba(159, 18, 57, 0.55)'],
+                [0.75, 'rgba(244, 63, 94, 0.18)'],
+                [1, 'rgba(244, 63, 94, 0)'],
+              ]
+            : v.variant === 'starfall'
+              ? [
+                  [0, 'rgba(4, 16, 32, 0.92)'],
+                  [0.28, 'rgba(6, 182, 212, 0.52)'],
+                  [0.75, 'rgba(103, 232, 249, 0.2)'],
+                  [1, 'rgba(103, 232, 249, 0)'],
+                ]
+              : [
+                  [0, 'rgba(8, 4, 18, 0.92)'],
+                  [0.28, 'rgba(88, 28, 135, 0.5)'],
+                  [0.75, 'rgba(192, 132, 252, 0.16)'],
+                  [1, 'rgba(192, 132, 252, 0)'],
+                ];
+    drawCachedGlow(ctx, glowKey, glowStops, 0, 0, r * pulse);
 
-    // Spiraling inward gravity arcs
+    // Spiraling inward gravity arcs + skin motifs
     ctx.globalCompositeOperation = 'lighter';
     const rot = progress * Math.PI * 6;
     for (let s = 0; s < 3; s++) {
@@ -1217,7 +1438,72 @@ export class SkillVfxPool {
       ctx.restore();
     }
 
-    // Dark event-horizon core with luminous violet rim
+    if (v.variant === 'thundersoul') {
+      ctx.strokeStyle = v.coreColor;
+      ctx.lineWidth = 2;
+      for (let b = 0; b < 4; b++) {
+        const ang = rot * 0.8 + (b * Math.PI) / 2;
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(r * 0.45, -7);
+        ctx.lineTo(r * 0.65, 6);
+        ctx.lineTo(r * 0.88, -2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (v.variant === 'soulfire') {
+      for (let f = 0; f < 6; f++) {
+        const ang = rot * 0.7 + (f * Math.PI) / 3;
+        const fr = r * 0.58;
+        const fx = Math.cos(ang) * fr;
+        const fy = Math.sin(ang) * fr;
+        ctx.fillStyle = f % 2 === 0 ? v.coreColor : v.accentColor;
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - 8 * alpha);
+        ctx.lineTo(fx + 5, fy + 4);
+        ctx.lineTo(fx - 5, fy + 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (v.variant === 'crimson_thorn') {
+      for (let t = 0; t < 6; t++) {
+        const ang = -rot * 0.75 + (t * Math.PI) / 3;
+        ctx.save();
+        ctx.rotate(ang);
+        ctx.fillStyle = t % 2 === 0 ? v.color : v.coreColor;
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.88, 0);
+        ctx.lineTo(r * 0.52, -5);
+        ctx.lineTo(r * 0.62, 0);
+        ctx.lineTo(r * 0.52, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (v.variant === 'starfall') {
+      for (let s = 0; s < 5; s++) {
+        const ang = rot * 0.65 + (s * Math.PI * 2) / 5;
+        const sx = Math.cos(ang) * r * 0.62;
+        const sy = Math.sin(ang) * r * 0.62;
+        const sr = 6 * alpha;
+        ctx.fillStyle = s % 2 === 0 ? '#FFFFFF' : v.accentColor;
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - sr);
+        ctx.lineTo(sx + sr * 0.35, sy);
+        ctx.lineTo(sx, sy + sr);
+        ctx.lineTo(sx - sr * 0.35, sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Dark event-horizon core with skin-colored rim
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = alpha;
     ctx.fillStyle = '#06040C';
@@ -1236,7 +1522,6 @@ export class SkillVfxPool {
     alpha: number
   ): void {
     ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
     const segs = 6;
     const dx = v.tx - v.x;
     const dy = v.ty - v.y;
@@ -1244,22 +1529,64 @@ export class SkillVfxPool {
     const nx = -dy / len;
     const ny = dx / len;
 
+    // Dark-ink silhouette understroke for sharp 16-bit readability
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.strokeStyle = '#0B0618';
+    ctx.lineWidth = 9.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(v.x, v.y);
+    for (let s = 1; s < segs; s++) {
+      const t = s / segs;
+      const jitter = Math.sin(v.seed * 17 + s * 9.3) * 19;
+      ctx.lineTo(v.x + dx * t + nx * jitter, v.y + dy * t + ny * jitter);
+    }
+    ctx.lineTo(v.tx, v.ty);
+    ctx.stroke();
+
+    ctx.globalCompositeOperation = 'lighter';
     for (let pass = 0; pass < 2; pass++) {
-      ctx.globalAlpha = alpha * (pass === 0 ? 0.65 : 0.98);
-      ctx.strokeStyle = pass === 0 ? v.accentColor : v.coreColor;
-      ctx.lineWidth = pass === 0 ? 6 : 2.2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.globalAlpha = alpha * (pass === 0 ? 0.78 : 0.98);
+      ctx.strokeStyle = pass === 0 ? v.color : v.coreColor;
+      ctx.lineWidth = pass === 0 ? 5.2 : 2.1;
       ctx.beginPath();
       ctx.moveTo(v.x, v.y);
       for (let s = 1; s < segs; s++) {
         const t = s / segs;
-        const jitter = Math.sin(v.seed * 17 + s * 9.3) * 18;
+        const jitter = Math.sin(v.seed * 17 + s * 9.3) * 19;
         ctx.lineTo(v.x + dx * t + nx * jitter, v.y + dy * t + ny * jitter);
       }
       ctx.lineTo(v.tx, v.ty);
       ctx.stroke();
     }
+
+    // Secondary forked micro-arc branch from midpoint
+    const midX = v.x + dx * 0.48 + nx * Math.sin(v.seed * 17 + 27.9) * 19;
+    const midY = v.y + dy * 0.48 + ny * Math.sin(v.seed * 17 + 27.9) * 19;
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(midX, midY);
+    ctx.lineTo(midX + dx * 0.14 - nx * 24, midY + dy * 0.14 - ny * 24);
+    ctx.lineTo(midX + dx * 0.28 + nx * 10, midY + dy * 0.28 + ny * 10);
+    ctx.stroke();
+
+    // 4-point star impact node at strike point
+    const sr = 11 * alpha;
+    ctx.fillStyle = v.coreColor;
+    ctx.beginPath();
+    ctx.moveTo(v.tx, v.ty - sr);
+    ctx.lineTo(v.tx + sr * 0.3, v.ty - sr * 0.3);
+    ctx.lineTo(v.tx + sr, v.ty);
+    ctx.lineTo(v.tx + sr * 0.3, v.ty + sr * 0.3);
+    ctx.lineTo(v.tx, v.ty + sr);
+    ctx.lineTo(v.tx - sr * 0.3, v.ty + sr * 0.3);
+    ctx.lineTo(v.tx - sr, v.ty);
+    ctx.lineTo(v.tx - sr * 0.3, v.ty - sr * 0.3);
+    ctx.closePath();
+    ctx.fill();
     ctx.restore();
   }
 
@@ -1360,6 +1687,59 @@ export class SkillVfxPool {
       ctx.beginPath();
       ctx.arc(2, 0, r, -0.72, 0.72);
       ctx.stroke();
+
+      if (k === 0 && v.variant === 'soulfire') {
+        for (let f = -1; f <= 1; f += 2) {
+          ctx.fillStyle = v.coreColor;
+          ctx.globalAlpha = alpha * 0.86;
+          ctx.beginPath();
+          ctx.moveTo(r * 0.72, f * r * 0.58);
+          ctx.lineTo(r * 0.48, f * r * 0.7);
+          ctx.lineTo(r * 0.64, f * r * 0.44);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (k === 0 && v.variant === 'thundersoul') {
+        ctx.strokeStyle = v.coreColor;
+        ctx.lineWidth = 2;
+        ctx.globalAlpha = alpha * 0.94;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.7, -r * 0.5);
+        ctx.lineTo(r * 0.96, -r * 0.18);
+        ctx.lineTo(r * 0.8, 0);
+        ctx.lineTo(r * 1.02, r * 0.22);
+        ctx.lineTo(r * 0.7, r * 0.5);
+        ctx.stroke();
+      } else if (k === 0 && v.variant === 'crimson_thorn') {
+        for (let b = -2; b <= 2; b++) {
+          const ang = b * 0.28;
+          const bx = Math.cos(ang) * r;
+          const by = Math.sin(ang) * r;
+          ctx.fillStyle = b % 2 === 0 ? v.coreColor : v.color;
+          ctx.globalAlpha = alpha * 0.92;
+          ctx.beginPath();
+          ctx.moveTo(bx + Math.cos(ang) * 9, by + Math.sin(ang) * 9);
+          ctx.lineTo(bx - Math.sin(ang) * 3.5, by + Math.cos(ang) * 3.5);
+          ctx.lineTo(bx + Math.sin(ang) * 3.5, by - Math.cos(ang) * 3.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (k === 0 && v.variant === 'starfall') {
+        const sr = 8 * alpha;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.beginPath();
+        ctx.moveTo(r, -sr);
+        ctx.lineTo(r + sr * 0.28, -sr * 0.28);
+        ctx.lineTo(r + sr, 0);
+        ctx.lineTo(r + sr * 0.28, sr * 0.28);
+        ctx.lineTo(r, sr);
+        ctx.lineTo(r - sr * 0.28, sr * 0.28);
+        ctx.lineTo(r - sr, 0);
+        ctx.lineTo(r - sr * 0.28, -sr * 0.28);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -1900,9 +2280,18 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
 
-    // Jagged dark-violet shield outline with glowing pixel-crest flares
+    // Jagged skin-matched shield outline with glowing pixel-crest flares
     ctx.globalAlpha = alpha * 0.48;
-    ctx.fillStyle = '#120624';
+    ctx.fillStyle =
+      v.variant === 'soulfire'
+        ? '#061A2B'
+        : v.variant === 'thundersoul'
+          ? '#1F1605'
+          : v.variant === 'crimson_thorn'
+            ? '#1C050D'
+            : v.variant === 'starfall'
+              ? '#061529'
+              : '#120624';
     ctx.beginPath();
     ctx.moveTo(0, -r * 1.05);
     ctx.lineTo(r * 0.78, -r * 0.62);
@@ -1931,20 +2320,34 @@ export class SkillVfxPool {
     ctx.closePath();
     ctx.stroke();
 
-    // Jagged flame thorns radiating along shield edge
+    // Orbiting skin-matched motifs along shield perimeter
     const spikeCount = Math.max(6, v.orbitCount);
     for (let i = 0; i < spikeCount; i++) {
       const ang = v.seed + (i * Math.PI * 2) / spikeCount + progress * 1.4;
       const sx = Math.cos(ang) * r * 0.88;
       const sy = Math.sin(ang) * r * 0.92;
       ctx.fillStyle = i % 2 === 0 ? v.coreColor : v.accentColor;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy - 4);
-      ctx.lineTo(sx + 3.5, sy);
-      ctx.lineTo(sx, sy + 4);
-      ctx.lineTo(sx - 3.5, sy);
-      ctx.closePath();
-      ctx.fill();
+      if (v.variant === 'starfall') {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 5);
+        ctx.lineTo(sx + 1.6, sy - 1.6);
+        ctx.lineTo(sx + 5, sy);
+        ctx.lineTo(sx + 1.6, sy + 1.6);
+        ctx.lineTo(sx, sy + 5);
+        ctx.lineTo(sx - 1.6, sy + 1.6);
+        ctx.lineTo(sx - 5, sy);
+        ctx.lineTo(sx - 1.6, sy - 1.6);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 4);
+        ctx.lineTo(sx + 3.5, sy);
+        ctx.lineTo(sx, sy + 4);
+        ctx.lineTo(sx - 3.5, sy);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -2315,6 +2718,591 @@ export class SkillVfxPool {
     ctx.beginPath();
     ctx.arc(0, 0, r * 0.72, Math.PI - 1.05, Math.PI + 1.05);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawDemonStepWake(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    ctx.save();
+    const dx = v.tx - v.x;
+    const dy = v.ty - v.y;
+    const dist = Math.max(12, Math.hypot(dx, dy));
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 3 razor aerodynamic sprint streaks trailing behind Velvera's Demon Step stride
+    for (let lane = -1; lane <= 1; lane++) {
+      const ly = lane * 11;
+      ctx.globalAlpha = alpha * (lane === 0 ? 0.9 : 0.65);
+      ctx.strokeStyle = lane === 0 ? v.coreColor : v.color;
+      ctx.lineWidth = lane === 0 ? 3 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(dist * 0.08, ly);
+      if (v.variant === 'thundersoul') {
+        const segs = 4;
+        for (let s = 1; s < segs; s++) {
+          ctx.lineTo((dist * s) / segs, ly + (s % 2 === 0 ? -5 : 5));
+        }
+      }
+      ctx.lineTo(dist, ly * 0.4);
+      ctx.stroke();
+    }
+
+    // Skin-matched sprint wake crests along stride corridor
+    const count = 4;
+    for (let i = 0; i < count; i++) {
+      const px = (dist * (i + 0.5)) / count;
+      const py = ((i % 2 === 0 ? -1 : 1) * 9) * (1 - progress * 0.4);
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillStyle = i % 2 === 0 ? v.coreColor : v.accentColor;
+      if (v.variant === 'starfall') {
+        const sr = 5.5 * alpha;
+        ctx.beginPath();
+        ctx.moveTo(px, py - sr);
+        ctx.lineTo(px + sr * 0.35, py);
+        ctx.lineTo(px, py + sr);
+        ctx.lineTo(px - sr * 0.35, py);
+        ctx.closePath();
+        ctx.fill();
+      } else if (v.variant === 'crimson_thorn') {
+        ctx.beginPath();
+        ctx.moveTo(px + 7, py);
+        ctx.lineTo(px - 4, py - 5);
+        ctx.lineTo(px - 1, py + 4);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(px + 6, py);
+        ctx.lineTo(px - 5, py - 3.5);
+        ctx.lineTo(px - 5, py + 3.5);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawRenVanishFlash(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    // Compressed spatial-collapse sheath snap at Ren's blink origin
+    const len = v.radius * (0.9 + progress * 0.5);
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.globalAlpha = alpha * 0.88;
+    ctx.fillStyle = '#09070B';
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.lineTo(0, -6 * alpha);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, 6 * alpha);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = v.coreColor;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-len * 1.1, 0);
+    ctx.lineTo(len * 1.1, 0);
+    ctx.stroke();
+
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(8, 22 * (1 - progress * 0.55)), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawRenBlinkTear(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const dx = v.tx - v.x;
+    const dy = v.ty - v.y;
+    const len = Math.max(10, Math.hypot(dx, dy));
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.rotate(Math.atan2(dy, dx));
+
+    // Pitch-black katana spatial-tear core
+    ctx.globalAlpha = alpha * 0.86;
+    ctx.fillStyle = '#050408';
+    ctx.beginPath();
+    ctx.moveTo(0, -3.5 * alpha);
+    ctx.lineTo(len, -1);
+    ctx.lineTo(len, 1);
+    ctx.lineTo(0, 3.5 * alpha);
+    ctx.closePath();
+    ctx.fill();
+
+    // Razor ember-gold & crimson edges along spatial cut
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.96;
+    ctx.strokeStyle = v.coreColor;
+    ctx.lineWidth = Math.max(1.5, 3 * alpha);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(len, 0);
+    ctx.stroke();
+
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(len * 0.08, -5 * alpha);
+    ctx.lineTo(len * 0.92, 3 * alpha);
+    ctx.stroke();
+
+    // Small diagonal ember cuts snapping across the tear
+    for (let s = 1; s <= 3; s++) {
+      const sx = (len * s) / 4;
+      const spread = (8 + progress * 8) * alpha;
+      ctx.strokeStyle = s % 2 === 0 ? v.color : v.accentColor;
+      ctx.beginPath();
+      ctx.moveTo(sx - 6, -spread);
+      ctx.lineTo(sx + 6, spread);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawReaperShadowWake(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const dx = v.tx - v.x;
+    const dy = v.ty - v.y;
+    const dist = Math.max(12, Math.hypot(dx, dy));
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.rotate(Math.atan2(dy, dx));
+
+    // Dark-ink serrated reaper shroud ribbon
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.fillStyle = '#090412';
+    ctx.beginPath();
+    ctx.moveTo(0, -18 * alpha);
+    ctx.lineTo(dist * 0.28, -9 * alpha);
+    ctx.lineTo(dist * 0.48, -14 * alpha);
+    ctx.lineTo(dist * 0.74, -6 * alpha);
+    ctx.lineTo(dist, 0);
+    ctx.lineTo(dist * 0.74, 6 * alpha);
+    ctx.lineTo(dist * 0.48, 14 * alpha);
+    ctx.lineTo(dist * 0.28, 9 * alpha);
+    ctx.lineTo(0, 18 * alpha);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha * 0.92;
+    ctx.strokeStyle = v.color;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(4, -7 * alpha);
+    ctx.quadraticCurveTo(dist * 0.52, 6 * alpha, dist, 0);
+    ctx.stroke();
+
+    // Crimson-violet reaper moon shards trailing behind dash tip
+    for (let m = 0; m < 2; m++) {
+      const mx = dist * (0.34 + m * 0.34);
+      const my = (m === 0 ? -11 : 10) * alpha;
+      ctx.fillStyle = m === 0 ? v.accentColor : v.coreColor;
+      ctx.beginPath();
+      ctx.moveTo(mx + 12, my);
+      ctx.lineTo(mx - 6, my - 5);
+      ctx.lineTo(mx - 2, my);
+      ctx.lineTo(mx - 6, my + 5);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Twin crescent scythe cleave arcs at destination apex
+    const cx = dist * (0.72 + progress * 0.26);
+    ctx.strokeStyle = v.coreColor;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(cx, 0, 24 * alpha, -1.12, 1.12);
+    ctx.stroke();
+    ctx.strokeStyle = v.accentColor;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx - 8, 0, 17 * alpha, -0.95, 0.95);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private drawChiFlameSurge(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const dx = v.tx - v.x;
+    const dy = v.ty - v.y;
+    const dist = Math.max(20, Math.hypot(dx, dy));
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.rotate(Math.atan2(dy, dx));
+
+    // Sweeping dark-ink Phoenix Chi flame-wing silhouette behind surge
+    ctx.globalAlpha = alpha * 0.68;
+    ctx.fillStyle = '#1E0804';
+    ctx.beginPath();
+    ctx.moveTo(dist * 0.96, 0);
+    ctx.quadraticCurveTo(dist * 0.48, -28 * alpha, 0, -24 * alpha);
+    ctx.lineTo(dist * 0.14, -7);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(dist * 0.14, 7);
+    ctx.lineTo(0, 24 * alpha);
+    ctx.quadraticCurveTo(dist * 0.48, 28 * alpha, dist * 0.96, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    // Dual Phoenix Flame Wing blades flaring backward from impact fist
+    for (const sgn of [-1, 1] as const) {
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.fillStyle = v.color;
+      ctx.beginPath();
+      ctx.moveTo(dist * 0.84, sgn * 3);
+      ctx.quadraticCurveTo(dist * 0.42, sgn * (28 + progress * 8), 2, sgn * 22);
+      ctx.quadraticCurveTo(dist * 0.34, sgn * 12, dist * 0.62, sgn * 2);
+      ctx.closePath();
+      ctx.fill();
+
+      // Feather-ember darts trailing the wing sweep
+      ctx.fillStyle = v.coreColor;
+      ctx.beginPath();
+      ctx.moveTo(dist * 0.46, sgn * 16);
+      ctx.lineTo(dist * 0.24, sgn * 26);
+      ctx.lineTo(dist * 0.32, sgn * 15);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Twin tapered V-shaped sonic fist shock-chevrons breaking forward
+    for (let ring = 0; ring < 2; ring++) {
+      const rx = dist * (0.38 + ring * 0.36);
+      const ry = (19 + ring * 7) * (0.85 + progress * 0.3);
+      ctx.globalAlpha = alpha * (0.9 - ring * 0.15);
+      ctx.strokeStyle = ring === 0 ? v.accentColor : v.coreColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(rx - 14, -ry);
+      ctx.lineTo(rx + 6, 0);
+      ctx.lineTo(rx - 14, ry);
+      ctx.stroke();
+    }
+
+    // Tapered golden spear tip core
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.fillStyle = v.coreColor;
+    ctx.beginPath();
+    ctx.moveTo(dist + 8, 0);
+    ctx.lineTo(dist * 0.22, -4.5);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(dist * 0.22, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawStarlightBlinkSigil(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const r = v.radius * (0.65 + progress * 0.35);
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+
+    // Dark celestial outline ring
+    ctx.globalAlpha = alpha * 0.65;
+    ctx.strokeStyle = '#120624';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalCompositeOperation = 'lighter';
+    // Twin opposing crescent moon astrolabe arcs
+    ctx.save();
+    ctx.rotate(v.seed - progress * 3.2);
+    for (let c = 0; c < 2; c++) {
+      ctx.rotate(Math.PI);
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.strokeStyle = c === 0 ? v.color : v.accentColor;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.72, -0.85, 0.85);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.rotate(v.seed + progress * Math.PI * 2.5);
+    const sr = r * 0.62;
+    const si = sr * 0.24;
+    ctx.fillStyle = v.coreColor;
+    ctx.globalAlpha = alpha * 0.94;
+    ctx.beginPath();
+    ctx.moveTo(0, -sr);
+    ctx.lineTo(si, -si);
+    ctx.lineTo(sr, 0);
+    ctx.lineTo(si, si);
+    ctx.lineTo(0, sr);
+    ctx.lineTo(-si, si);
+    ctx.lineTo(-sr, 0);
+    ctx.lineTo(-si, -si);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawAstralSigilGlide(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const dx = v.tx - v.x;
+    const dy = v.ty - v.y;
+    const dist = Math.max(16, Math.hypot(dx, dy));
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.rotate(Math.atan2(dy, dx));
+    ctx.globalCompositeOperation = 'lighter';
+
+    // Dual intertwined sinusoidal azure & gold Arcane Tome ribbons (never a flat line)
+    for (let strand = 0; strand < 2; strand++) {
+      const sign = strand === 0 ? 1 : -1;
+      ctx.globalAlpha = alpha * (strand === 0 ? 0.86 : 0.72);
+      ctx.strokeStyle = strand === 0 ? v.color : v.accentColor;
+      ctx.lineWidth = strand === 0 ? 3.2 : 2.2;
+      ctx.beginPath();
+      const segs = 10;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        const rx = t * dist;
+        const ry = Math.sin(t * Math.PI * 2.5 + progress * 6) * (10 + (1 - t) * 4) * sign;
+        if (s === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.stroke();
+    }
+
+    // 3 floating open Grimoire Rune Pages + 4-point celestial star glints along path
+    for (let i = 0; i < 3; i++) {
+      const gx = (dist * (i + 0.45)) / 3;
+      const gy = Math.sin(progress * 8 + i * 2.1) * 11;
+      const w = 8 * (0.75 + alpha * 0.25);
+      const h = 11 * (0.75 + alpha * 0.25);
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.fillStyle = '#0B1730';
+      ctx.beginPath();
+      ctx.moveTo(gx - w, gy - h * 0.6);
+      ctx.lineTo(gx, gy - h * 0.35);
+      ctx.lineTo(gx + w, gy - h * 0.6);
+      ctx.lineTo(gx + w, gy + h * 0.6);
+      ctx.lineTo(gx, gy + h * 0.35);
+      ctx.lineTo(gx - w, gy + h * 0.6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = i % 2 === 0 ? v.accentColor : v.coreColor;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Central celestial star glint inside tome glyph
+      ctx.fillStyle = v.coreColor;
+      ctx.fillRect(Math.round(gx - 1.5), Math.round(gy - 1.5), 3, 3);
+    }
+    ctx.restore();
+  }
+
+  private drawDragonManifestBreath(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const reach = v.radius;
+    const expand = Math.sin(Math.min(1, progress * 1.9) * Math.PI * 0.5);
+    const beamLen = reach * (0.38 + 0.62 * expand);
+    const breathW = 28 * (0.65 + 0.45 * expand) * Math.min(1, alpha * 1.35);
+
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.scale(v.facing, 1);
+
+    // 1. Crimson-Gold Scaled Dragon Neck & Roaring Head Silhouette behind/above Lyra
+    ctx.save();
+    ctx.translate(-12, -16 - Math.sin(progress * Math.PI) * 6);
+    ctx.globalAlpha = alpha * 0.96;
+
+    // Dark ink obsidian dragon silhouette outline
+    ctx.fillStyle = '#180506';
+    ctx.beginPath();
+    ctx.moveTo(-64, 34); // lower neck scale
+    ctx.lineTo(-56, -8); // back nape
+    ctx.lineTo(-78, -32); // rear upper horn tip
+    ctx.lineTo(-42, -26); // crown ridge
+    ctx.lineTo(-52, -48); // tall crown horn tip
+    ctx.lineTo(-18, -32); // brow crest
+    ctx.lineTo(24, -22); // snout bridge
+    ctx.lineTo(38, -14); // upper fang tip
+    ctx.lineTo(20, -4); // upper jaw interior
+    ctx.lineTo(8, -1); // roaring throat
+    ctx.lineTo(32, 12); // lower jaw tip
+    ctx.lineTo(8, 22); // chin spike
+    ctx.lineTo(-24, 24); // throat ridge
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner Crimson Scales & Golden Brow Crest
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.moveTo(-58, 28);
+    ctx.lineTo(-50, -6);
+    ctx.lineTo(-22, -26);
+    ctx.lineTo(20, -18);
+    ctx.lineTo(31, -13);
+    ctx.lineTo(14, -7);
+    ctx.lineTo(2, -1);
+    ctx.lineTo(25, 11);
+    ctx.lineTo(6, 17);
+    ctx.lineTo(-24, 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Swept Molten-Gold Horns & Dorsal Spines
+    ctx.fillStyle = '#F59E0B';
+    ctx.beginPath();
+    ctx.moveTo(-72, -29);
+    ctx.lineTo(-34, -22);
+    ctx.lineTo(-46, -43);
+    ctx.lineTo(-18, -26);
+    ctx.lineTo(-26, -15);
+    ctx.lineTo(-48, -14);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sharp White-Gold Fangs inside roaring jaws
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(26, -13); ctx.lineTo(23, -5); ctx.lineTo(20, -12);
+    ctx.moveTo(16, -10); ctx.lineTo(14, -3); ctx.lineTo(11, -9);
+    ctx.moveTo(24, 10); ctx.lineTo(21, 3); ctx.lineTo(18, 9);
+    ctx.closePath();
+    ctx.fill();
+
+    // Fierce Blazing Dragon Eye Slit
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.moveTo(-6, -19);
+    ctx.lineTo(8, -17);
+    ctx.lineTo(2, -12);
+    ctx.lineTo(-9, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Blazing Forward Dragon Breath Beam & Serrated Shock Rings
+    const mouthX = 18;
+    const mouthY = -12;
+
+    // Dark flame envelope beneath additive layer
+    ctx.globalAlpha = alpha * 0.72;
+    ctx.fillStyle = '#1E0604';
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY - 12);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.55, mouthY - breathW * 1.15, mouthX + beamLen, mouthY);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.55, mouthY + breathW * 1.15, mouthX, mouthY + 12);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    // Cached warm muzzle bloom at dragon jaws
+    drawCachedGlow(
+      ctx,
+      'dragon_breath_muzzle',
+      [
+        [0, 'rgba(254, 240, 138, 0.78)'],
+        [0.45, 'rgba(249, 115, 22, 0.45)'],
+        [1, 'rgba(220, 38, 38, 0)'],
+      ],
+      mouthX + 12,
+      mouthY,
+      54
+    );
+
+    // Outer crimson-orange dragon flame torrent
+    ctx.globalAlpha = alpha * 0.9;
+    ctx.fillStyle = '#EA580C';
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY - 10);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.52, mouthY - breathW * 0.96, mouthX + beamLen, mouthY);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.52, mouthY + breathW * 0.96, mouthX, mouthY + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner molten gold dragon energy beam
+    ctx.globalAlpha = alpha * 0.95;
+    ctx.fillStyle = '#FACC15';
+    ctx.beginPath();
+    ctx.moveTo(mouthX, mouthY - 5.5);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.5, mouthY - breathW * 0.52, mouthX + beamLen * 0.94, mouthY);
+    ctx.quadraticCurveTo(mouthX + beamLen * 0.5, mouthY + breathW * 0.52, mouthX, mouthY + 5.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // White-hot center core lance
+    ctx.fillStyle = '#FFFBEB';
+    ctx.beginPath();
+    ctx.moveTo(mouthX + 2, mouthY - 2.5);
+    ctx.lineTo(mouthX + beamLen * 0.86, mouthY);
+    ctx.lineTo(mouthX + 2, mouthY + 2.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // 3 serrated forward dragon-breath shock rings + flame fang darts
+    for (let ring = 0; ring < 3; ring++) {
+      const rx = mouthX + beamLen * (0.24 + ring * 0.28);
+      const ry = breathW * (0.95 - ring * 0.14);
+      ctx.globalAlpha = alpha * (0.88 - ring * 0.14);
+      ctx.strokeStyle = ring === 1 ? '#FFFBEB' : '#FACC15';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(rx - 10, mouthY - ry);
+      ctx.lineTo(rx + 8, mouthY);
+      ctx.lineTo(rx - 10, mouthY + ry);
+      ctx.stroke();
+
+      // Forward ember fang streak
+      const fx = rx + 18 + progress * 24;
+      const fy = mouthY + (ring % 2 === 0 ? -1 : 1) * (ry * 0.75);
+      ctx.fillStyle = '#FB923C';
+      ctx.beginPath();
+      ctx.moveTo(fx + 10, fy);
+      ctx.lineTo(fx - 7, fy - 3.5);
+      ctx.lineTo(fx - 3, fy);
+      ctx.lineTo(fx - 7, fy + 3.5);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
   }
 }

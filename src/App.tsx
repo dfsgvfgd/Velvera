@@ -259,8 +259,29 @@ export default function App() {
   storySessionRef.current = storySession;
   const [storyCutscene, setStoryCutscene] = useState<StoryCutsceneState | null>(null);
   const [storyFadeOverlay, setStoryFadeOverlay] = useState(false);
+  const storyFadeTimerRef = useRef<number | null>(null);
+  const [engineError, setEngineError] = useState<string | null>(null);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
   const [isPortrait, setIsPortrait] = useState(false);
+
+  const clearStoryFade = useCallback(() => {
+    if (storyFadeTimerRef.current !== null) {
+      window.clearTimeout(storyFadeTimerRef.current);
+      storyFadeTimerRef.current = null;
+    }
+    setStoryFadeOverlay(false);
+  }, []);
+
+  const triggerStoryFade = useCallback(() => {
+    if (storyFadeTimerRef.current !== null) {
+      window.clearTimeout(storyFadeTimerRef.current);
+    }
+    setStoryFadeOverlay(true);
+    storyFadeTimerRef.current = window.setTimeout(() => {
+      storyFadeTimerRef.current = null;
+      setStoryFadeOverlay(false);
+    }, 260);
+  }, []);
 
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
     setSave((prev) => {
@@ -359,36 +380,40 @@ export default function App() {
     engineRef.current?.setMode(next);
   }, []);
 
-  const enterLobby = useCallback((room: LobbyRoomId = 'main') => {
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    setSanctumOpen(false);
-    setWeaponShopOpen(false);
-    setCatShopOpen(false);
-    setCatOffers([]);
-    setInventoryOpen(false);
-    setPendingDropItem(null);
-    setPendingSubSkill(null);
-    setSupplyChestOffer(null);
-    setSuspendedChestOffer(null);
-    setSettingsOpen(false);
-    setBgmLibraryOpen(false);
-    setCatalogOpen(false);
-    setPassivesOpen(false);
-    setStageSelectOpen(false);
-    setChestReward(null);
-    setStageDraft(null);
-    setRunSummary(null);
-    setStoryModalOpen(false);
-    setStoryCutscene(null);
-    setStorySession(null);
-    screenRef.current = 'lobby';
-    setScreen('lobby');
-    document.body.dataset.state = 'lobby';
-    engineRef.current?.enterLobby(room);
-    canvasRef.current?.focus();
-  }, []);
+  const enterLobby = useCallback(
+    (room: LobbyRoomId = 'main') => {
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+      clearStoryFade();
+      setSanctumOpen(false);
+      setWeaponShopOpen(false);
+      setCatShopOpen(false);
+      setCatOffers([]);
+      setInventoryOpen(false);
+      setPendingDropItem(null);
+      setPendingSubSkill(null);
+      setSupplyChestOffer(null);
+      setSuspendedChestOffer(null);
+      setSettingsOpen(false);
+      setBgmLibraryOpen(false);
+      setCatalogOpen(false);
+      setPassivesOpen(false);
+      setStageSelectOpen(false);
+      setChestReward(null);
+      setStageDraft(null);
+      setRunSummary(null);
+      setStoryModalOpen(false);
+      setStoryCutscene(null);
+      setStorySession(null);
+      screenRef.current = 'lobby';
+      setScreen('lobby');
+      document.body.dataset.state = 'lobby';
+      engineRef.current?.enterLobby(room);
+      canvasRef.current?.focus();
+    },
+    [clearStoryFade]
+  );
 
   const handlePlayNewGame = useCallback(() => {
     gameAudio.playClick();
@@ -415,6 +440,7 @@ export default function App() {
         document.activeElement.blur();
       }
       tryLockLandscape();
+      clearStoryFade();
       updateSave((prev) => clearSavedDungeonRun(prev));
       setSanctumOpen(false);
       setWeaponShopOpen(false);
@@ -438,7 +464,7 @@ export default function App() {
       engineRef.current?.startNewRun(stage, 1);
       canvasRef.current?.focus();
     },
-    [setGameScreen, tryLockLandscape, updateSave]
+    [clearStoryFade, setGameScreen, tryLockLandscape, updateSave]
   );
 
   const launchStoryChapterBattle = useCallback(
@@ -448,7 +474,7 @@ export default function App() {
       }
       tryLockLandscape();
       const ch = getStoryChapterDef(characterId, chapterNumber);
-      setStoryFadeOverlay(true);
+      triggerStoryFade();
       setSanctumOpen(false);
       setWeaponShopOpen(false);
       setCatShopOpen(false);
@@ -473,9 +499,8 @@ export default function App() {
         targetEndSubStage: ch.endSubStage,
       });
       canvasRef.current?.focus();
-      window.setTimeout(() => setStoryFadeOverlay(false), 260);
     },
-    [setGameScreen, tryLockLandscape]
+    [setGameScreen, triggerStoryFade, tryLockLandscape]
   );
 
   const handleOpenStoryPrologue = useCallback(
@@ -498,6 +523,7 @@ export default function App() {
 
   const handleExitStoryToChapters = useCallback(() => {
     gameAudio.playClick();
+    clearStoryFade();
     setStoryCutscene(null);
     setStorySession(null);
     setRunSummary(null);
@@ -508,7 +534,7 @@ export default function App() {
     setSupplyChestOffer(null);
     setGameScreen('title');
     setStoryModalOpen(true);
-  }, [setGameScreen]);
+  }, [clearStoryFade, setGameScreen]);
 
   const handleAdvanceStoryDialogue = useCallback(() => {
     if (!storyCutscene) return;
@@ -561,6 +587,7 @@ export default function App() {
       document.activeElement.blur();
     }
     tryLockLandscape();
+    clearStoryFade();
     setSanctumOpen(false);
     setWeaponShopOpen(false);
     setCatShopOpen(false);
@@ -582,7 +609,7 @@ export default function App() {
     setGameScreen('playing');
     engineRef.current?.resumeSavedRun(saved);
     canvasRef.current?.focus();
-  }, [setGameScreen, tryLockLandscape]);
+  }, [clearStoryFade, setGameScreen, tryLockLandscape]);
 
   const exitDungeonToLobby = useCallback(
     (saveProgress: boolean) => {
@@ -897,8 +924,7 @@ export default function App() {
           setScreen('paused');
           document.body.dataset.state = 'paused';
           engineRef.current?.setMode('paused');
-          setStoryFadeOverlay(true);
-          window.setTimeout(() => setStoryFadeOverlay(false), 260);
+          triggerStoryFade();
           setStoryCutscene({
             phase: 'outro',
             characterId: activeStory.characterId,
@@ -947,63 +973,76 @@ export default function App() {
     },
   });
 
-  // Mount isolated Canvas2D engine once
+  // Mount isolated Canvas2D engine once with safe error boundary fallback
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const engine = new DungeonEngine(canvas, saveRef.current, {
-      onHudUpdate: (h) => callbacksRef.current.onHudUpdate(h),
-      onChestReward: (st) => callbacksRef.current.onChestReward(st),
-      onTombReward: (st) => callbacksRef.current.onTombReward(st),
-      onChestChoiceOffer: (idx, opts) => callbacksRef.current.onChestChoiceOffer(idx, opts),
-      onStageDraftRequest: (ns, nss) => callbacksRef.current.onStageDraftRequest(ns, nss),
-      onMonsterKilled: (kind) => callbacksRef.current.onMonsterKilled(kind),
-      onSupplyChestLoot: (loot) => callbacksRef.current.onSupplyChestLoot(loot),
-      onInventoryFullDrop: (item) => callbacksRef.current.onInventoryFullDrop(item),
-      onOpenInventory: () => callbacksRef.current.onOpenInventory(),
-      onCatMerchantOpen: () => callbacksRef.current.onCatMerchantOpen(),
-      onLobbyInteract: (kind) => callbacksRef.current.onLobbyInteract(kind),
-      onRunEnd: (s) => callbacksRef.current.onRunEnd(s),
-      onPauseRequest: () => callbacksRef.current.onPauseRequest(),
-    });
-    engineRef.current = engine;
+    let engine: DungeonEngine | null = null;
+    try {
+      engine = new DungeonEngine(canvas, saveRef.current, {
+        onHudUpdate: (h) => callbacksRef.current.onHudUpdate(h),
+        onChestReward: (st) => callbacksRef.current.onChestReward(st),
+        onTombReward: (st) => callbacksRef.current.onTombReward(st),
+        onChestChoiceOffer: (idx, opts) => callbacksRef.current.onChestChoiceOffer(idx, opts),
+        onStageDraftRequest: (ns, nss) => callbacksRef.current.onStageDraftRequest(ns, nss),
+        onMonsterKilled: (kind) => callbacksRef.current.onMonsterKilled(kind),
+        onSupplyChestLoot: (loot) => callbacksRef.current.onSupplyChestLoot(loot),
+        onInventoryFullDrop: (item) => callbacksRef.current.onInventoryFullDrop(item),
+        onOpenInventory: () => callbacksRef.current.onOpenInventory(),
+        onCatMerchantOpen: () => callbacksRef.current.onCatMerchantOpen(),
+        onLobbyInteract: (kind) => callbacksRef.current.onLobbyInteract(kind),
+        onRunEnd: (s) => callbacksRef.current.onRunEnd(s),
+        onPauseRequest: () => callbacksRef.current.onPauseRequest(),
+      });
+      engineRef.current = engine;
+      setEngineError(null);
 
-    // Support ?autostart=1 (enters Lobby) or ?autostart=dungeon (starts Stage 1-1)
-    const params = new URLSearchParams(window.location.search);
-    const auto = params.get('autostart');
-    if (auto === '1') {
-      screenRef.current = 'lobby';
-      setScreen('lobby');
-      document.body.dataset.state = 'lobby';
-      engine.enterLobby('main');
-    } else if (
-      auto === 'enchant' ||
-      auto === 'exterior' ||
-      auto === 'exterior2' ||
-      auto === 'exterior3' ||
-      auto === 'exterior4' ||
-      auto === 'kingdom_city'
-    ) {
-      screenRef.current = 'lobby';
-      setScreen('lobby');
-      document.body.dataset.state = 'lobby';
-      engine.enterLobby(auto);
-    } else if (auto === 'dungeon') {
-      const stageParam = Math.max(1, Math.min(10, Number(params.get('stage')) || 1));
-      const subStageParam = Math.max(1, Math.min(5, Number(params.get('substage')) || 1));
-      screenRef.current = 'playing';
-      setScreen('playing');
-      document.body.dataset.state = 'playing';
-      engine.startNewRun(stageParam, subStageParam);
-    } else if (auto === 'boss') {
-      screenRef.current = 'playing';
-      setScreen('playing');
-      document.body.dataset.state = 'playing';
-      engine.startNewRun(1, 5);
+      // Support ?autostart=1 (enters Lobby) or ?autostart=dungeon (starts Stage 1-1)
+      const params = new URLSearchParams(window.location.search);
+      const auto = params.get('autostart');
+      if (auto === '1') {
+        screenRef.current = 'lobby';
+        setScreen('lobby');
+        document.body.dataset.state = 'lobby';
+        engine.enterLobby('main');
+      } else if (
+        auto === 'enchant' ||
+        auto === 'exterior' ||
+        auto === 'exterior2' ||
+        auto === 'exterior3' ||
+        auto === 'exterior4' ||
+        auto === 'kingdom_city'
+      ) {
+        screenRef.current = 'lobby';
+        setScreen('lobby');
+        document.body.dataset.state = 'lobby';
+        engine.enterLobby(auto);
+      } else if (auto === 'dungeon') {
+        const stageParam = Math.max(1, Math.min(10, Number(params.get('stage')) || 1));
+        const subStageParam = Math.max(1, Math.min(5, Number(params.get('substage')) || 1));
+        screenRef.current = 'playing';
+        setScreen('playing');
+        document.body.dataset.state = 'playing';
+        engine.startNewRun(stageParam, subStageParam);
+      } else if (auto === 'boss') {
+        screenRef.current = 'playing';
+        setScreen('playing');
+        document.body.dataset.state = 'playing';
+        engine.startNewRun(1, 5);
+      }
+    } catch (err) {
+      console.error('[DungeonEngineInitError]', err);
+      setEngineError(
+        err instanceof Error ? err.message : 'Gagal menginisialisasi Canvas2D engine'
+      );
     }
 
     return () => {
-      engine.destroy();
+      if (storyFadeTimerRef.current !== null) {
+        window.clearTimeout(storyFadeTimerRef.current);
+        storyFadeTimerRef.current = null;
+      }
+      engine?.destroy();
       engineRef.current = null;
     };
   }, []);
@@ -1332,9 +1371,7 @@ export default function App() {
     } else if (option.kind === 'run_buff') {
       engineRef.current?.applyRunBuff(option.id as RunBuffId);
     }
-    for (const debuff of stageDraft.debuffs ?? []) {
-      engineRef.current?.applyRunDebuff(debuff.id);
-    }
+    engineRef.current?.replaceRunDebuffs((stageDraft.debuffs ?? []).map((d) => d.id));
     const { nextStage, nextSubStage } = stageDraft;
     setStageDraft(null);
     screenRef.current = 'playing';
@@ -1543,6 +1580,7 @@ export default function App() {
         }}
         onGoToMainMenu={() => {
           gameAudio.playClick();
+          clearStoryFade();
           setSettingsOpen(false);
           setBgmLibraryOpen(false);
           setCatalogOpen(false);
@@ -2007,6 +2045,34 @@ export default function App() {
           >
             Landscape Mode
           </button>
+        </div>
+      )}
+      {engineError && (
+        <div
+          data-testid="engine-error-fallback"
+          role="alert"
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-[#09090E]/95 text-[#F8FAFC]"
+        >
+          <div className="df-modal-frame w-full max-w-md rounded-md p-5 space-y-3 text-center">
+            <div className="font-display text-base font-bold text-[#FACC15]">
+              {language === 'en' ? 'Display Engine Recovery' : 'Pemulihan Tampilan Game'}
+            </div>
+            <p className="text-xs text-[#CBD5E1] leading-relaxed">
+              {language === 'en'
+                ? 'The game canvas encountered a rendering initialization error. Your saved progress is safe.'
+                : 'Layar permainan mengalami kendala inisialisasi grafis. Progres tersimpan Anda tetap aman.'}
+            </p>
+            <div className="px-3 py-2 rounded bg-[#121420] border border-[#33384D] font-mono-num text-[10.5px] text-[#FCA5A5] break-words">
+              {engineError}
+            </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 text-xs font-bold rounded bg-[#7E22CE] hover:bg-[#9333EA] border border-[#C084FC]/70 text-white cursor-pointer"
+            >
+              {language === 'en' ? 'Reload Game' : 'Muat Ulang Game'}
+            </button>
+          </div>
         </div>
       )}
       <UpdateBannerModal language={language} />
