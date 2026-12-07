@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BladeStyleId, PullRecord, SaveData } from './types';
 import {
+  ALL_CHARACTER_IDS,
   ALL_MOBILE_BUTTON_IDS,
   clearSavedDungeonRun,
   createInitialSaveData,
@@ -19,6 +20,7 @@ import {
   persistSaveData,
   resetMobileControlsStorage,
   resetSaveData,
+  SAVE_STORAGE_KEY,
   sanitizeSavedDungeonRun,
   saveActiveRunToSaveData,
 } from './storage';
@@ -45,6 +47,7 @@ import {
   DAILY_LOGIN_REWARDS,
   DAILY_QUESTS,
   EVENT_BANNERS,
+  FEATURED_CHARACTER,
   filterAndSortPullRecords,
   GACHA_COST_SINGLE,
   GACHA_COST_TEN,
@@ -158,6 +161,19 @@ import {
   MONSTER_SHEET_PATH,
   MONSTER_SHEET_WIDTH,
 } from '../engine/monsterAssets';
+import {
+  computeRenBlinkVisualX,
+  getRenBasicAtk24GridPos,
+  getRenBlink24GridPos,
+  REN_BASIC_ATK_SHEET_24_PATH,
+  REN_BASIC_ATK_VFX_SHEET_24_PATH,
+  REN_BLINK_SHEET_24_PATH,
+  REN_BLINK_VFX_SHEET_24_PATH,
+  REN_SHEET24_FRAME_COUNT,
+  resolveRenBasicAtkFrame,
+  resolveRenBlinkFrame,
+  resolveRenSheet24FrameIndex,
+} from '../engine/ren24Assets';
 import { acquirePooledSlot, VisualPool } from '../engine/particlePool';
 import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
 import {
@@ -227,6 +243,7 @@ import {
   LUNA_SKILL_ICON_PATHS,
 } from '../engine/lunaAssets';
 import {
+  getRenRun24GridPos,
   getSheetPoseKey,
   LYRA_CHI_AURA_PATH,
   LYRA_CHI_WAVE_PATH,
@@ -243,7 +260,11 @@ import {
   REN_PASSIVE_ICON_PATHS,
   REN_PORTRAIT_PATH,
   REN_POSE_PATHS,
+  REN_RUN_FRAME_COUNT,
+  REN_RUN_SHEET_24_PATH,
+  REN_RUN_STRIDE_PX,
   REN_SKILL_ICON_PATHS,
+  resolveRenMoveFrame,
   SERAPHINA_MAGIC_WAVE_PATH,
   SERAPHINA_PORTRAIT_PATH,
   SERAPHINA_POSE_PATHS,
@@ -256,6 +277,18 @@ import {
   computeTargetCameraY,
   computeViewportCameraFit,
 } from './cameraView';
+import {
+  clampCanvasBackingSize,
+  computeLobbyTransitionAlpha,
+  computeSafeSrcRect,
+  createFramePacingState,
+  createIdleLobbyTransition,
+  LOBBY_TRANSITION_WATCHDOG_SEC,
+  MAX_FRAME_DT_SEC,
+  stepFramePacing,
+  stepLobbyTransition,
+  TARGET_RENDER_FPS,
+} from './canvasSafety';
 
 test('gacha hard pity guarantees SSR across unified 6-hero pool and resets pity to 0', () => {
   const base = createInitialSaveData();
@@ -3153,7 +3186,7 @@ test('per-character Story Mode campaigns cover Velvera, Ren, Lyra, Lyria, and Lu
 });
 
 test('57. Velvera 24-frame running sheet mapping, stride sync & total removal of walking state', () => {
-  assert.equal(VELVERA_RUN_SHEET_24_PATH, './assets/aistudio/image_a01c93b9.png');
+  assert.equal(VELVERA_RUN_SHEET_24_PATH, './assets/aistudio/image_62d66113.png');
   assert.equal(VELVERA_RUN_FRAME_COUNT, 24);
   assert.equal(VELVERA_RUN_24_PHASES.length, 24);
   assert.ok(VELVERA_RUN_STRIDE_PX > 0 && HERO_RUN_STRIDE_PX > 0);
@@ -3331,6 +3364,293 @@ test('60. Lyra Dragon Kick VFX pool, Ren preservation, straight monster projecti
   }
 });
 
+test('61. Ren 24-frame running sheet mapping, stride synchronization, and non-walking ground movement', () => {
+  assert.equal(REN_RUN_SHEET_24_PATH, './assets/aistudio/image_45d1fb5c.png');
+  assert.equal(REN_RUN_FRAME_COUNT, 24);
+  assert.ok(REN_RUN_STRIDE_PX > 0);
 
+  // Walking pose & dash slide never route to Ren's 24-frame running grid
+  assert.equal(getRenRun24GridPos('walk0'), null);
+  assert.equal(getRenRun24GridPos('idle0'), null);
+  assert.equal(getRenRun24GridPos('dash'), null);
 
+  // All 24 frames resolve cleanly across the 4x6 grid
+  for (let i = 0; i < REN_RUN_FRAME_COUNT; i++) {
+    const f = `run${i}`;
+    assert.deepEqual(getRenRun24GridPos(f), {
+      index: i,
+      row: Math.floor(i / 6),
+      col: i % 6,
+    });
+    assert.equal(getSheetPoseKey(f), 'run');
+  }
 
+  // Distance-synced stride progression cycles smoothly from run0..run23 and wraps back to run0
+  const frames: string[] = [];
+  for (let s = 0; s < REN_RUN_FRAME_COUNT; s++) {
+    frames.push(resolveRenMoveFrame(s * REN_RUN_STRIDE_PX + 1));
+  }
+  assert.equal(frames[0], 'run0');
+  assert.equal(frames[23], 'run23');
+  assert.equal(resolveRenMoveFrame(REN_RUN_FRAME_COUNT * REN_RUN_STRIDE_PX), 'run0');
+  assert.equal(resolveRenMoveFrame(Number.NaN), 'run0');
+});
+
+test('62. Anti-white-screen canvas/transition guards and 30 FPS mobile frame pacing', () => {
+  // Invalid / NaN / extreme mobile DPR values always clamp into safe GPU bounds
+  const mobileHighDpr = clampCanvasBackingSize(844, 390, 4, 2_200_000, 2048);
+  assert.ok(mobileHighDpr.backingW > 0 && mobileHighDpr.backingW <= 2048);
+  assert.ok(mobileHighDpr.backingH > 0 && mobileHighDpr.backingH <= 2048);
+  assert.ok(mobileHighDpr.backingW * mobileHighDpr.backingH <= 2_200_000);
+  assert.ok(mobileHighDpr.dpr <= 1.25);
+
+  const invalidSize = clampCanvasBackingSize(Number.NaN, -50, Number.POSITIVE_INFINITY);
+  assert.ok(invalidSize.cssW >= 320 && invalidSize.cssH >= 240);
+  assert.ok(Number.isFinite(invalidSize.effectiveDprX) && invalidSize.effectiveDprX > 0);
+
+  const nanCam = computeViewportCameraFit(0, Number.NaN, 1200, 720);
+  assert.ok(Number.isFinite(nanCam.scale) && nanCam.scale > 0);
+  assert.ok(Number.isFinite(nanCam.visibleWorldW) && nanCam.visibleWorldW > 0);
+
+  // Source rect clipping rejects zero/NaN rects and clamps overhanging source rects safely
+  assert.equal(computeSafeSrcRect(0, 100, 0, 0, 10, 10), null);
+  assert.equal(computeSafeSrcRect(100, 100, Number.NaN, 0, 10, 10), null);
+  assert.deepEqual(computeSafeSrcRect(100, 100, -5, 10, 50, 120), {
+    sx: 0,
+    sy: 10,
+    sw: 45,
+    sh: 90,
+  });
+
+  // Transition watchdog clears stuck overlays cleanly back to alpha 0
+  assert.equal(computeLobbyTransitionAlpha('fade_out', 0, true), 0);
+  assert.equal(computeLobbyTransitionAlpha('hold', 0.6, true), 1);
+  assert.equal(computeLobbyTransitionAlpha('hold', LOBBY_TRANSITION_WATCHDOG_SEC + 0.1, true), 0);
+
+  let tr = {
+    ...createIdleLobbyTransition(),
+    active: true,
+    phase: 'fade_out' as const,
+    targetRoom: 'exterior' as const,
+  };
+  const stepHold = stepLobbyTransition({ ...tr, timer: 0.45 }, 0.05);
+  assert.equal(stepHold.shouldSwapRoom, true);
+  assert.equal(stepHold.next.phase, 'hold');
+  let cur = stepHold.next;
+  let finished = false;
+  for (let i = 0; i < 20 && !finished; i++) {
+    const res = stepLobbyTransition(cur, 0.05);
+    cur = res.next;
+    finished = res.finished;
+  }
+  assert.equal(finished, true);
+  assert.equal(cur.active, false);
+  assert.equal(cur.phase, 'none');
+
+  const watchdogReset = stepLobbyTransition({ ...stepHold.next, timer: LOBBY_TRANSITION_WATCHDOG_SEC }, 0.016);
+  assert.equal(watchdogReset.finished, true);
+  assert.equal(watchdogReset.next.active, false);
+
+  // 30 FPS frame pacing renders frame 1 immediately, skips 60Hz intermediate 16ms tick, renders at ~33ms, and clamps dt
+  assert.equal(TARGET_RENDER_FPS, 30);
+  let pacing = createFramePacingState();
+  const f1 = stepFramePacing(pacing, 1000, 30);
+  assert.equal(f1.shouldRender, true);
+  assert.ok(Math.abs(f1.dt - 1 / 30) < 1e-4);
+  pacing = f1.next;
+
+  const skipped16ms = stepFramePacing(pacing, 1016.6, 30);
+  assert.equal(skipped16ms.shouldRender, false);
+
+  const rendered33ms = stepFramePacing(pacing, 1033.3, 30);
+  assert.equal(rendered33ms.shouldRender, true);
+  assert.ok(rendered33ms.dt > 0.025 && rendered33ms.dt <= MAX_FRAME_DT_SEC);
+  pacing = rendered33ms.next;
+
+  // Tab switch 5000ms gap clamps dt safely without spiral-of-death
+  const afterTabSwitch = stepFramePacing(pacing, 6033.3, 30);
+  assert.equal(afterTabSwitch.shouldRender, true);
+  assert.equal(afterTabSwitch.dt, MAX_FRAME_DT_SEC);
+});
+
+test('63. Ren 24-frame Blink & Basic Attack character + pure VFX sheets, interpolation, and pooled tracking work accurately', () => {
+  assert.equal(REN_BLINK_SHEET_24_PATH, './assets/aistudio/image_5fde8bc7.png');
+  assert.equal(REN_BASIC_ATK_SHEET_24_PATH, './assets/aistudio/image_07ad29ca.png');
+  assert.equal(REN_BLINK_VFX_SHEET_24_PATH, './assets/aistudio/image_af25221f.png');
+  assert.equal(REN_BASIC_ATK_VFX_SHEET_24_PATH, './assets/aistudio/image_52ca6a64.png');
+  assert.equal(REN_SHEET24_FRAME_COUNT, 24);
+
+  // Grid resolution across all 24 Blink & Basic Attack frames (4x6 layout)
+  for (let i = 0; i < REN_SHEET24_FRAME_COUNT; i++) {
+    const bf = `blink_seq_${i}`;
+    const af = `ren_atk_${i}`;
+    assert.deepEqual(getRenBlink24GridPos(bf), {
+      index: i,
+      row: Math.floor(i / 6),
+      col: i % 6,
+    });
+    assert.deepEqual(getRenBasicAtk24GridPos(af), {
+      index: i,
+      row: Math.floor(i / 6),
+      col: i % 6,
+    });
+    assert.equal(getSheetPoseKey(bf), 'special');
+    assert.equal(getSheetPoseKey(af), 'slash');
+  }
+
+  // Clamped progress resolves cleanly across 0..23
+  assert.equal(resolveRenSheet24FrameIndex(-0.5), 0);
+  assert.equal(resolveRenSheet24FrameIndex(Number.NaN), 0);
+  assert.equal(resolveRenSheet24FrameIndex(0.9999), 23);
+  assert.equal(resolveRenBlinkFrame(0), 'blink_seq_0');
+  assert.equal(resolveRenBlinkFrame(0.5), 'blink_seq_12');
+  assert.equal(resolveRenBlinkFrame(1.2), 'blink_seq_23');
+  assert.equal(resolveRenBasicAtkFrame(0), 'ren_atk_0');
+  assert.equal(resolveRenBasicAtkFrame(0.35), 'ren_atk_8');
+  assert.equal(resolveRenBasicAtkFrame(1.0), 'ren_atk_23');
+
+  // Shared Blink X interpolation holds origin during prep (frames 1..4), sweeps across 5..10, and locks destination at 11..24
+  assert.equal(computeRenBlinkVisualX(200, 465, 0.1), 200);
+  const midX = computeRenBlinkVisualX(200, 465, 0.292);
+  assert.ok(midX > 200 && midX < 465);
+  assert.equal(computeRenBlinkVisualX(200, 465, 0.45), 465);
+  assert.equal(computeRenBlinkVisualX(200, 465, 1), 465);
+
+  // SkillVfxPool keeps ren_basic_atk_sheet_vfx foot-locked and ren_blink_sheet_vfx target-foot-locked within fixed capacity
+  const pool = new SkillVfxPool(2);
+  pool.spawn({
+    kind: 'ren_basic_atk_sheet_vfx',
+    x: 100,
+    y: 500,
+    tx: 100,
+    ty: 500,
+    facing: 1,
+    radius: 88,
+    angle: 0,
+    maxLife: 0.38,
+    color: '#F59E0B',
+    coreColor: '#FEF9C3',
+    accentColor: '#DC2626',
+    orbitCount: 1,
+    followPlayer: true,
+    trackTargetToPlayer: false,
+  });
+  pool.spawn({
+    kind: 'ren_blink_sheet_vfx',
+    x: 100,
+    y: 500,
+    tx: 365,
+    ty: 500,
+    facing: 1,
+    radius: 96,
+    angle: 0,
+    maxLife: 0.42,
+    color: '#F59E0B',
+    coreColor: '#FEF08A',
+    accentColor: '#DC2626',
+    orbitCount: 4,
+    followPlayer: false,
+    trackTargetToPlayer: true,
+  });
+  pool.update(0.1, 390, 460, 500);
+  assert.equal(pool.items[0].x, 390);
+  assert.equal(pool.items[0].y, 500); // foot Y preserved, not center Y 460
+  assert.equal(pool.items[1].x, 100); // origin stays anchored
+  assert.equal(pool.items[1].tx, 390);
+  assert.equal(pool.items[1].ty, 500);
+  assert.equal(pool.items.length, 2);
+
+  // Ren balance & identity remain preserved
+  assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
+  const renSave: SaveData = {
+    ...createInitialSaveData(),
+    selectedCharacter: 'ren',
+    renUnlocked: true,
+  };
+  const renStats = computePlayerStats(renSave);
+  assert.equal(renStats.maxHp, 1);
+  assert.equal(renStats.maxMp, 999);
+});
+
+test('64. New Game starter selection unlocks strictly 1 hero, persists across reload, and leaves others in Gacha pool', () => {
+  // Choosing any starter hero unlocks only that 1 character and keeps all other 5 locked
+  for (const starter of ALL_CHARACTER_IDS) {
+    const initSave = createInitialSaveData(starter);
+    assert.equal(initSave.selectedCharacter, starter);
+    assert.equal(isCharacterUnlocked(initSave, starter), true);
+    const unlockedList = ALL_CHARACTER_IDS.filter((id) => isCharacterUnlocked(initSave, id));
+    assert.deepEqual(unlockedList, [starter]);
+    if (starter !== 'velvera') {
+      assert.equal(initSave.velveraUnlocked, false);
+    }
+  }
+
+  // Distinct Lyria vs Lyra roster metadata
+  assert.equal(CHARACTER_ROSTER.lyria.name, 'Lyria');
+  assert.equal(CHARACTER_ROSTER.lyra.name, 'Lyra');
+
+  // Mock localStorage reload preserves a non-Velvera starter (e.g. Lyria) without resetting to Velvera
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+    },
+  };
+
+  try {
+    const starterSave = resetSaveData('lyria');
+    assert.equal(starterSave.selectedCharacter, 'lyria');
+    assert.equal(starterSave.lyriaUnlocked, true);
+    assert.equal(starterSave.velveraUnlocked, false);
+    assert.ok(store.has(SAVE_STORAGE_KEY));
+
+    const reloaded = loadSaveData();
+    assert.equal(reloaded.selectedCharacter, 'lyria');
+    assert.equal(reloaded.lyriaUnlocked, true);
+    assert.equal(reloaded.velveraUnlocked, false);
+
+    // Gacha pool contains all 6 SSR heroes; hard pity index 0 unlocks Velvera while keeping Lyria unlocked
+    assert.equal(ALL_SSR_HERO_POOL[0].id, FEATURED_CHARACTER.id);
+    const pulledVelvera = performSinglePull(
+      { ...reloaded, gems: 1600, pityCount: HARD_PITY_LIMIT - 1 },
+      { rng: () => 0.01, now: 50000 }
+    );
+    assert.equal(pulledVelvera.record.itemId, FEATURED_CHARACTER.id);
+    assert.equal(pulledVelvera.record.isDuplicate, false);
+    assert.equal(pulledVelvera.nextSave.velveraUnlocked, true);
+    assert.equal(pulledVelvera.nextSave.velveraAwakening, 0);
+    assert.equal(pulledVelvera.nextSave.lyriaUnlocked, true);
+
+    // Subsequent duplicate starter SSR pull grants Awakening +1 without resetting unlocked status
+    const pulledLyriaDup = performSinglePull(
+      { ...pulledVelvera.nextSave, pityCount: HARD_PITY_LIMIT - 1 },
+      { rng: () => 4.5 / 6, now: 51000 }
+    );
+    assert.equal(pulledLyriaDup.record.isDuplicate, true);
+    assert.equal(pulledLyriaDup.nextSave.lyriaUnlocked, true);
+    assert.equal(pulledLyriaDup.nextSave.lyriaAwakening, 1);
+    assert.equal(pulledLyriaDup.nextSave.velveraUnlocked, true);
+
+    // Even non-SSR pulls preserve chosen starter and Gacha unlocks cumulatively
+    const nonSsrPull = performSinglePull(
+      { ...pulledLyriaDup.nextSave, pityCount: 0 },
+      { rng: () => 0.99, now: 52000 }
+    );
+    assert.equal(nonSsrPull.nextSave.lyriaUnlocked, true);
+    assert.equal(nonSsrPull.nextSave.velveraUnlocked, true);
+    assert.equal(nonSsrPull.nextSave.lunaUnlocked, false);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});

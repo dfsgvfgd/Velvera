@@ -49,11 +49,11 @@ export const VELVERA_POSE_PATHS: Record<VelveraPoseKey, string> = {
   sweep: './assets/velvera/pose_sweep.png',
 };
 
-export const VELVERA_RUN_SHEET_24_PATH = './assets/aistudio/image_a01c93b9.png';
+export const VELVERA_RUN_SHEET_24_PATH = './assets/aistudio/image_62d66113.png';
 export const VELVERA_RUN_CELL_W = 360;
 export const VELVERA_RUN_CELL_H = 300;
 export const VELVERA_RUN_FRAME_COUNT = 24;
-export const VELVERA_RUN_STRIDE_PX = 8;
+export const VELVERA_RUN_STRIDE_PX = 11;
 export const VELVERA_RUN_SPEED = 365;
 export const HERO_RUN_STRIDE_PX = 21;
 
@@ -175,27 +175,27 @@ export function resolveVelveraMoveFrame(runDist: number): VelveraRunFrameName {
   return `run${step}` as VelveraRunFrameName;
 }
 
-// 4x6 grid geometry in public/assets/aistudio/image_a01c93b9.png (1024x764)
+// 4x6 grid geometry in public/assets/aistudio/image_62d66113.png (1200x896)
 const RUN24_COL_BOUNDS: ReadonlyArray<readonly [number, number]> = [
-  [0, 171],
-  [174, 341],
-  [344, 510],
-  [513, 680],
-  [683, 849],
-  [852, 1023],
+  [31, 216],
+  [217, 402],
+  [403, 591],
+  [592, 788],
+  [789, 974],
+  [975, 1152],
 ];
 const RUN24_ROW_BOUNDS: ReadonlyArray<readonly [number, number]> = [
-  [35, 202],
-  [207, 373],
-  [378, 544],
-  [549, 724],
+  [0, 218],
+  [219, 440],
+  [441, 661],
+  [662, 884],
 ];
-const RUN24_SCALE = 1.62;
+const RUN24_SCALE = 1.38;
 const RUN24_TORSO_ANCHOR_X = 184;
 const RUN24_FOOT_ANCHOR_Y = 292;
-const BG_R = 183;
-const BG_G = 192;
-const BG_B = 201;
+const BG_R = 178;
+const BG_G = 185;
+const BG_B = 189;
 
 function maxBgDiff(r: number, g: number, b: number): number {
   const dr = r > BG_R ? r - BG_R : BG_R - r;
@@ -309,10 +309,11 @@ function extractRun24Cell(sheetImg: HTMLImageElement, index: number): HTMLCanvas
     }
   }
 
-  // Strip bottom-right corner frame number (1..24) cleanly
-  const digitW = index >= 9 ? 20 : 15;
-  for (let ly = ch - 18; ly < ch; ly++) {
-    for (let lx = cw - 1 - digitW; lx < cw; lx++) {
+  // Top-left corner frame numbers (1..24) in image_62d66113.png sit isolated in (lx <= 44, ly <= 36).
+  // Mark pixels inside the top-left digit band ONLY if they don't reach below ly=38, leaving connected hero art intact.
+  const digitW = index >= 9 ? 44 : 28;
+  for (let ly = 0; ly < Math.min(ch, 37); ly++) {
+    for (let lx = 0; lx < Math.min(cw, digitW); lx++) {
       isBg[ly * cw + lx] = 1;
     }
   }
@@ -411,7 +412,7 @@ function extractRun24Cell(sheetImg: HTMLImageElement, index: number): HTMLCanvas
       continue;
     }
     if (cid !== bestCompId) {
-      // Discard row labels, ticks, and stray edge dots while allowing genuine tiny sparks inside the lower body box
+      // Discard stray edge ticks & top-left frame numbers while preserving tiny enclosed highlights inside body bounds
       const insideLowerBody =
         compSizes[cid] <= 24 &&
         compMinX[cid] >= bestMinX &&
@@ -541,8 +542,9 @@ function extractRun24Cell(sheetImg: HTMLImageElement, index: number): HTMLCanvas
   const dstH = Math.round(cropH * RUN24_SCALE);
   if (dstW <= 0 || dstH <= 0) return null;
   const relTorsoX = (bodyCenterX - fMinX) * RUN24_SCALE;
-  const phase = VELVERA_RUN_24_PHASES[index];
-  const flightLift = phase === 'flight' || phase === 'flight_2' ? (index === 11 ? 1 : 3) : 0;
+  const isFlightPeak = index === 10 || index === 11 || index === 19 || index === 20;
+  const isPushOff = index === 9 || index === 14 || index === 21;
+  const flightLift = isFlightPeak ? 3 : isPushOff ? 1 : 0;
   const dstX = Math.round(RUN24_TORSO_ANCHOR_X - relTorsoX);
   const dstY = Math.round(RUN24_FOOT_ANCHOR_Y - flightLift - dstH);
 

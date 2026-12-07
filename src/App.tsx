@@ -23,6 +23,7 @@ import {
   StoryModeModal,
   type StoryCutsceneState,
 } from './components/StoryModal';
+import { StarterSelectModal } from './components/StarterSelectModal';
 import { TitleScreen } from './components/TitleScreen';
 import { WeaponShopModal } from './components/WeaponShopModal';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -250,6 +251,7 @@ export default function App() {
   } | null>(null);
   const [runSummary, setRunSummary] = useState<RunSummary | null>(null);
   const [storyModalOpen, setStoryModalOpen] = useState(false);
+  const [starterSelectOpen, setStarterSelectOpen] = useState(false);
   const [storySelectedHeroId, setStorySelectedHeroId] = useState<CharacterId>('velvera');
   const [storySession, setStorySession] = useState<{
     characterId: CharacterId;
@@ -404,6 +406,7 @@ export default function App() {
       setStageDraft(null);
       setRunSummary(null);
       setStoryModalOpen(false);
+      setStarterSelectOpen(false);
       setStoryCutscene(null);
       setStorySession(null);
       screenRef.current = 'lobby';
@@ -418,14 +421,32 @@ export default function App() {
   const handlePlayNewGame = useCallback(() => {
     gameAudio.playClick();
     tryLockLandscape();
-    const fresh = resetSaveData();
-    saveRef.current = fresh;
-    setSave(fresh);
-    setHasSave(true);
-    gameAudio.setAudioSettings(fresh.audioSettings);
-    engineRef.current?.updateSaveData(fresh);
-    enterLobby('main');
-  }, [enterLobby, tryLockLandscape]);
+    setStarterSelectOpen(true);
+  }, [tryLockLandscape]);
+
+  const handleConfirmNewGame = useCallback(
+    (starterId: CharacterId) => {
+      gameAudio.playChestOrGacha(true);
+      tryLockLandscape();
+      const keepLanguage: LanguageCode = saveRef.current.language ?? 'id';
+      const baseFresh = resetSaveData(starterId);
+      const fresh: SaveData =
+        keepLanguage === baseFresh.language ? baseFresh : { ...baseFresh, language: keepLanguage };
+      if (fresh !== baseFresh) {
+        persistSaveData(fresh);
+      }
+      saveRef.current = fresh;
+      setSave(fresh);
+      setHasSave(true);
+      setLatestPulls([]);
+      setStorySelectedHeroId(starterId);
+      setStarterSelectOpen(false);
+      gameAudio.setAudioSettings(fresh.audioSettings);
+      engineRef.current?.updateSaveData(fresh);
+      enterLobby('main');
+    },
+    [enterLobby, tryLockLandscape]
+  );
 
   const handleContinue = useCallback(() => {
     if (!hasSave) return;
@@ -1059,6 +1080,7 @@ export default function App() {
     passivesOpen ||
     stageSelectOpen ||
     storyModalOpen ||
+    starterSelectOpen ||
     Boolean(storyCutscene) ||
     Boolean(chestReward) ||
     Boolean(stageDraft) ||
@@ -1467,6 +1489,17 @@ export default function App() {
           }}
         />
       )}
+
+      {/* New Game Starter Hero Selection Modal */}
+      <StarterSelectModal
+        open={screen === 'title' && starterSelectOpen}
+        language={language}
+        onConfirm={handleConfirmNewGame}
+        onCancel={() => {
+          gameAudio.playClick();
+          setStarterSelectOpen(false);
+        }}
+      />
 
       {/* Playable Fantasy Temple Lobby HUD */}
       {screen === 'lobby' && (

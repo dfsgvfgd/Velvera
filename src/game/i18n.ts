@@ -162,6 +162,13 @@ export interface UiStrings {
   dailyQuestClaimedBadge: string;
   heroLockedBadge: string;
   heroUnlockGachaBtn: string;
+  starterModalTitle: string;
+  starterModalSubtitle: string;
+  starterSelectedTag: string;
+  starterPickTag: string;
+  starterConfirmBtn: string;
+  starterCancelBtn: string;
+  starterGachaNote: string;
   settingsButtonScale: string;
   settingsSelectedButton: string;
   settingsApplyAllOpacity: string;
@@ -406,6 +413,13 @@ const ID_STRINGS: UiStrings = {
   dailyQuestClaimedBadge: 'Diklaim',
   heroLockedBadge: 'Terkunci · Gacha',
   heroUnlockGachaBtn: 'Buka di Gacha',
+  starterModalTitle: 'PILIH KARAKTER AWAL',
+  starterModalSubtitle: 'Pilih 1 karakter untuk langsung dibuka dan dimainkan. Karakter lain dibuka lewat Summon Gacha.',
+  starterSelectedTag: 'Dipilih',
+  starterPickTag: 'Pilih',
+  starterConfirmBtn: 'Mulai dengan',
+  starterCancelBtn: 'Batal',
+  starterGachaNote: '5 karakter lainnya berstatus Terkunci dan masuk ke pool Summon Gacha.',
   settingsButtonScale: 'Ukuran Tombol',
   settingsSelectedButton: 'Tombol Dipilih',
   settingsApplyAllOpacity: 'Terapkan ke Semua',
@@ -646,6 +660,13 @@ const EN_STRINGS: UiStrings = {
   dailyQuestClaimedBadge: 'Claimed',
   heroLockedBadge: 'Locked · Gacha',
   heroUnlockGachaBtn: 'Get in Gacha',
+  starterModalTitle: 'CHOOSE STARTER HERO',
+  starterModalSubtitle: 'Pick 1 character to unlock and play right away. Remaining heroes unlock via Summon Gacha.',
+  starterSelectedTag: 'Selected',
+  starterPickTag: 'Pick',
+  starterConfirmBtn: 'Start with',
+  starterCancelBtn: 'Cancel',
+  starterGachaNote: 'The other 5 heroes start Locked and join the Summon Gacha pool.',
   settingsButtonScale: 'Button Size',
   settingsSelectedButton: 'Selected Button',
   settingsApplyAllOpacity: 'Apply to All',

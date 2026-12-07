@@ -123,15 +123,29 @@ import {
 import {
   clampCanvasBackingSize,
   computeLobbyTransitionAlpha,
+  createFramePacingState,
   createIdleLobbyTransition,
   safeCreateOffscreenCanvas,
   safeDrawImage,
   safeDrawImageSliced,
+  stepFramePacing,
   stepLobbyTransition,
+  TARGET_RENDER_FPS,
+  type FramePacingState,
   type LobbyTransitionState,
 } from '../game/canvasSafety';
 import { gameAudio, type BgmTrackId } from './audio';
-import { preloadAllHeroSheetImages } from './heroSheetAssets';
+import {
+  preloadAllHeroSheetImages,
+  REN_RUN_FRAME_COUNT,
+  REN_RUN_STRIDE_PX,
+  resolveRenMoveFrame,
+} from './heroSheetAssets';
+import {
+  computeRenBlinkVisualX,
+  resolveRenBasicAtkFrame,
+  resolveRenBlinkFrame,
+} from './ren24Assets';
 import { preloadLunaImages } from './lunaAssets';
 import { subscribeMonsterAssetsReady } from './monsterAssets';
 import {
@@ -391,6 +405,7 @@ export class DungeonEngine {
   private lobbyRoom: LobbyRoomId = 'main';
   private rafId = 0;
   private lastTime = 0;
+  private framePacing: FramePacingState = createFramePacingState();
   private resizeObserver: ResizeObserver | null = null;
   private viewW = 1280;
   private viewH = 680;
@@ -508,6 +523,8 @@ export class DungeonEngine {
   private demonStepAfterimageAcc = 0;
   private demonStepHitIds = new Set<number>();
   private renBlinkHitIds = new Set<number>();
+  private renBlinkStartX = 0;
+  private renBlinkEndX = 0;
   private enemyScratch: EnemyEntity[] = [];
   private cachedLobbyRoomKey: LobbyRoomId | null = null;
   private cachedLobbyLang: string | null = null;
@@ -1241,6 +1258,7 @@ export class DungeonEngine {
       this.clearHeldInputs();
     } else if (this.mode === 'playing' || this.mode === 'lobby') {
       this.lastTime = performance.now();
+      this.framePacing = createFramePacingState();
       this.ensureLoopRunning();
     }
   }
@@ -1937,6 +1955,7 @@ export class DungeonEngine {
       }
     } else if (!this.modalPaused && (this.mode === 'playing' || this.mode === 'lobby')) {
       this.lastTime = performance.now();
+      this.framePacing = createFramePacingState();
       this.ensureLoopRunning();
     }
   };
@@ -2340,13 +2359,10 @@ export class DungeonEngine {
   private startLoop(): void {
     this.loopActive = true;
     this.lastTime = performance.now();
+    this.framePacing = createFramePacingState();
     const tick = (now: number) => {
       if (!this.loopActive) return;
       try {
-        const rawDt = Math.max(0, (now - this.lastTime) / 1000);
-        this.lastTime = now;
-        const dt = Math.min(rawDt, 0.05);
-
         if (this.modalPaused) {
           if (!this.pausedFrameRendered) {
             this.render();
@@ -2356,28 +2372,39 @@ export class DungeonEngine {
           return;
         }
 
-        if (this.mode === 'playing') {
-          this.pausedFrameRendered = false;
-          this.ambientTime += dt;
-          this.updateWeather(dt);
-          this.updatePlaying(dt);
-          this.render();
-        } else if (this.mode === 'lobby') {
-          this.pausedFrameRendered = false;
-          this.ambientTime += dt;
-          if (this.dummyLastHitAt >= 0) {
-            this.dummyIdleSec += Math.min(rawDt, 0.5);
-          }
-          this.updateWeather(dt);
-          this.updateLobby(dt);
-          this.render();
-        } else {
+        if (this.mode !== 'playing' && this.mode !== 'lobby') {
           if (!this.pausedFrameRendered) {
             this.render();
             this.pausedFrameRendered = true;
           }
           this.loopActive = false;
           return;
+        }
+
+        const pacing = stepFramePacing(this.framePacing, now, TARGET_RENDER_FPS);
+        if (!pacing.shouldRender) {
+          this.rafId = requestAnimationFrame(tick);
+          return;
+        }
+
+        this.framePacing = pacing.next;
+        this.lastTime = now;
+        const dt = pacing.dt;
+        const rawDt = pacing.rawDt;
+        this.pausedFrameRendered = false;
+        this.ambientTime += dt;
+
+        if (this.mode === 'playing') {
+          this.updateWeather(dt);
+          this.updatePlaying(dt);
+          this.render();
+        } else {
+          if (this.dummyLastHitAt >= 0) {
+            this.dummyIdleSec += Math.min(rawDt, 0.5);
+          }
+          this.updateWeather(dt);
+          this.updateLobby(dt);
+          this.render();
         }
       } catch (err) {
         if (now - this.loopErrorLoggedAt > 2000) {
@@ -2441,10 +2468,15 @@ export class DungeonEngine {
       targetTilt = this.save.selectedCharacter === 'ren' ? 0.05 : 0.12;
       targetFloatY = this.save.selectedCharacter === 'witch' || this.save.selectedCharacter === 'lyria' ? -4 : -1.5;
     } else if (this.slashTimer > 0) {
-      const progress = 1 - this.slashTimer / Math.max(0.01, this.slashMaxTimer);
-      const arc = Math.sin(progress * Math.PI);
-      targetTilt = (this.comboStep === 2 ? -0.08 : this.comboStep === 3 ? 0.12 : 0.08) * arc;
-      targetFloatY = -2.5 * arc;
+      if (this.save.selectedCharacter === 'ren') {
+        targetTilt = 0;
+        targetFloatY = 0;
+      } else {
+        const progress = 1 - this.slashTimer / Math.max(0.01, this.slashMaxTimer);
+        const arc = Math.sin(progress * Math.PI);
+        targetTilt = (this.comboStep === 2 ? -0.08 : this.comboStep === 3 ? 0.12 : 0.08) * arc;
+        targetFloatY = -2.5 * arc;
+      }
     } else if (this.skillAnim) {
       const p = 1 - this.skillAnim.timer / Math.max(0.01, this.skillAnim.duration);
       const bell = Math.sin(p * Math.PI);
@@ -2452,7 +2484,7 @@ export class DungeonEngine {
         targetTilt = 0.08 * bell;
         targetFloatY = 0;
       } else if (this.skillAnim.style === 'instant_blink') {
-        targetTilt = p < 0.2 ? 0 : 0.09 * bell;
+        targetTilt = 0;
         targetFloatY = 0;
       } else if (this.skillAnim.style === 'dash' || this.skillAnim.style === 'reaper_rush' || this.skillAnim.style === 'chi_dash') {
         targetTilt = 0.15 * bell;
@@ -2473,7 +2505,7 @@ export class DungeonEngine {
     } else if (!this.grounded) {
       targetTilt = Math.max(-0.08, Math.min(0.1, (this.pvy / 690) * 0.09));
     } else if (Math.abs(this.pvx) > 20) {
-      if (this.save.selectedCharacter === 'velvera') {
+      if (this.save.selectedCharacter === 'velvera' || this.save.selectedCharacter === 'ren') {
         targetTilt = 0.02;
         targetFloatY = 0;
       } else {
@@ -2512,7 +2544,7 @@ export class DungeonEngine {
       );
     }
     this.pool.update(dt);
-    this.skillVfx.update(dt, this.px + this.pw * 0.5, this.py + this.ph * 0.5);
+    this.skillVfx.update(dt, this.px + this.pw * 0.5, this.py + this.ph * 0.5, this.py + this.ph);
 
     const nowSec = this.ambientTime;
     if (this.dummyLastHitAt >= 0 && shouldResetDummyMetrics(0, this.dummyIdleSec, 8)) {
@@ -2707,7 +2739,7 @@ export class DungeonEngine {
     }
 
     this.pool.update(dt);
-    this.skillVfx.update(dt, this.px + this.pw * 0.5, this.py + this.ph * 0.5);
+    this.skillVfx.update(dt, this.px + this.pw * 0.5, this.py + this.ph * 0.5, this.py + this.ph);
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
@@ -3452,12 +3484,19 @@ export class DungeonEngine {
       this.heroRunDist += stepDelta;
       this.velveraRunDist += stepDelta;
       const isVelvera = this.save.selectedCharacter === 'velvera';
+      const isRenHero = this.save.selectedCharacter === 'ren';
       const runPhase = isVelvera
         ? Math.floor(this.velveraRunDist / VELVERA_RUN_STRIDE_PX) % VELVERA_RUN_FRAME_COUNT
-        : Math.floor(this.heroRunDist / HERO_RUN_STRIDE_PX) % 8;
+        : isRenHero
+          ? Math.floor(this.heroRunDist / REN_RUN_STRIDE_PX) % REN_RUN_FRAME_COUNT
+          : Math.floor(this.heroRunDist / HERO_RUN_STRIDE_PX) % 8;
       if (runPhase !== this.lastRunFootstepPhase) {
         this.lastRunFootstepPhase = runPhase;
-        const isStepContact = isVelvera ? runPhase === 0 || runPhase === 16 : runPhase === 0 || runPhase === 4;
+        const isStepContact = isVelvera
+          ? runPhase === 0 || runPhase === 16
+          : isRenHero
+            ? runPhase === 0 || runPhase === 12
+            : runPhase === 0 || runPhase === 4;
         if (isStepContact && absPvx > 120) {
           this.pool.spawnBurst(
             this.px + this.pw * 0.5 - this.facing * 6,
@@ -3606,11 +3645,15 @@ export class DungeonEngine {
       this.comboStep = this.comboResetTimer > 0 ? (this.comboStep % 3) + 1 : 1;
       this.comboResetTimer = 0.65;
 
-      const cdBase = this.comboStep === 3 ? 0.34 : 0.22;
+      const cdBase = isRen
+        ? (this.comboStep === 3 ? 0.34 : 0.26)
+        : (this.comboStep === 3 ? 0.34 : 0.22);
       this.slashCooldown = cdBase / (this.stats.attackSpeedMult * overdriveAtkMult * chainSpeedMult);
-      this.slashMaxTimer = Math.max(0.22, Math.min(0.32, this.slashCooldown * 0.9));
+      this.slashMaxTimer = isRen
+        ? Math.max(0.32, Math.min(0.4, this.slashCooldown * 1.18))
+        : Math.max(0.22, Math.min(0.32, this.slashCooldown * 0.9));
       this.slashTimer = this.slashMaxTimer;
-      this.pvx += this.facing * (isWitch || isLyria ? 45 : this.comboStep === 3 ? 195 : 95);
+      this.pvx += this.facing * (isWitch || isLyria ? 45 : this.comboStep === 3 ? 195 : isRen ? 120 : 95);
 
       gameAudio.playSlash(this.comboStep);
       const cx = this.px + this.pw * 0.5 + this.facing * 26;
@@ -3734,25 +3777,24 @@ export class DungeonEngine {
           });
         }
       } else if (isRen) {
-        // Ren unleashes clean, razor-sharp obsidian-gold-crimson katana crescent slashes synchronized to his swing
+        // Ren 24-frame Basic Attack pure VFX overlay synchronized to his 24-frame katana combo
         this.skillVfx.spawn({
-          kind: 'ember_triple_crescent',
-          x: cx + this.facing * 26,
-          y: cy - 2,
-          tx: cx + this.facing * 26,
-          ty: cy - 2,
+          kind: 'ren_basic_atk_sheet_vfx',
+          x: this.px + this.pw * 0.5,
+          y: this.py + this.ph,
+          tx: this.px + this.pw * 0.5,
+          ty: this.py + this.ph,
           facing: this.facing,
-          radius: this.comboStep === 3 ? 68 : 54,
-          angle: this.comboStep === 1 ? -0.22 : this.comboStep === 2 ? 0.24 : 0,
-          maxLife: this.comboStep === 3 ? 0.24 : 0.18,
+          radius: 88,
+          angle: 0,
+          maxLife: this.slashMaxTimer,
           color: wVfx.primary,
           coreColor: '#FEF9C3',
           accentColor: wVfx.accent,
-          orbitCount: this.comboStep === 3 ? 2 : 1,
-          followPlayer: false,
+          orbitCount: this.comboStep,
+          followPlayer: true,
           trackTargetToPlayer: false,
         });
-        this.pool.spawnBurst(cx + this.facing * 32, cy - 2, this.comboStep === 3 ? 8 : 5, ['#F59E0B', wVfx.primary, '#FEF9C3'], 65, 195, 3, true);
       } else if (isLyra) {
         if (this.comboStep === 1) {
           this.pool.spawnSlashArc(cx + this.facing * 12, cy - 6, this.facing, 52, -0.55, 0.55, '#FEF08A', wVfx.primary, 7, 0.15, 'basic');
@@ -3779,15 +3821,29 @@ export class DungeonEngine {
         }
       }
 
-      const hitBox = this.scratchHitBox;
-      hitBox.x = this.facing === 1 ? this.px + 12 : this.px + this.pw - 12 - (reach + 38);
-      hitBox.y = this.py - 14;
-      hitBox.w = reach + 38;
-      hitBox.h = this.ph + 26;
+      const applyMeleeSlashImpact = () => {
+        const hitBox = this.scratchHitBox;
+        hitBox.x = this.facing === 1 ? this.px + 12 : this.px + this.pw - 12 - (reach + 38);
+        hitBox.y = this.py - 14;
+        hitBox.w = reach + 38;
+        hitBox.h = this.ph + 26;
 
-      for (const enemy of this.enemies) {
-        if (enemy.state === 'ko') continue;
-        if (aabbOverlap(hitBox, enemy)) {
+        for (const enemy of this.enemies) {
+          if (enemy.state === 'ko') continue;
+          if (aabbOverlap(hitBox, enemy)) {
+            const { damage, isCrit } = calculateSlashDamage(
+              this.stats,
+              isWitch || isLyria ? mult * 0.45 : mult,
+              Math.random,
+              1,
+              this.save.selectedCharacter
+            );
+            this.damageEnemy(enemy, damage, isCrit, this.comboStep === 3 ? 280 : 140);
+          }
+        }
+
+        const dummyBox = this.getTrainingDummyBox();
+        if (dummyBox && aabbOverlap(hitBox, dummyBox)) {
           const { damage, isCrit } = calculateSlashDamage(
             this.stats,
             isWitch || isLyria ? mult * 0.45 : mult,
@@ -3795,20 +3851,19 @@ export class DungeonEngine {
             1,
             this.save.selectedCharacter
           );
-          this.damageEnemy(enemy, damage, isCrit, this.comboStep === 3 ? 280 : 140);
+          this.damageTrainingDummy(damage, isCrit);
         }
-      }
+      };
 
-      const dummyBox = this.getTrainingDummyBox();
-      if (dummyBox && aabbOverlap(hitBox, dummyBox)) {
-        const { damage, isCrit } = calculateSlashDamage(
-          this.stats,
-          isWitch || isLyria ? mult * 0.45 : mult,
-          Math.random,
-          1,
-          this.save.selectedCharacter
-        );
-        this.damageTrainingDummy(damage, isCrit);
+      if (isRen) {
+        // Align active katana hitbox with fire-slash arc frames (frames 7..9)
+        const strikeDelay = Math.min(0.085, this.slashMaxTimer * 0.24);
+        this.queueDelayedSkillEvent({
+          delay: strikeDelay,
+          run: applyMeleeSlashImpact,
+        });
+      } else {
+        applyMeleeSlashImpact();
       }
     }
   }
@@ -3873,7 +3928,7 @@ export class DungeonEngine {
       skillId === 'phantom_blink'
         ? { style: 'demon_sprint', duration: 0.34 }
         : skillId === 'ren_blink'
-          ? { style: 'instant_blink', duration: 0.32 }
+          ? { style: 'instant_blink', duration: 0.42 }
           : skillId === 'luna_umbral_rush'
             ? { style: 'reaper_rush', duration: 0.36 }
             : skillId === 'lyra_fist_rush' || skillId === 'lyra_phoenix_uppercut'
@@ -5678,100 +5733,63 @@ export class DungeonEngine {
       this.hp = Math.min(this.stats.maxHp, this.hp + heal);
       this.pool.spawnText(cx, this.py - 42, `+${heal} HP`, '#4ADE80', 1.05, 'heal');
     } else if (skillId === 'ren_blink') {
-      // Ren's ONLY Active Skill: instantaneous Ember Blink (spatial tear + vanish, never dash/run frames)
+      // Ren's ONLY Active Skill: 24-frame Ember Blink (smoke prep -> dash streak -> ember dissolve -> dark-gold vortex reappear -> stomp)
       this.comboStep = 3;
-      this.invulnTimer = Math.max(this.invulnTimer, 0.38);
+      this.slashTimer = 0;
+      this.invulnTimer = Math.max(this.invulnTimer, 0.44);
       const startX = cx;
-      this.skillVfx.spawn({
-        kind: 'ren_vanish_flash',
-        x: startX,
-        y: cy,
-        tx: startX,
-        ty: cy,
-        facing: this.facing,
-        radius: 56,
-        angle: 0,
-        maxLife: 0.22,
-        color: wVfx.primary,
-        coreColor: '#FEF9C3',
-        accentColor: wVfx.accent,
-        orbitCount: 4,
-        followPlayer: false,
-        trackTargetToPlayer: false,
-      });
+      const footY = this.py + this.ph;
       const blinkDist = 265 * this.facing;
       const activeW = this.getActiveWorldW();
       this.px = Math.max(24, Math.min(activeW - this.pw - 24, this.px + blinkDist));
       const endX = this.px + this.pw * 0.5;
-      for (let i = 0; i < 5; i++) {
-        this.pool.spawnAfterimage(
-          startX + ((endX - startX) * i) / 5 - this.pw * 0.5,
-          this.py,
-          this.facing,
-          wVfx.primary,
-          i < 3 ? 'slash1' : 'slash_seq_6'
-        );
-      }
+      this.renBlinkStartX = startX;
+      this.renBlinkEndX = endX;
+
       this.skillVfx.spawn({
-        kind: 'ren_blink_tear',
+        kind: 'ren_blink_sheet_vfx',
         x: startX,
-        y: cy,
+        y: footY,
         tx: endX,
-        ty: cy,
+        ty: footY,
         facing: this.facing,
-        radius: 62,
+        radius: 96,
         angle: 0,
-        maxLife: 0.38,
+        maxLife: 0.42,
         color: wVfx.primary,
         coreColor: '#FEF08A',
         accentColor: wVfx.accent,
-        orbitCount: 3,
+        orbitCount: 4,
         followPlayer: false,
-        trackTargetToPlayer: false,
+        trackTargetToPlayer: true,
       });
+
       const blinkDir = this.facing;
       const blinkY = cy;
       this.renBlinkHitIds.clear();
       const hitEnemyIds = this.renBlinkHitIds;
+      const hitDelays = [0.08, 0.15, 0.22];
       for (let step = 0; step < 3; step++) {
         const sx = startX + ((endX - startX) * (step + 0.5)) / 3;
         const triggerRenSlash = () => {
-          this.skillVfx.spawn({
-            kind: 'ember_triple_crescent',
-            x: sx,
-            y: blinkY,
-            tx: sx,
-            ty: blinkY,
-            facing: blinkDir,
-            radius: 76,
-            angle: (step % 2 === 0 ? -0.28 : 0.28) * blinkDir,
-            maxLife: 0.3,
-            color: wVfx.primary,
-            coreColor: '#FEF9C3',
-            accentColor: wVfx.accent,
-            orbitCount: 3,
-            followPlayer: false,
-            trackTargetToPlayer: false,
-          });
-          this.pool.spawnBurst(sx, blinkY, 9, ['#F59E0B', wVfx.primary, '#FEF9C3'], 85, 230, 3, true);
+          this.pool.spawnBurst(sx, blinkY, 4, ['#F59E0B', wVfx.primary, '#FEF9C3'], 65, 165, 2.5, true);
           for (const enemy of this.enemies) {
             if (enemy.state === 'ko' || hitEnemyIds.has(enemy.id)) continue;
             const ex = enemy.x + enemy.w * 0.5;
             const ey = enemy.y + enemy.h * 0.5;
-            if (Math.abs(ex - sx) <= 98 && Math.abs(ey - blinkY) <= 125) {
+            if (Math.abs(ex - sx) <= 104 && Math.abs(ey - blinkY) <= 125) {
               hitEnemyIds.add(enemy.id);
               const { damage, isCrit } = calculateSkillDamage(this.stats, skillId, skillLevel, Math.random, chainDmgMult);
               this.damageEnemy(enemy, damage, isCrit, 220);
             }
           }
           const dBoxRen = this.getTrainingDummyBox();
-          if (dBoxRen && Math.abs(dBoxRen.x + dBoxRen.w * 0.5 - sx) <= 100) {
+          if (dBoxRen && Math.abs(dBoxRen.x + dBoxRen.w * 0.5 - sx) <= 104) {
             const { damage, isCrit } = calculateSkillDamage(this.stats, skillId, skillLevel, Math.random, chainDmgMult);
             this.damageTrainingDummy(Math.max(5, Math.round(damage * 0.55)), isCrit);
           }
         };
-        if (step === 0) triggerRenSlash();
-        else this.queueDelayedSkillEvent({ delay: step * 0.065, run: triggerRenSlash });
+        this.queueDelayedSkillEvent({ delay: hitDelays[step], run: triggerRenSlash });
       }
     }
 
@@ -7554,7 +7572,7 @@ export class DungeonEngine {
         }
       } else if (e.state === 'windup') {
         e.stateTimer -= effDt;
-        e.vx *= 0.85;
+        e.vx *= Math.pow(0.85, Math.min(2.5, Math.max(0.1, effDt * 60)));
         if (
           (e.kind === 'skeleton' ||
             e.kind === 'kelalawar' ||
@@ -8015,7 +8033,7 @@ export class DungeonEngine {
         }
       } else if (e.state === 'recover') {
         e.stateTimer -= effDt;
-        e.vx *= 0.86;
+        e.vx *= Math.pow(0.86, Math.min(2.5, Math.max(0.1, effDt * 60)));
         if (e.stateTimer <= 0) {
           e.state = 'seek';
         }
@@ -9368,6 +9386,8 @@ export class DungeonEngine {
 
     let frame: VelveraAnimFrame = Math.floor(this.ambientTime * 2) % 2 === 0 ? 'idle0' : 'idle1';
     let vanishAlpha = 1;
+    let blinkRenderFootX: number | null = null;
+    let hideShadowDuringBlink = false;
     if (this.demonStepTimer > 0) {
       // Velvera Demon Step: crisp 24-frame running stride loop (Thrust -> Flight -> Landing)
       const strideSeq: readonly VelveraAnimFrame[] = ['run4', 'run8', 'run12', 'run16', 'run20', 'run23'];
@@ -9388,30 +9408,25 @@ export class DungeonEngine {
       }
     } else if (this.slashTimer > 0) {
       const p = Math.max(0, Math.min(0.999, 1 - this.slashTimer / Math.max(0.01, this.slashMaxTimer)));
-      if (isRen && this.comboStep < 3) {
-        // Keep Ren basic swings cleanly on mid-attack pose without jarring sheet pop into pose_special
-        frame = 'slash1';
-      } else if (isRen && this.comboStep === 3) {
-        frame = p < 0.35 ? 'slash1' : (`slash_seq_${5 + Math.min(4, Math.floor(((p - 0.35) / 0.65) * 5))}` as VelveraAnimFrame);
+      if (isRen) {
+        frame = resolveRenBasicAtkFrame(p);
       } else {
         const seq = Math.min(9, Math.floor(p * 10));
         frame = `slash_seq_${seq}` as VelveraAnimFrame;
       }
     } else if (this.skillAnim) {
-      const p = 1 - this.skillAnim.timer / Math.max(0.01, this.skillAnim.duration);
+      const p = Math.max(0, Math.min(0.999, 1 - this.skillAnim.timer / Math.max(0.01, this.skillAnim.duration)));
       if (this.skillAnim.style === 'demon_sprint') {
         const strideSeq: readonly VelveraAnimFrame[] = ['run3', 'run7', 'run11', 'run14', 'run18', 'run22'];
         frame = p < 0.72 ? strideSeq[Math.floor(this.velveraRunDist / 16) % strideSeq.length] : 'slash_seq_5';
       } else if (this.skillAnim.style === 'instant_blink') {
-        // Ren instantaneous blink: brief vanish -> katana draw -> clean slash follow-through (never dash/run)
-        if (p < 0.14) {
-          vanishAlpha = 0.08;
-          frame = 'slash1';
-        } else if (p < 0.45) {
-          frame = 'slash1';
-        } else {
-          frame = `slash_seq_${5 + Math.min(4, Math.floor(((p - 0.45) / 0.55) * 5))}` as VelveraAnimFrame;
-        }
+        // Full 24-frame Ren Blink cycle aligned across origin -> dash -> vanish -> destination
+        frame = resolveRenBlinkFrame(p);
+        const liveFootX = Math.round(this.px + this.pw * 0.5);
+        blinkRenderFootX = Math.round(
+          computeRenBlinkVisualX(this.renBlinkStartX, liveFootX, p)
+        );
+        hideShadowDuringBlink = p >= 0.34 && p <= 0.6;
       } else if (this.skillAnim.style === 'reaper_rush') {
         frame =
           p < 0.38
@@ -9449,6 +9464,8 @@ export class DungeonEngine {
     } else if (Math.abs(this.pvx) > 12) {
       if (this.save.selectedCharacter === 'velvera') {
         frame = resolveVelveraMoveFrame(this.velveraRunDist);
+      } else if (this.save.selectedCharacter === 'ren') {
+        frame = resolveRenMoveFrame(this.heroRunDist);
       } else {
         const step = Math.floor(this.heroRunDist / HERO_RUN_STRIDE_PX) % 8;
         frame = `run${step}` as VelveraAnimFrame;
@@ -9475,9 +9492,9 @@ export class DungeonEngine {
     if (hurtBlink || vanishAlpha < 0.99) {
       ctx.globalAlpha = (hurtBlink ? 0.65 : 1) * vanishAlpha;
     }
-    const baseFootX = Math.round(this.px + this.pw * 0.5);
+    const baseFootX = blinkRenderFootX ?? Math.round(this.px + this.pw * 0.5);
     const baseFootY = Math.round(this.py + this.ph);
-    if (this.grounded) {
+    if (this.grounded && !hideShadowDuringBlink) {
       ctx.save();
       ctx.fillStyle = 'rgba(4, 4, 10, 0.58)';
       ctx.beginPath();

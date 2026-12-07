@@ -1,4 +1,10 @@
 import { safeDrawImage } from '../game/canvasSafety';
+import {
+  computeRenBlinkVisualX,
+  getLoadedRenBasicAtkVfx24Frame,
+  getLoadedRenBlinkVfx24Frame,
+  resolveRenSheet24FrameIndex,
+} from './ren24Assets';
 
 export type SkillVfxKind =
   | 'eclipse_dome'
@@ -46,7 +52,9 @@ export type SkillVfxKind =
   | 'chi_flame_surge'
   | 'starlight_blink_sigil'
   | 'astral_sigil_glide'
-  | 'dragon_manifest_breath';
+  | 'dragon_manifest_breath'
+  | 'ren_blink_sheet_vfx'
+  | 'ren_basic_atk_sheet_vfx';
 
 export interface PooledSkillVfx {
   active: boolean;
@@ -195,7 +203,7 @@ export class SkillVfxPool {
     v.variant = cfg.variant;
   }
 
-  update(dt: number, playerCx: number, playerCy: number): void {
+  update(dt: number, playerCx: number, playerCy: number, playerFootY = playerCy): void {
     for (let i = 0; i < this.items.length; i++) {
       const v = this.items[i];
       if (!v.active) continue;
@@ -206,11 +214,14 @@ export class SkillVfxPool {
       }
       if (v.followPlayer) {
         v.x = playerCx;
-        v.y = playerCy;
+        v.y =
+          v.kind === 'ren_basic_atk_sheet_vfx' || v.kind === 'ren_blink_sheet_vfx'
+            ? playerFootY
+            : playerCy;
       }
       if (v.trackTargetToPlayer) {
         v.tx = playerCx;
-        v.ty = playerCy;
+        v.ty = v.kind === 'ren_blink_sheet_vfx' ? playerFootY : playerCy;
       }
     }
   }
@@ -372,6 +383,12 @@ export class SkillVfxPool {
           break;
         case 'dragon_manifest_breath':
           this.drawDragonManifestBreath(ctx, v, alpha, progress);
+          break;
+        case 'ren_blink_sheet_vfx':
+          this.drawRenBlinkSheetVfx(ctx, v, alpha, progress);
+          break;
+        case 'ren_basic_atk_sheet_vfx':
+          this.drawRenBasicAtkSheetVfx(ctx, v, alpha, progress);
           break;
       }
       } catch {
@@ -3303,6 +3320,57 @@ export class SkillVfxPool {
       ctx.closePath();
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  private drawRenBlinkSheetVfx(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const frameIdx = resolveRenSheet24FrameIndex(progress);
+    const vfxCanvas = getLoadedRenBlinkVfx24Frame(frameIdx);
+    const drawX = computeRenBlinkVisualX(v.x, v.tx, progress);
+    const drawY = v.y;
+
+    if (!vfxCanvas) {
+      // Safe immediate fallback while image decodes on first cast
+      if (progress < 0.25) {
+        this.drawRenVanishFlash(ctx, v, alpha, progress);
+      } else {
+        this.drawRenBlinkTear(ctx, v, alpha, progress);
+      }
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(Math.round(drawX), Math.round(drawY));
+    ctx.scale(v.facing, 1);
+    ctx.globalAlpha = progress > 0.88 ? Math.max(0.25, ((1 - progress) / 0.12) * 0.94) : 0.96;
+    safeDrawImage(ctx, vfxCanvas, -72, -116, 144, 120);
+    ctx.restore();
+  }
+
+  private drawRenBasicAtkSheetVfx(
+    ctx: CanvasRenderingContext2D,
+    v: PooledSkillVfx,
+    alpha: number,
+    progress: number
+  ): void {
+    const frameIdx = resolveRenSheet24FrameIndex(progress);
+    const vfxCanvas = getLoadedRenBasicAtkVfx24Frame(frameIdx);
+
+    if (!vfxCanvas) {
+      this.drawEmberTripleCrescent(ctx, v, alpha, progress);
+      return;
+    }
+
+    ctx.save();
+    ctx.translate(Math.round(v.x), Math.round(v.y));
+    ctx.scale(v.facing, 1);
+    ctx.globalAlpha = progress > 0.88 ? Math.max(0.25, ((1 - progress) / 0.12) * 0.95) : 0.95;
+    safeDrawImage(ctx, vfxCanvas, -72, -116, 144, 120);
     ctx.restore();
   }
 }

@@ -34,6 +34,85 @@ export interface StepLobbyTransitionResult {
 
 export const LOBBY_TRANSITION_MAX_SEC = 1.3;
 export const LOBBY_TRANSITION_WATCHDOG_SEC = 2.2;
+export const TARGET_RENDER_FPS = 30;
+export const TARGET_FRAME_INTERVAL_MS = 1000 / TARGET_RENDER_FPS;
+export const MAX_FRAME_DT_SEC = 0.067;
+
+export interface FramePacingState {
+  lastStepAtMs: number;
+  nextFrameDueMs: number;
+}
+
+export interface StepFramePacingResult {
+  shouldRender: boolean;
+  dt: number;
+  rawDt: number;
+  next: FramePacingState;
+}
+
+export function createFramePacingState(): FramePacingState {
+  return {
+    lastStepAtMs: 0,
+    nextFrameDueMs: 0,
+  };
+}
+
+export function stepFramePacing(
+  state: FramePacingState,
+  nowMs: number,
+  targetFps = TARGET_RENDER_FPS
+): StepFramePacingResult {
+  const safeFps = Number.isFinite(targetFps) && targetFps > 0 ? targetFps : TARGET_RENDER_FPS;
+  const intervalMs = 1000 / safeFps;
+  if (!Number.isFinite(nowMs) || nowMs < 0) {
+    return {
+      shouldRender: false,
+      dt: 0,
+      rawDt: 0,
+      next: state,
+    };
+  }
+
+  if (state.lastStepAtMs <= 0) {
+    const baseDt = Math.min(1 / safeFps, MAX_FRAME_DT_SEC);
+    return {
+      shouldRender: true,
+      dt: baseDt,
+      rawDt: baseDt,
+      next: {
+        lastStepAtMs: nowMs,
+        nextFrameDueMs: nowMs + intervalMs,
+      },
+    };
+  }
+
+  // Allow tiny 1.5ms tolerance so 60Hz/90Hz/120Hz vblanks align cleanly to 30 FPS without dropping to 20 FPS
+  if (nowMs + 1.5 < state.nextFrameDueMs) {
+    return {
+      shouldRender: false,
+      dt: 0,
+      rawDt: 0,
+      next: state,
+    };
+  }
+
+  const rawDt = Math.max(0, (nowMs - state.lastStepAtMs) / 1000);
+  const dt = Math.min(rawDt > 0 ? rawDt : 1 / safeFps, MAX_FRAME_DT_SEC);
+  let nextFrameDueMs = state.nextFrameDueMs + intervalMs;
+  if (!Number.isFinite(nextFrameDueMs) || nextFrameDueMs <= nowMs + 1.5) {
+    nextFrameDueMs = nowMs + intervalMs;
+  }
+
+  return {
+    shouldRender: true,
+    dt,
+    rawDt,
+    next: {
+      lastStepAtMs: nowMs,
+      nextFrameDueMs,
+    },
+  };
+}
 
 export function createIdleLobbyTransition(): LobbyTransitionState {
   return {

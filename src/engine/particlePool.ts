@@ -410,8 +410,9 @@ export class VisualPool {
       }
       t.x += t.vx * dt;
       t.y += t.vy * dt;
-      t.vy *= 0.93;
-      t.vx *= 0.92;
+      const dampScale = Math.min(2.5, Math.max(0.1, dt * 60));
+      t.vy *= Math.pow(0.93, dampScale);
+      t.vx *= Math.pow(0.92, dampScale);
     }
 
     for (let i = 0; i < this.afterimages.length; i++) {

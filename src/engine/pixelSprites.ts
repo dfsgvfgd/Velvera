@@ -23,10 +23,24 @@ import {
   getLoadedLyraPoseImage,
   getLoadedLyriaPoseImage,
   getLoadedRenPoseImage,
+  getLoadedRenRun24Frame,
   getLoadedSeraphinaPoseImage,
+  getRenRun24GridPos,
   getSheetPoseKey,
   preloadAllHeroSheetImages,
+  REN_RUN_CELL_H,
+  REN_RUN_CELL_W,
 } from './heroSheetAssets';
+import {
+  getLoadedRenBasicAtk24Frame,
+  getLoadedRenBlink24Frame,
+  getRenBasicAtk24GridPos,
+  getRenBlink24GridPos,
+  REN_SHEET24_CELL_H,
+  REN_SHEET24_CELL_W,
+  type RenBasicAtk24FrameName,
+  type RenBlink24FrameName,
+} from './ren24Assets';
 import {
   getLoadedLunaPoseImage,
   getLunaPoseKey,
@@ -91,7 +105,9 @@ export type VelveraAnimFrame =
   | 'slash_seq_8'
   | 'slash_seq_9'
   | 'dash'
-  | 'cast';
+  | 'cast'
+  | RenBlink24FrameName
+  | RenBasicAtk24FrameName;
 
 export type EnemyAnimPose = 'idle' | 'walk' | 'windup' | 'attack' | 'recover';
 export type MonsterAnimFrame = 0 | 1 | 2 | 3;
@@ -2276,9 +2292,96 @@ export function getRenSprite(
   hurtFlash = false
 ): HTMLCanvasElement {
   const poseKey = getSheetPoseKey(frame);
-  const key = `ren_sheet_v1:${poseKey}:${frame}:${renWeaponId}:${hurtFlash ? '1' : '0'}`;
+  const blinkGrid = getRenBlink24GridPos(frame);
+  const atkGrid = getRenBasicAtk24GridPos(frame);
+  const runGrid = getRenRun24GridPos(frame);
+  const key = `ren_sheet_v3:${poseKey}:${frame}:${renWeaponId}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
+
+  const blink24Cell = blinkGrid ? getLoadedRenBlink24Frame(blinkGrid.index) : null;
+  if (blinkGrid && blink24Cell && blink24Cell.width > 0 && blink24Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, blink24Cell, 0, 0, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H)) {
+        // Keep vanish/silhouette frames (8..18) pure without adding extra glint dots
+        if (
+          renWeaponId !== 'ember_obsidian_katana' &&
+          (blinkGrid.index <= 6 || blinkGrid.index >= 18)
+        ) {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          drawSheetSparkGlints(
+            ctx,
+            blinkGrid.index >= 18 ? [[228, 250], [160, 212]] : [[238, 178], [168, 198]],
+            wStyle.crimsonArc,
+            wStyle.emberGold,
+            0.66
+          );
+        }
+        if (hurtFlash) applySoftHurtTint(ctx, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const atk24Cell = atkGrid ? getLoadedRenBasicAtk24Frame(atkGrid.index) : null;
+  if (atkGrid && atk24Cell && atk24Cell.width > 0 && atk24Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, atk24Cell, 0, 0, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H)) {
+        if (
+          renWeaponId !== 'ember_obsidian_katana' &&
+          (atkGrid.index <= 8 || atkGrid.index >= 14)
+        ) {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          drawSheetSparkGlints(
+            ctx,
+            atkGrid.index >= 7 && atkGrid.index <= 8
+              ? [[286, 176], [244, 148]]
+              : [[230, 184], [156, 206]],
+            wStyle.crimsonArc,
+            wStyle.emberGold,
+            0.7
+          );
+        }
+        if (hurtFlash) applySoftHurtTint(ctx, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const run24Cell = runGrid ? getLoadedRenRun24Frame(runGrid.index) : null;
+  if (runGrid && run24Cell && run24Cell.width > 0 && run24Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(REN_RUN_CELL_W, REN_RUN_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, run24Cell, 0, 0, REN_RUN_CELL_W, REN_RUN_CELL_H)) {
+        if (renWeaponId !== 'ember_obsidian_katana') {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          drawSheetSparkGlints(
+            ctx,
+            [[148, 178], [214, 152]],
+            wStyle.crimsonArc,
+            wStyle.emberGold,
+            0.7
+          );
+        }
+        if (hurtFlash) applySoftHurtTint(ctx, REN_RUN_CELL_W, REN_RUN_CELL_H);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
 
   const poseImg = getLoadedRenPoseImage(poseKey);
   if (poseImg && poseImg.complete && poseImg.naturalWidth > 0 && poseImg.naturalHeight > 0) {
@@ -3979,7 +4082,9 @@ export function getGachaStatueSprite(frame: 0 | 1): HTMLCanvasElement {
   }
   if (gachaStatueImg && gachaStatueImg.complete && gachaStatueImg.naturalWidth > 0) {
     gachaStatueProcessed = buildCroppedLadyJusticeStatue(gachaStatueImg);
-    return gachaStatueProcessed;
+    if (gachaStatueProcessed) {
+      return gachaStatueProcessed;
+    }
   }
 
   const key = `lobby_gacha_statue_goddess_v3:${frame}`;

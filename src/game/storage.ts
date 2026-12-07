@@ -200,6 +200,29 @@ export function createInitialGemsAdsState(
   };
 }
 
+export const ALL_CHARACTER_IDS: readonly CharacterId[] = [
+  'velvera',
+  'luna',
+  'lyra',
+  'witch',
+  'lyria',
+  'ren',
+];
+
+export function normalizeCharacterId(id: unknown, fallback: CharacterId = 'velvera'): CharacterId {
+  if (
+    id === 'velvera' ||
+    id === 'luna' ||
+    id === 'lyra' ||
+    id === 'witch' ||
+    id === 'lyria' ||
+    id === 'ren'
+  ) {
+    return id;
+  }
+  return fallback;
+}
+
 export function isCharacterUnlocked(
   save: Pick<
     SaveData,
@@ -212,7 +235,7 @@ export function isCharacterUnlocked(
   if (id === 'witch') return Boolean(save.witchUnlocked);
   if (id === 'lyria') return Boolean(save.lyriaUnlocked);
   if (id === 'ren') return Boolean(save.renUnlocked);
-  return save.velveraUnlocked ?? true;
+  return Boolean(save.velveraUnlocked ?? true);
 }
 
 export function getCharacterLevel(
@@ -337,25 +360,26 @@ export function clearSavedDungeonRun(save: SaveData): SaveData {
   };
 }
 
-export function createInitialSaveData(): SaveData {
+export function createInitialSaveData(starterCharacter: CharacterId = 'velvera'): SaveData {
+  const starter = normalizeCharacterId(starterCharacter, 'velvera');
   const todayKey = getTodayDateKey();
   return {
     gems: 2400,
     gold: 600,
     forgeShards: 18,
     skillEssence: 35,
-    selectedCharacter: 'velvera',
-    lunaUnlocked: false,
+    selectedCharacter: starter,
+    lunaUnlocked: starter === 'luna',
     lunaAwakening: 0,
-    velveraUnlocked: true,
+    velveraUnlocked: starter === 'velvera',
     velveraAwakening: 0,
-    lyraUnlocked: false,
+    lyraUnlocked: starter === 'lyra',
     lyraAwakening: 0,
-    witchUnlocked: false,
+    witchUnlocked: starter === 'witch',
     witchAwakening: 0,
-    lyriaUnlocked: false,
+    lyriaUnlocked: starter === 'lyria',
     lyriaAwakening: 0,
-    renUnlocked: false,
+    renUnlocked: starter === 'ren',
     renAwakening: 0,
     pityCount: 0,
     totalPulls: 0,
@@ -546,9 +570,9 @@ export function resetMobileControlsStorage(): MobileControlsSettings {
   return defaults;
 }
 
-export function resetSaveData(): SaveData {
+export function resetSaveData(starterCharacter: CharacterId = 'velvera'): SaveData {
   const preservedMobileControls = loadSavedMobileControls();
-  const fresh = createInitialSaveData();
+  const fresh = createInitialSaveData(starterCharacter);
   if (preservedMobileControls) {
     fresh.mobileControls = preservedMobileControls;
   }
@@ -611,22 +635,15 @@ export function loadSaveData(): SaveData {
       lyriaUnlocked: Boolean(parsed.lyriaUnlocked),
       renUnlocked: Boolean(parsed.renUnlocked),
     };
+    const firstUnlocked = ALL_CHARACTER_IDS.find((id) => isCharacterUnlocked(unlocks, id));
+    if (!firstUnlocked) {
+      unlocks.velveraUnlocked = true;
+    }
 
-    const candidateChar: CharacterId =
-      parsed.selectedCharacter === 'luna'
-        ? 'luna'
-        : parsed.selectedCharacter === 'witch'
-          ? 'witch'
-          : parsed.selectedCharacter === 'lyra'
-            ? 'lyra'
-            : parsed.selectedCharacter === 'lyria'
-              ? 'lyria'
-              : parsed.selectedCharacter === 'ren'
-                ? 'ren'
-                : 'velvera';
+    const candidateChar: CharacterId = normalizeCharacterId(parsed.selectedCharacter, firstUnlocked ?? 'velvera');
     const selectedCharacter: CharacterId = isCharacterUnlocked(unlocks, candidateChar)
       ? candidateChar
-      : 'velvera';
+      : (firstUnlocked ?? 'velvera');
 
     const legacyLv = safeFiniteInt(parsed.characterLevel, 1, 1, 50);
     const rawPerChar =
