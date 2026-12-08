@@ -36,6 +36,7 @@ import type {
   MonsterType,
   PassiveNodeDef,
   PassiveNodeId,
+  RenSkinId,
   RenWeaponId,
   RunBuffId,
   RunDebuffId,
@@ -616,6 +617,146 @@ export const REN_WEAPON_STYLES: Record<RenWeaponId, RenWeaponDef> = {
     crimsonArc: '#E11D48',
   },
 };
+
+export interface RenSkinDef {
+  id: RenSkinId;
+  nameId: string;
+  nameEn: string;
+  subtitleId: string;
+  subtitleEn: string;
+  weaponNameId: string;
+  weaponNameEn: string;
+  blinkNameId: string;
+  blinkNameEn: string;
+  accentHex: string;
+  badgeText: string;
+  coatHex: string;
+  trimHex: string;
+  bladeHex: string;
+  vfxPalette: {
+    primary: string;
+    core: string;
+    accent: string;
+    trail: string;
+  };
+}
+
+export const REN_SKIN_ORDER: readonly RenSkinId[] = [
+  'default',
+  'crimson_ronin',
+  'astral',
+  'wraith',
+] as const;
+
+export const REN_SKINS: Record<RenSkinId, RenSkinDef> = {
+  default: {
+    id: 'default',
+    nameId: 'Obsidian Ember (Bawaan)',
+    nameEn: 'Obsidian Ember (Default)',
+    subtitleId: 'Mantel hitam-emas klasik & Obsidian Ember Katana milik Ren.',
+    subtitleEn: "Classic black-gold mantle & Ren's Obsidian Ember Katana.",
+    weaponNameId: 'Obsidian Ember Katana',
+    weaponNameEn: 'Obsidian Ember Katana',
+    blinkNameId: 'Blink',
+    blinkNameEn: 'Blink',
+    accentHex: '#F59E0B',
+    badgeText: 'DEFAULT · OBSIDIAN',
+    coatHex: '#18181B',
+    trimHex: '#F59E0B',
+    bladeHex: '#DC2626',
+    vfxPalette: {
+      primary: '#F59E0B',
+      core: '#FEF08A',
+      accent: '#DC2626',
+      trail: '#18181B',
+    },
+  },
+  crimson_ronin: {
+    id: 'crimson_ronin',
+    nameId: 'Skin 1: Crimson Ronin',
+    nameEn: 'Skin 1: Crimson Ronin',
+    subtitleId: 'Haori merah gelap & hitam dengan pelindung bahu, obi merah & Crimson Odachi.',
+    subtitleEn: 'Dark crimson & black samurai haori with shoulder plates, red obi sash & Crimson Odachi.',
+    weaponNameId: 'Crimson Odachi',
+    weaponNameEn: 'Crimson Odachi',
+    blinkNameId: 'Crimson Blink',
+    blinkNameEn: 'Crimson Blink',
+    accentHex: '#EF4444',
+    badgeText: 'SKIN 1 · CRIMSON RONIN',
+    coatHex: '#7F1D1D',
+    trimHex: '#DC2626',
+    bladeHex: '#EF4444',
+    vfxPalette: {
+      primary: '#DC2626',
+      core: '#FDE047',
+      accent: '#EF4444',
+      trail: '#18080A',
+    },
+  },
+  astral: {
+    id: 'astral',
+    nameId: 'Skin 2: Astral',
+    nameEn: 'Skin 2: Astral',
+    subtitleId: 'Trench coat biru malam kerah tinggi beraksen perak berbintang & Silver-Blue Ninjato.',
+    subtitleEn: 'Midnight-blue high-collar trench coat with silver star trim & Silver-Blue Ninjato.',
+    weaponNameId: 'Silver-Blue Ninjato',
+    weaponNameEn: 'Silver-Blue Ninjato',
+    blinkNameId: 'Astral Blink',
+    blinkNameEn: 'Astral Blink',
+    accentHex: '#38BDF8',
+    badgeText: 'SKIN 2 · ASTRAL',
+    coatHex: '#172554',
+    trimHex: '#CBD5E1',
+    bladeHex: '#38BDF8',
+    vfxPalette: {
+      primary: '#38BDF8',
+      core: '#E0F2FE',
+      accent: '#67E8F9',
+      trail: '#0C1E3E',
+    },
+  },
+  wraith: {
+    id: 'wraith',
+    nameId: 'Skin 3: Wraith',
+    nameEn: 'Skin 3: Wraith',
+    subtitleId: 'Jubah putih tulang beraksen emas dengan pelindung bahu & Ceremonial Blade berukir emas.',
+    subtitleEn: 'Bone-white cloak with ornate gold pauldrons & engraved gold Ceremonial Blade.',
+    weaponNameId: 'Ceremonial Blade',
+    weaponNameEn: 'Ceremonial Blade',
+    blinkNameId: 'Wraith Blink',
+    blinkNameEn: 'Wraith Blink',
+    accentHex: '#FACC15',
+    badgeText: 'SKIN 3 · WRAITH',
+    coatHex: '#E7E5E4',
+    trimHex: '#FACC15',
+    bladeHex: '#E11D48',
+    vfxPalette: {
+      primary: '#FACC15',
+      core: '#FFFBEB',
+      accent: '#E11D48',
+      trail: '#1E1B18',
+    },
+  },
+};
+
+export function getRenSkinDef(skin?: RenSkinId | null): RenSkinDef {
+  if (skin && skin in REN_SKINS) {
+    return REN_SKINS[skin];
+  }
+  return REN_SKINS.default;
+}
+
+export function getRenBlinkDisplayName(
+  skin?: RenSkinId | null,
+  language: LanguageCode = 'id'
+): string {
+  const def = getRenSkinDef(skin);
+  return language === 'en' ? def.blinkNameEn : def.blinkNameId;
+}
+
+export function getRenBlinkAccentHex(skin?: RenSkinId | null): string {
+  return getRenSkinDef(skin).accentHex;
+}
 
 export interface RenPassiveInfoDef {
   id: 'weakness_sight' | 'endless_mp' | 'one_hp';
@@ -4028,6 +4169,10 @@ export function getWeaponSkillVfxPalette(save: SaveData): WeaponSkillVfxPalette 
     };
   }
   if (save.selectedCharacter === 'ren') {
+    const renSkin = save.renSkin ?? 'default';
+    if (renSkin !== 'default') {
+      return { ...getRenSkinDef(renSkin).vfxPalette };
+    }
     const id = save.renWeapon?.style ?? 'ember_obsidian_katana';
     const def = REN_WEAPON_STYLES[id] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
     return {

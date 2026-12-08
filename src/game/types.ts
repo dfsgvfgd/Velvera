@@ -38,6 +38,8 @@ export type VelveraSkinTheme =
   | 'crimson_thorn'
   | 'starfall';
 
+export type RenSkinId = 'default' | 'crimson_ronin' | 'astral' | 'wraith';
+
 export type BladeStyleId =
   | 'abyss_fang'
   | 'amethyst_crescent'
@@ -592,6 +594,7 @@ export interface SaveData {
   unlockedLyriaWeapons: LyriaWeaponId[];
   renWeapon: RenWeaponConfig;
   unlockedRenWeapons: RenWeaponId[];
+  renSkin?: RenSkinId;
   lunaEquippedSkills: [ActiveSkillId, ActiveSkillId, ActiveSkillId];
   equippedSkills: [ActiveSkillId, ActiveSkillId, ActiveSkillId];
   lyraEquippedSkills: [ActiveSkillId, ActiveSkillId, ActiveSkillId];
@@ -750,6 +753,7 @@ export interface ComboChainHudSnapshot {
 export interface HudSnapshot {
   characterId: CharacterId;
   velveraBladeStyle?: BladeStyleId;
+  renSkin?: RenSkinId;
   lobbyRoom: LobbyRoomId;
   lobbyTransition?: {
     phase: 'none' | 'fade_out' | 'hold' | 'fade_in';

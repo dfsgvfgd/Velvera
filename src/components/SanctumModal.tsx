@@ -68,9 +68,13 @@ import {
   LYRIA_BOOK_ART_PATH,
   LYRIA_WEAPON_STYLES,
   MAX_ACTIVE_SKILL_LEVEL,
-  REN_KATANA_ART_PATH,
   REN_PASSIVE_SKILLS,
+  REN_SKIN_ORDER,
+  REN_SKINS,
   REN_WEAPON_STYLES,
+  getRenBlinkAccentHex,
+  getRenBlinkDisplayName,
+  getRenSkinDef,
   SERAPHINA_STAFF_ART_PATH,
   WEAPON_ENCHANTS,
   WITCH_WEAPON_STYLES,
@@ -90,6 +94,7 @@ import type {
   LyriaWeaponId,
   MonsterType,
   PullRecord,
+  RenSkinId,
   RenWeaponId,
   SaveData,
   ScytheWeaponId,
@@ -109,6 +114,8 @@ import {
 } from '../engine/pixelSprites';
 import {
   REN_PASSIVE_ICON_PATHS,
+  REN_SKIN_BLINK_ICON_PATHS,
+  REN_SKIN_KATANA_PATHS,
   subscribeHeroSheetAssetsReady,
 } from '../engine/heroSheetAssets';
 import { subscribeLunaAssetsReady } from '../engine/lunaAssets';
@@ -203,6 +210,7 @@ interface SanctumModalProps {
   onChangeWitchWeaponStyle: (style: WitchWeaponId) => void;
   onChangeLyriaWeaponStyle: (style: LyriaWeaponId) => void;
   onChangeRenWeaponStyle: (style: RenWeaponId) => void;
+  onChangeRenSkin?: (skin: RenSkinId) => void;
   onChangeWeaponAura: (aura: BladeAuraId) => void;
   onChangeWeaponEnchant: (enchant: WeaponEnchantId) => void;
   onForgeWeapon: () => void;
@@ -236,6 +244,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
   onChangeWitchWeaponStyle,
   onChangeLyriaWeaponStyle,
   onChangeRenWeaponStyle,
+  onChangeRenSkin,
   onChangeWeaponAura,
   onChangeWeaponEnchant,
   onForgeWeapon,
@@ -349,7 +358,12 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
               : save.selectedCharacter === 'lyria'
                 ? getLyriaSprite('idle0', save.lyriaWeapon?.style ?? 'abyssal_codex', false)
                 : save.selectedCharacter === 'ren'
-                  ? getRenSprite('idle0', save.renWeapon?.style ?? 'ember_obsidian_katana', false)
+                  ? getRenSprite(
+                      'idle0',
+                      save.renWeapon?.style ?? 'ember_obsidian_katana',
+                      false,
+                      save.renSkin ?? 'default'
+                    )
                   : save.selectedCharacter === 'lyra'
                     ? getLyraSprite('idle0', true, false, save.lyraWeapon?.style ?? 'iron_knuckle')
                     : getVelveraSprite('idle0', save.weapon.style, save.weapon.aura, false);
@@ -408,6 +422,7 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
     save.witchWeapon?.style,
     save.lyriaWeapon?.style,
     save.renWeapon?.style,
+    save.renSkin,
     save.weapon.style,
     save.weapon.aura,
     save.lyraWeapon?.style,
@@ -1167,15 +1182,21 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       />
                     </div>
                   )}
-                  {isRen && (
-                    <div className="w-24 h-[170px] [@media(max-height:520px)]:h-[120px] [@media(max-height:520px)]:w-20 rounded border border-[#F59E0B]/45 bg-[#0B0C12] flex items-center justify-center p-1.5">
-                      <img
-                        src={REN_KATANA_ART_PATH}
-                        alt="Katana"
-                        className="w-full h-full object-contain pixelated"
-                      />
-                    </div>
-                  )}
+                  {isRen && (() => {
+                    const skinDef = getRenSkinDef(save.renSkin);
+                    return (
+                      <div
+                        className="w-24 h-[170px] [@media(max-height:520px)]:h-[120px] [@media(max-height:520px)]:w-20 rounded border bg-[#0B0C12] flex flex-col items-center justify-center p-1.5 gap-1"
+                        style={{ borderColor: `${skinDef.accentHex}77` }}
+                      >
+                        <img
+                          src={REN_SKIN_KATANA_PATHS[skinDef.id]}
+                          alt={language === 'en' ? skinDef.weaponNameEn : skinDef.weaponNameId}
+                          className="w-full h-full object-contain pixelated"
+                        />
+                      </div>
+                    );
+                  })()}
                   {!isLuna && !isLyra && !isWitch && !isLyria && !isRen && (() => {
                     const vCol = getVelveraSkinVisualColors(save.weapon.style, save.weapon.aura);
                     return (
@@ -1361,43 +1382,101 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                     </div>
                   </div>
                 ) : isRen ? (
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#B09567] mb-2">
-                      {language === 'en'
-                        ? '1. Ember Obsidian Katana (Ren Weapon)'
-                        : '1. Katana Bara Obsidian (Senjata Ren)'}
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {(Object.keys(REN_WEAPON_STYLES) as RenWeaponId[]).map((id) => {
-                        const st = REN_WEAPON_STYLES[id];
-                        const unlocked = (save.unlockedRenWeapons ?? ['ember_obsidian_katana']).includes(id);
-                        const selected = (save.renWeapon?.style ?? 'ember_obsidian_katana') === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            disabled={!unlocked}
-                            onClick={() => onChangeRenWeaponStyle(id)}
-                            className={`p-2.5 sm:p-3 rounded border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                              selected
-                                ? 'bg-[#291709] border-[#F59E0B]'
-                                : 'bg-[#131520] border-[#26293A] hover:border-[#8A7656]'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between text-xs font-bold text-[#F8FAFC]">
-                              <span>{st.name}</span>
-                              <span className="font-mono-num text-[#F59E0B]">+{st.atkBonus} ATK</span>
-                            </div>
-                            <div className="text-[11px] text-[#94A3B8] mt-1">
-                              {unlocked
-                                ? getLocalizedWeaponSubtitle(id, st.subtitle, language)
-                                : language === 'en'
-                                  ? `Locked · Buy at NPC Weapon Shop (${st.shopPrice}G) or Forge`
-                                  : `Terkunci · Beli di Toko Senjata (${st.shopPrice}G) atau Tempa`}
-                            </div>
-                          </button>
-                        );
-                      })}
+                  <div className="space-y-4">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#B09567] mb-2">
+                        {language === 'en'
+                          ? '1. Ren Character Skins (Outfit, Blade & Blink Icon)'
+                          : '1. Skin Karakter Ren (Pakaian, Pedang & Ikon Blink)'}
+                      </h3>
+                      <div
+                        data-testid="ren-skin-selector-weapon"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                      >
+                        {REN_SKIN_ORDER.map((skinId) => {
+                          const skin = REN_SKINS[skinId];
+                          const active = (save.renSkin ?? 'default') === skinId;
+                          return (
+                            <button
+                              key={skinId}
+                              type="button"
+                              data-testid={`ren-skin-btn-${skinId}`}
+                              onClick={() => onChangeRenSkin?.(skinId)}
+                              className={`p-2.5 rounded border text-left transition-colors cursor-pointer flex items-center gap-2.5 ${
+                                active
+                                  ? 'bg-[#171928]'
+                                  : 'bg-[#131520] border-[#26293A] hover:border-[#8A7656]'
+                              }`}
+                              style={active ? { borderColor: skin.accentHex } : undefined}
+                            >
+                              <img
+                                src={REN_SKIN_BLINK_ICON_PATHS[skinId]}
+                                alt={language === 'en' ? skin.blinkNameEn : skin.blinkNameId}
+                                className="w-10 h-10 rounded-[4px] border border-[#2F354D] object-cover pixelated shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#F8FAFC]">
+                                  <span className="truncate">
+                                    {language === 'en' ? skin.nameEn : skin.nameId}
+                                  </span>
+                                  {active && (
+                                    <span
+                                      className="text-[10px] font-mono-num font-bold shrink-0"
+                                      style={{ color: skin.accentHex }}
+                                    >
+                                      {language === 'en' ? 'Active' : 'Dipakai'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10.5px] font-mono-num mt-0.5 truncate" style={{ color: skin.accentHex }}>
+                                  {language === 'en' ? skin.weaponNameEn : skin.weaponNameId} ·{' '}
+                                  {language === 'en' ? skin.blinkNameEn : skin.blinkNameId}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-[#B09567] mb-2">
+                        {language === 'en'
+                          ? '2. Ember Obsidian Katana (Weapon Stats)'
+                          : '2. Katana Bara Obsidian (Stat Senjata)'}
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(Object.keys(REN_WEAPON_STYLES) as RenWeaponId[]).map((id) => {
+                          const st = REN_WEAPON_STYLES[id];
+                          const unlocked = (save.unlockedRenWeapons ?? ['ember_obsidian_katana']).includes(id);
+                          const selected = (save.renWeapon?.style ?? 'ember_obsidian_katana') === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              disabled={!unlocked}
+                              onClick={() => onChangeRenWeaponStyle(id)}
+                              className={`p-2.5 sm:p-3 rounded border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                selected
+                                  ? 'bg-[#291709] border-[#F59E0B]'
+                                  : 'bg-[#131520] border-[#26293A] hover:border-[#8A7656]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-xs font-bold text-[#F8FAFC]">
+                                <span>{st.name}</span>
+                                <span className="font-mono-num text-[#F59E0B]">+{st.atkBonus} ATK</span>
+                              </div>
+                              <div className="text-[11px] text-[#94A3B8] mt-1">
+                                {unlocked
+                                  ? getLocalizedWeaponSubtitle(id, st.subtitle, language)
+                                  : language === 'en'
+                                    ? `Locked · Buy at NPC Weapon Shop (${st.shopPrice}G) or Forge`
+                                    : `Terkunci · Beli di Toko Senjata (${st.shopPrice}G) atau Tempa`}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 ) : isLyra ? (
@@ -1957,6 +2036,65 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                       )}
                     </div>
 
+                    {viewedIsRen && (
+                      <div
+                        data-testid="ren-skin-selector-skills"
+                        className="mb-3 p-2.5 sm:p-3 rounded border border-[#8A7656]/55 bg-[#10121C]"
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[#B09567]">
+                            {language === 'en'
+                              ? 'Skin Karakter Ren (Outfit, Blade & Blink Icon)'
+                              : 'Skin Karakter Ren (Pakaian, Pedang & Ikon Blink)'}
+                          </span>
+                          <span
+                            className="font-mono-num text-[10px] font-bold"
+                            style={{ color: getRenBlinkAccentHex(save.renSkin) }}
+                          >
+                            {getRenSkinDef(save.renSkin).badgeText}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {REN_SKIN_ORDER.map((skinId) => {
+                            const skin = REN_SKINS[skinId];
+                            const active = (save.renSkin ?? 'default') === skinId;
+                            return (
+                              <button
+                                key={skinId}
+                                type="button"
+                                disabled={!viewedUnlocked}
+                                data-testid={`skills-ren-skin-${skinId}`}
+                                onClick={() => onChangeRenSkin?.(skinId)}
+                                className={`p-2 rounded border text-left transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center gap-2 ${
+                                  active
+                                    ? 'bg-[#191D2E]'
+                                    : 'bg-[#141724] border-[#26293A] hover:border-[#8A7656]'
+                                }`}
+                                style={active ? { borderColor: skin.accentHex } : undefined}
+                              >
+                                <img
+                                  src={REN_SKIN_BLINK_ICON_PATHS[skinId]}
+                                  alt={language === 'en' ? skin.blinkNameEn : skin.blinkNameId}
+                                  className="w-8 h-8 rounded-[4px] border border-[#2F354D] object-cover pixelated shrink-0"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-[11px] font-bold text-[#F8FAFC] truncate">
+                                    {language === 'en' ? skin.nameEn.replace(/^Skin \d+: /, '') : skin.nameId.replace(/^Skin \d+: /, '')}
+                                  </div>
+                                  <div
+                                    className="text-[9.5px] font-mono-num truncate"
+                                    style={{ color: skin.accentHex }}
+                                  >
+                                    {language === 'en' ? skin.blinkNameEn : skin.blinkNameId}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div
                       data-testid="skills-box-grid"
                       className={
@@ -1967,10 +2105,17 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                     >
                       {viewedActiveSkills.map((skillId) => {
                         const def = getLocalizedActiveSkill(skillId, language);
+                        const activeRenSkin = viewedIsRen ? (save.renSkin ?? 'default') : undefined;
+                        const skillDisplayName =
+                          skillId === 'ren_blink'
+                            ? getRenBlinkDisplayName(activeRenSkin, language)
+                            : def.name;
                         const skillAccentHex =
                           viewedHero === 'velvera'
                             ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
-                            : def.accentHex;
+                            : skillId === 'ren_blink'
+                              ? getRenBlinkAccentHex(activeRenSkin)
+                              : def.accentHex;
                         const lv = save.skillLevels[skillId] ?? 0;
                         const equippedIdx = activeBar.indexOf(skillId);
                         const targetSlot = viewedIsRen ? 0 : selectedSkillSlot;
@@ -1999,11 +2144,12 @@ export const SanctumModal: React.FC<SanctumModalProps> = ({
                                     <SkillFantasyIcon
                                       skillId={skillId}
                                       bladeStyle={viewedHero === 'velvera' ? save.weapon.style : undefined}
+                                      renSkin={activeRenSkin}
                                       className="w-full h-full"
                                     />
                                   </div>
                                   <span className="text-xs font-bold text-[#F8FAFC] leading-tight line-clamp-1">
-                                    {def.name}
+                                    {skillDisplayName}
                                   </span>
                                 </div>
                                 <span

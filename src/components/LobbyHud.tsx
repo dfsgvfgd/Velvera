@@ -3,7 +3,12 @@ import { Coins, Gem, Shield } from 'lucide-react';
 import { gameAudio } from '../engine/audio';
 import { getVelveraSkillAccentHex } from '../engine/velveraAssets';
 import { getUiStrings } from '../game/i18n';
-import { CHARACTER_ROSTER, getLocalizedActiveSkill } from '../game/progression';
+import {
+  CHARACTER_ROSTER,
+  getLocalizedActiveSkill,
+  getRenBlinkAccentHex,
+  getRenBlinkDisplayName,
+} from '../game/progression';
 import { formatKeyCodeLabel, getCharacterLevel, normalizeMobileControls } from '../game/storage';
 import type {
   ActiveSkillId,
@@ -501,7 +506,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
           {/* Left Stone D-Pad (Multi-Touch PointerEvents) */}
           <div
             data-testid="lobby-touch-dpad"
-            className="pointer-events-auto flex items-center gap-2 [@media(max-height:520px)]:gap-1.5"
+            className="pointer-events-auto flex items-center gap-2.5 [@media(max-height:520px)]:gap-2"
           >
             <button
               type="button"
@@ -598,7 +603,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
           </div>
 
           {/* Right: Skills + Dash + Jump + Interact */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:gap-1">
+          <div className="pointer-events-auto flex flex-col items-end gap-2.5 [@media(max-height:520px)]:gap-2">
             {hud.nearLobbyObject && hud.nearLobbyObject !== 'training_dummy' && (
               <button
                 type="button"
@@ -609,7 +614,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                 }}
                 onContextMenu={(e) => e.preventDefault()}
                 style={getBtnStyle('interact')}
-                className="mobile-interact-btn px-3.5 [@media(max-height:520px)]:px-2.5 h-9 [@media(max-height:520px)]:h-7 rounded-[6px] bg-[#FACC15] border-2 border-[#FEF08A] text-[#09090E] font-bold text-[11px] [@media(max-height:520px)]:text-[10px] shadow-lg"
+                className="mobile-interact-btn mb-0.5 px-3.5 [@media(max-height:520px)]:px-2.5 h-9 [@media(max-height:520px)]:h-7 rounded-[6px] bg-[#FACC15] border-2 border-[#FEF08A] text-[#09090E] font-bold text-[11px] [@media(max-height:520px)]:text-[10px] shadow-lg"
               >
                 {hud.nearLobbyObject === 'weapon_shop'
                   ? lang === 'en'
@@ -625,7 +630,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
 
             <div
               data-testid="lobby-touch-skills"
-              className="flex items-start gap-2 [@media(max-height:520px)]:gap-1.5 flex-nowrap justify-end"
+              className="flex items-start gap-3 [@media(max-height:520px)]:gap-2.5 flex-nowrap justify-end"
             >
               {visibleSkills.map((skillId, idx) => {
                 const def = getLocalizedActiveSkill(skillId, lang);
@@ -634,10 +639,21 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
                 const btnId = (`skill${idx + 1}`) as MobileControlButtonId;
+                const renSkin = save.renSkin ?? hud.renSkin ?? 'default';
+                const displayName =
+                  skillId === 'ren_blink'
+                    ? getRenBlinkDisplayName(renSkin, lang)
+                    : def.name;
                 const dynAccent =
                   save.selectedCharacter === 'velvera'
                     ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
-                    : def.accentHex;
+                    : skillId === 'ren_blink'
+                      ? getRenBlinkAccentHex(renSkin)
+                      : def.accentHex;
+                const roleTag =
+                  skillId === 'ren_blink'
+                    ? displayName
+                    : compactSkillRoleLabel(def.roleLabel, lang);
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -646,19 +662,20 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                     controlClass="mobile-skill-btn"
                     fireOnPointerDown
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
-                    ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
+                    ariaLabel={`Skill ${idx + 1}: ${displayName} (${def.roleLabel})`}
                     accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
                     keyBadge={`${idx + 1}`}
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}`}
-                    roleLabel={compactSkillRoleLabel(def.roleLabel, lang)}
+                    roleLabel={roleTag}
                     wrapperStyle={getBtnStyle(btnId)}
                   >
                     <SkillFantasyIcon
                       skillId={skillId}
                       bladeStyle={save.weapon.style}
+                      renSkin={renSkin}
                       className="w-full h-full"
                     />
                   </StoneActionButton>
@@ -668,7 +685,7 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
 
             <div
               data-testid="lobby-touch-action"
-              className="flex items-start gap-2 [@media(max-height:520px)]:gap-1.5"
+              className="flex items-start gap-3 [@media(max-height:520px)]:gap-2.5 mt-0.5"
             >
               <StoneActionButton
                 size="sm"
@@ -736,28 +753,40 @@ export const LobbyHud: React.FC<LobbyHudProps> = ({
                 const maxCd = hud.skillMaxCooldowns[idx] ?? def.cooldown;
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
+                const renSkin = save.renSkin ?? hud.renSkin ?? 'default';
+                const displayName =
+                  skillId === 'ren_blink'
+                    ? getRenBlinkDisplayName(renSkin, lang)
+                    : def.name;
                 const dynAccent =
                   save.selectedCharacter === 'velvera'
                     ? getVelveraSkillAccentHex(skillId, save.weapon.style, def.accentHex)
-                    : def.accentHex;
+                    : skillId === 'ren_blink'
+                      ? getRenBlinkAccentHex(renSkin)
+                      : def.accentHex;
+                const roleTag =
+                  skillId === 'ren_blink'
+                    ? displayName
+                    : compactSkillRoleLabel(def.roleLabel, lang);
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
                     fillIcon
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
-                    ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
-                    title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
+                    ariaLabel={`Skill ${idx + 1}: ${displayName} (${def.roleLabel})`}
+                    title={`${displayName} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
                     accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
                     keyBadge={skillKeys[idx]}
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}MP`}
-                    roleLabel={compactSkillRoleLabel(def.roleLabel, lang)}
+                    roleLabel={roleTag}
                   >
                     <SkillFantasyIcon
                       skillId={skillId}
                       bladeStyle={save.weapon.style}
+                      renSkin={renSkin}
                       className="w-full h-full"
                     />
                   </StoneActionButton>

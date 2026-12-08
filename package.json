@@ -5,9 +5,10 @@
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "tsx server.ts --dev",
     "build": "vite build",
-    "preview": "vite preview",
+    "start": "node server.ts",
+    "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "desktop:dev": "ELECTRON_START_URL=http://localhost:3000 npx electron .",

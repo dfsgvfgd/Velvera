@@ -6,6 +6,7 @@ import type {
   MobileButtonConfig,
   MobileControlButtonId,
   MobileControlsSettings,
+  RenSkinId,
   RunBuffId,
   RunDebuffId,
   RunInventoryEntry,
@@ -15,6 +16,13 @@ import type {
   SavedDungeonRun,
   SubSkillId,
 } from './types';
+
+export function normalizeRenSkinId(raw: unknown): RenSkinId {
+  if (raw === 'crimson_ronin' || raw === 'astral' || raw === 'wraith') {
+    return raw;
+  }
+  return 'default';
+}
 
 const VALID_RUN_BUFF_IDS = new Set<string>([
   'attack_surge',
@@ -418,6 +426,7 @@ export function createInitialSaveData(starterCharacter: CharacterId = 'velvera')
       forgeLevel: 0,
     },
     unlockedRenWeapons: ['ember_obsidian_katana'],
+    renSkin: 'default',
     lunaEquippedSkills: ['luna_soul_harvest', 'luna_umbral_rush', 'luna_lunar_eclipse'],
     equippedSkills: ['void_tempest', 'phantom_blink', 'abyssal_crescent'],
     lyraEquippedSkills: ['lyra_fist_rush', 'lyra_cyclone_kick', 'lyra_aura_overdrive'],
@@ -814,6 +823,7 @@ export function loadSaveData(): SaveData {
       unlockedWitchWeapons: ensureWeaponList(parsed.unlockedWitchWeapons, fallback.unlockedWitchWeapons),
       unlockedLyriaWeapons: ensureWeaponList(parsed.unlockedLyriaWeapons, fallback.unlockedLyriaWeapons),
       unlockedRenWeapons: ensureWeaponList(parsed.unlockedRenWeapons, fallback.unlockedRenWeapons),
+      renSkin: normalizeRenSkinId(parsed.renSkin),
       lunaEquippedSkills: ensureEquippedTriple(parsed.lunaEquippedSkills, fallback.lunaEquippedSkills),
       equippedSkills: ensureEquippedTriple(parsed.equippedSkills, fallback.equippedSkills),
       lyraEquippedSkills: ensureEquippedTriple(parsed.lyraEquippedSkills, fallback.lyraEquippedSkills),

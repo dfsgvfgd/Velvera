@@ -1,9 +1,12 @@
 import { safeDrawImage } from '../game/canvasSafety';
+import type { RenSkinId } from '../game/types';
 import {
   computeRenBlinkVisualX,
   getLoadedRenBasicAtkVfx24Frame,
   getLoadedRenBlinkVfx24Frame,
-  resolveRenSheet24FrameIndex,
+  getSkinnedRenVfxCanvas,
+  resolveRenBasicAtkKeyframeIndex,
+  resolveRenBlinkKeyframeIndex,
 } from './ren24Assets';
 
 export type SkillVfxKind =
@@ -76,6 +79,7 @@ export interface PooledSkillVfx {
   followPlayer: boolean;
   trackTargetToPlayer: boolean;
   variant?: string;
+  syncedProgress?: number;
 }
 
 const CACHED_GLOW_SPRITES = new Map<string, HTMLCanvasElement>();
@@ -150,6 +154,7 @@ export class SkillVfxPool {
         followPlayer: false,
         trackTargetToPlayer: false,
         variant: undefined,
+        syncedProgress: -1,
       });
     }
   }
@@ -165,6 +170,29 @@ export class SkillVfxPool {
   clear(): void {
     for (let i = 0; i < this.items.length; i++) {
       this.items[i].active = false;
+      this.items[i].syncedProgress = -1;
+    }
+  }
+
+  clearByKind(kind: SkillVfxKind): void {
+    for (let i = 0; i < this.items.length; i++) {
+      if (this.items[i].active && this.items[i].kind === kind) {
+        this.items[i].active = false;
+        this.items[i].syncedProgress = -1;
+      }
+    }
+  }
+
+  syncKindProgress(kind: SkillVfxKind, progress: number, facing?: 1 | -1): void {
+    const clamped = Number.isFinite(progress) ? Math.max(0, Math.min(0.9999, progress)) : 0;
+    for (let i = 0; i < this.items.length; i++) {
+      const v = this.items[i];
+      if (!v.active || v.kind !== kind) continue;
+      v.syncedProgress = clamped;
+      v.life = Math.max(0.05, v.maxLife * (1 - clamped));
+      if (facing !== undefined) {
+        v.facing = facing;
+      }
     }
   }
 
@@ -201,16 +229,21 @@ export class SkillVfxPool {
     v.followPlayer = cfg.followPlayer;
     v.trackTargetToPlayer = cfg.trackTargetToPlayer;
     v.variant = cfg.variant;
+    v.syncedProgress = cfg.syncedProgress ?? -1;
   }
 
   update(dt: number, playerCx: number, playerCy: number, playerFootY = playerCy): void {
     for (let i = 0; i < this.items.length; i++) {
       const v = this.items[i];
       if (!v.active) continue;
-      v.life -= dt;
-      if (v.life <= 0) {
-        v.active = false;
-        continue;
+      if (v.syncedProgress !== undefined && v.syncedProgress >= 0) {
+        v.life = Math.max(v.life, 0.05);
+      } else {
+        v.life -= dt;
+        if (v.life <= 0) {
+          v.active = false;
+          continue;
+        }
       }
       if (v.followPlayer) {
         v.x = playerCx;
@@ -3329,17 +3362,23 @@ export class SkillVfxPool {
     alpha: number,
     progress: number
   ): void {
-    const frameIdx = resolveRenSheet24FrameIndex(progress);
-    const vfxCanvas = getLoadedRenBlinkVfx24Frame(frameIdx);
-    const drawX = computeRenBlinkVisualX(v.x, v.tx, progress);
+    const effectiveProgress =
+      v.syncedProgress !== undefined && v.syncedProgress >= 0 ? v.syncedProgress : progress;
+    const frameIdx = resolveRenBlinkKeyframeIndex(effectiveProgress);
+    const rawVfxCanvas = getLoadedRenBlinkVfx24Frame(frameIdx);
+    const skin = (v.variant as RenSkinId) ?? 'default';
+    const vfxCanvas = rawVfxCanvas
+      ? getSkinnedRenVfxCanvas(rawVfxCanvas, skin, `blink_vfx_${frameIdx}`)
+      : null;
+    const drawX = computeRenBlinkVisualX(v.x, v.tx, effectiveProgress);
     const drawY = v.y;
 
     if (!vfxCanvas) {
       // Safe immediate fallback while image decodes on first cast
-      if (progress < 0.25) {
-        this.drawRenVanishFlash(ctx, v, alpha, progress);
+      if (effectiveProgress < 0.25) {
+        this.drawRenVanishFlash(ctx, v, alpha, effectiveProgress);
       } else {
-        this.drawRenBlinkTear(ctx, v, alpha, progress);
+        this.drawRenBlinkTear(ctx, v, alpha, effectiveProgress);
       }
       return;
     }
@@ -3347,7 +3386,10 @@ export class SkillVfxPool {
     ctx.save();
     ctx.translate(Math.round(drawX), Math.round(drawY));
     ctx.scale(v.facing, 1);
-    ctx.globalAlpha = progress > 0.88 ? Math.max(0.25, ((1 - progress) / 0.12) * 0.94) : 0.96;
+    ctx.globalAlpha =
+      effectiveProgress > 0.88
+        ? Math.max(0.25, ((1 - effectiveProgress) / 0.12) * 0.94)
+        : 0.96;
     safeDrawImage(ctx, vfxCanvas, -72, -116, 144, 120);
     ctx.restore();
   }
@@ -3358,18 +3400,27 @@ export class SkillVfxPool {
     alpha: number,
     progress: number
   ): void {
-    const frameIdx = resolveRenSheet24FrameIndex(progress);
-    const vfxCanvas = getLoadedRenBasicAtkVfx24Frame(frameIdx);
+    const effectiveProgress =
+      v.syncedProgress !== undefined && v.syncedProgress >= 0 ? v.syncedProgress : progress;
+    const frameIdx = resolveRenBasicAtkKeyframeIndex(effectiveProgress);
+    const rawVfxCanvas = getLoadedRenBasicAtkVfx24Frame(frameIdx);
+    const skin = (v.variant as RenSkinId) ?? 'default';
+    const vfxCanvas = rawVfxCanvas
+      ? getSkinnedRenVfxCanvas(rawVfxCanvas, skin, `basic_vfx_${frameIdx}`)
+      : null;
 
     if (!vfxCanvas) {
-      this.drawEmberTripleCrescent(ctx, v, alpha, progress);
+      this.drawEmberTripleCrescent(ctx, v, alpha, effectiveProgress);
       return;
     }
 
     ctx.save();
     ctx.translate(Math.round(v.x), Math.round(v.y));
     ctx.scale(v.facing, 1);
-    ctx.globalAlpha = progress > 0.88 ? Math.max(0.25, ((1 - progress) / 0.12) * 0.95) : 0.95;
+    ctx.globalAlpha =
+      effectiveProgress > 0.88
+        ? Math.max(0.25, ((1 - effectiveProgress) / 0.12) * 0.95)
+        : 0.95;
     safeDrawImage(ctx, vfxCanvas, -72, -116, 144, 120);
     ctx.restore();
   }

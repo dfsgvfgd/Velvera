@@ -1,4 +1,4 @@
-import type { ActiveSkillId } from '../game/types';
+import type { ActiveSkillId, RenSkinId } from '../game/types';
 import type { VelveraRunFrameName } from './velveraAssets';
 import { preloadRen24Sheets } from './ren24Assets';
 
@@ -87,6 +87,39 @@ export const REN_SKILL_ICON_PATHS: Partial<Record<ActiveSkillId, string>> = {
   ren_blink: './assets/ren/skill_blink.png',
 };
 
+export const REN_SKIN_POSE_PATHS: Record<RenSkinId, { idle: string; jump: string }> = {
+  default: {
+    idle: './assets/ren/pose_idle.png',
+    jump: './assets/ren/pose_jump.png',
+  },
+  crimson_ronin: {
+    idle: './assets/ren/skins/crimson_ronin/pose_idle.png',
+    jump: './assets/ren/skins/crimson_ronin/pose_jump.png',
+  },
+  astral: {
+    idle: './assets/ren/skins/astral/pose_idle.png',
+    jump: './assets/ren/skins/astral/pose_jump.png',
+  },
+  wraith: {
+    idle: './assets/ren/skins/wraith/pose_idle.png',
+    jump: './assets/ren/skins/wraith/pose_jump.png',
+  },
+};
+
+export const REN_SKIN_KATANA_PATHS: Record<RenSkinId, string> = {
+  default: './assets/ren/katana.png',
+  crimson_ronin: './assets/ren/skins/crimson_ronin/katana.png',
+  astral: './assets/ren/skins/astral/katana.png',
+  wraith: './assets/ren/skins/wraith/katana.png',
+};
+
+export const REN_SKIN_BLINK_ICON_PATHS: Record<RenSkinId, string> = {
+  default: './assets/ren/skill_blink.png',
+  crimson_ronin: './assets/ren/skins/crimson_ronin/skill_blink.png',
+  astral: './assets/ren/skins/astral/skill_blink.png',
+  wraith: './assets/ren/skins/wraith/skill_blink.png',
+};
+
 export const REN_PASSIVE_ICON_PATHS = {
   weakness_sight: './assets/ren/passive_weakness_sight.png',
   endless_mp: './assets/ren/passive_endless_mp.png',
@@ -97,8 +130,16 @@ export function getSheetPoseKey(frame: string): SheetPoseKey {
   if (frame.startsWith('run') || frame === 'dash') {
     return 'run';
   }
-  if (frame === 'slash1' || frame.startsWith('ren_atk_')) return 'slash';
-  if (frame === 'slash2' || frame === 'slash3' || frame === 'cast' || frame.startsWith('blink_seq_')) return 'special';
+  if (frame === 'slash1' || frame.startsWith('ren_atk_') || frame.startsWith('ren_atk8_')) return 'slash';
+  if (
+    frame === 'slash2' ||
+    frame === 'slash3' ||
+    frame === 'cast' ||
+    frame.startsWith('blink_seq_') ||
+    frame.startsWith('ren_blink8_')
+  ) {
+    return 'special';
+  }
   if (frame.startsWith('slash_seq_')) {
     const idx = Number(frame.slice(10)) || 0;
     return idx <= 4 ? 'slash' : 'special';
@@ -120,10 +161,20 @@ export function getRenRun24GridPos(
   };
 }
 
+export const REN_RUN_KEYFRAMES_30FPS = [0, 2, 4, 7, 10, 12, 15, 17, 20, 22] as const;
+export const REN_COMPACT_RUN_STRIDE_PX = 18;
+
 export function resolveRenMoveFrame(runDist: number): VelveraRunFrameName {
   const safeDist = Number.isFinite(runDist) && runDist >= 0 ? runDist : 0;
   const step = Math.floor(safeDist / REN_RUN_STRIDE_PX) % REN_RUN_FRAME_COUNT;
   return `run${step}` as VelveraRunFrameName;
+}
+
+export function resolveRenCompactRunFrame(runDist: number): VelveraRunFrameName {
+  const safeDist = Number.isFinite(runDist) && runDist >= 0 ? runDist : 0;
+  const slot = Math.floor(safeDist / REN_COMPACT_RUN_STRIDE_PX) % REN_RUN_KEYFRAMES_30FPS.length;
+  const idx = REN_RUN_KEYFRAMES_30FPS[slot] ?? 0;
+  return `run${idx}` as VelveraRunFrameName;
 }
 
 // 4x6 grid geometry in public/assets/aistudio/image_45d1fb5c.png (1200x896)
@@ -493,6 +544,7 @@ const startedFlags: Record<HeroSheetId, boolean> = {
 let renRunSheet24Image: HTMLImageElement | null = null;
 const renRun24FrameCache = new Map<number, HTMLCanvasElement>();
 let renRun24PrewarmStarted = false;
+const renSkinPoseImages = new Map<string, HTMLImageElement>();
 
 const readyListeners = new Set<() => void>();
 
@@ -570,6 +622,21 @@ function preloadSheet(hero: HeroSheetId): void {
       runSheet.src = REN_RUN_SHEET_24_PATH;
       renRunSheet24Image = runSheet;
     }
+    (Object.keys(REN_SKIN_POSE_PATHS) as RenSkinId[]).forEach((skin) => {
+      if (skin === 'default') return;
+      const sp = REN_SKIN_POSE_PATHS[skin];
+      (['idle', 'jump'] as const).forEach((pose) => {
+        const key = `${skin}:${pose}`;
+        if (!renSkinPoseImages.has(key)) {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => notifyReady();
+          img.onerror = () => notifyReady();
+          img.src = sp[pose];
+          renSkinPoseImages.set(key, img);
+        }
+      });
+    });
   }
 }
 
@@ -631,6 +698,23 @@ export function getLoadedLyraPoseImage(key: SheetPoseKey): HTMLImageElement | nu
 }
 export function getLoadedRenPoseImage(key: SheetPoseKey): HTMLImageElement | null {
   return getLoadedSheetPoseImage('ren', key);
+}
+
+export function getLoadedRenSkinPoseImage(
+  skin: RenSkinId,
+  pose: 'idle' | 'jump'
+): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  if (!startedFlags.ren) preloadSheet('ren');
+  if (skin === 'default') {
+    return getLoadedRenPoseImage(pose);
+  }
+  const key = `${skin}:${pose}`;
+  const img = renSkinPoseImages.get(key);
+  if (img && img.complete && img.naturalWidth > 0) {
+    return img;
+  }
+  return null;
 }
 
 export function getLoadedRenRun24Frame(index: number): HTMLCanvasElement | null {

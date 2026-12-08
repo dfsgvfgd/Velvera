@@ -3,6 +3,7 @@ import {
   LYRA_SKILL_ICON_PATHS,
   LYRIA_SKILL_ICON_PATHS,
   REN_SKILL_ICON_PATHS,
+  REN_SKIN_BLINK_ICON_PATHS,
   SERAPHINA_SKILL_ICON_PATHS,
 } from '../engine/heroSheetAssets';
 import { LUNA_SKILL_ICON_PATHS } from '../engine/lunaAssets';
@@ -10,11 +11,19 @@ import {
   resolveVelveraIconSkinTheme,
   VELVERA_SKILL_ICON_PATHS,
 } from '../engine/velveraAssets';
-import type { ActiveSkillId, BladeStyleId, CharacterId, LanguageCode, VelveraSkinTheme } from '../game/types';
+import type {
+  ActiveSkillId,
+  BladeStyleId,
+  CharacterId,
+  LanguageCode,
+  RenSkinId,
+  VelveraSkinTheme,
+} from '../game/types';
 
 interface SkillIconProps {
   skillId: ActiveSkillId;
   bladeStyle?: BladeStyleId;
+  renSkin?: RenSkinId;
   className?: string;
 }
 
@@ -214,6 +223,7 @@ const VelveraSkinnedSkillSvg: React.FC<{
 export const SkillFantasyIcon: React.FC<SkillIconProps> = ({
   skillId,
   bladeStyle,
+  renSkin,
   className = 'w-5 h-5',
 }) => {
   const isVelveraSkill = skillId in VELVERA_SKILL_ICON_PATHS;
@@ -223,12 +233,14 @@ export const SkillFantasyIcon: React.FC<SkillIconProps> = ({
   }
 
   const pixelIconSrc =
-    VELVERA_SKILL_ICON_PATHS[skillId] ??
-    LUNA_SKILL_ICON_PATHS[skillId] ??
-    SERAPHINA_SKILL_ICON_PATHS[skillId] ??
-    LYRIA_SKILL_ICON_PATHS[skillId] ??
-    LYRA_SKILL_ICON_PATHS[skillId] ??
-    REN_SKILL_ICON_PATHS[skillId];
+    skillId === 'ren_blink'
+      ? (REN_SKIN_BLINK_ICON_PATHS[renSkin ?? 'default'] ?? REN_SKILL_ICON_PATHS.ren_blink)
+      : (VELVERA_SKILL_ICON_PATHS[skillId] ??
+        LUNA_SKILL_ICON_PATHS[skillId] ??
+        SERAPHINA_SKILL_ICON_PATHS[skillId] ??
+        LYRIA_SKILL_ICON_PATHS[skillId] ??
+        LYRA_SKILL_ICON_PATHS[skillId] ??
+        REN_SKILL_ICON_PATHS[skillId]);
   if (pixelIconSrc) {
     return (
       <img
@@ -890,7 +902,7 @@ export const StoneActionButton: React.FC<StoneActionButtonProps> = ({
       ? 'w-12 h-12 [@media(max-height:520px)]:w-11 [@media(max-height:520px)]:h-11'
       : 'w-14 h-14 sm:w-[60px] sm:h-[60px]';
   const labelWidth =
-    size === 'sm' ? 'max-w-[70px] [@media(max-height:520px)]:max-w-[58px]' : 'max-w-[82px]';
+    size === 'sm' ? 'max-w-[54px] [@media(max-height:520px)]:max-w-[48px]' : 'max-w-[82px]';
 
   const releasePointer = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (activePointerIdRef.current !== null && activePointerIdRef.current !== e.pointerId) return;
@@ -901,7 +913,7 @@ export const StoneActionButton: React.FC<StoneActionButtonProps> = ({
 
   return (
     <div
-      className="flex flex-col items-center gap-0.5 select-none"
+      className="flex flex-col items-center gap-0.5 select-none shrink-0 min-w-[48px] [@media(max-height:520px)]:min-w-[44px]"
       style={wrapperStyle}
     >
       <button

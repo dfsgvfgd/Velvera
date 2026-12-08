@@ -8,6 +8,7 @@ import {
   formatPctValue,
   getLocalizedCharacterMeta,
   getLocalizedWeaponSubtitle,
+  getRenBlinkAccentHex,
   getVelveraSkinVisualColors,
   LUNA_SCYTHE_ART_PATH,
   LUNA_SCYTHE_STYLES,
@@ -15,7 +16,6 @@ import {
   LYRA_WEAPON_STYLES,
   LYRIA_BOOK_ART_PATH,
   LYRIA_WEAPON_STYLES,
-  REN_KATANA_ART_PATH,
   REN_WEAPON_STYLES,
   SERAPHINA_STAFF_ART_PATH,
   WITCH_WEAPON_STYLES,
@@ -41,7 +41,10 @@ import {
   getWeaponNpcSprite,
   getWitchSprite,
 } from '../engine/pixelSprites';
-import { subscribeHeroSheetAssetsReady } from '../engine/heroSheetAssets';
+import {
+  REN_SKIN_KATANA_PATHS,
+  subscribeHeroSheetAssetsReady,
+} from '../engine/heroSheetAssets';
 import { subscribeLunaAssetsReady } from '../engine/lunaAssets';
 import { subscribeVelveraAssetsReady } from '../engine/velveraAssets';
 import { safeDrawImage } from '../game/canvasSafety';
@@ -144,7 +147,8 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
                   ? getRenSprite(
                       'slash1',
                       hoveredRen ?? save.renWeapon?.style ?? 'ember_obsidian_katana',
-                      false
+                      false,
+                      save.renSkin ?? 'default'
                     )
                   : activeTab === 'lyra'
                     ? getLyraSprite(
@@ -225,6 +229,7 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
     save.witchWeapon?.style,
     save.lyriaWeapon?.style,
     save.renWeapon?.style,
+    save.renSkin,
   ]);
 
   if (!open) return null;
@@ -658,9 +663,12 @@ export const WeaponShopModal: React.FC<WeaponShopModalProps> = ({
                 </div>
               )}
               {activeTab === 'ren' && (
-                <div className="w-20 h-[160px] rounded border border-[#F59E0B]/45 bg-[#09090E] flex items-center justify-center p-1">
+                <div
+                  className="w-20 h-[160px] rounded border bg-[#09090E] flex items-center justify-center p-1"
+                  style={{ borderColor: `${getRenBlinkAccentHex(save.renSkin)}77` }}
+                >
                   <img
-                    src={REN_KATANA_ART_PATH}
+                    src={REN_SKIN_KATANA_PATHS[save.renSkin ?? 'default']}
                     alt="Katana"
                     className="w-full h-full object-contain pixelated"
                   />

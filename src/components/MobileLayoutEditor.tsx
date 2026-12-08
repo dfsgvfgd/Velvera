@@ -65,11 +65,11 @@ const BUTTON_BASE_POS: Record<MobileControlButtonId, React.CSSProperties> = {
   left: { bottom: '14px', left: '14px' },
   down: { bottom: '14px', left: '72px' },
   right: { bottom: '14px', left: '130px' },
-  interact: { bottom: '142px', right: '18px' },
-  skill1: { bottom: '84px', right: '146px' },
-  skill2: { bottom: '84px', right: '82px' },
-  skill3: { bottom: '84px', right: '18px' },
-  dash: { bottom: '14px', right: '82px' },
+  interact: { bottom: '158px', right: '18px' },
+  skill1: { bottom: '86px', right: '154px' },
+  skill2: { bottom: '86px', right: '86px' },
+  skill3: { bottom: '86px', right: '18px' },
+  dash: { bottom: '14px', right: '86px' },
   jump: { bottom: '14px', right: '18px' },
 };
 

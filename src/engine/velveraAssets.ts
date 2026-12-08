@@ -170,9 +170,19 @@ export function getVelveraTargetMoveSpeed(
   return dir * VELVERA_RUN_SPEED * moveSpeedMult * overdriveMoveMult;
 }
 
+export const VELVERA_RUN_KEYFRAMES_30FPS = [0, 2, 4, 7, 10, 12, 14, 17, 19, 22] as const;
+export const VELVERA_COMPACT_RUN_STRIDE_PX = 18;
+
 export function resolveVelveraMoveFrame(runDist: number): VelveraRunFrameName {
   const step = Math.floor(Math.max(0, runDist) / VELVERA_RUN_STRIDE_PX) % VELVERA_RUN_FRAME_COUNT;
   return `run${step}` as VelveraRunFrameName;
+}
+
+export function resolveVelveraCompactRunFrame(runDist: number): VelveraRunFrameName {
+  const safeDist = Number.isFinite(runDist) && runDist >= 0 ? runDist : 0;
+  const slot = Math.floor(safeDist / VELVERA_COMPACT_RUN_STRIDE_PX) % VELVERA_RUN_KEYFRAMES_30FPS.length;
+  const idx = VELVERA_RUN_KEYFRAMES_30FPS[slot] ?? 0;
+  return `run${idx}` as VelveraRunFrameName;
 }
 
 // 4x6 grid geometry in public/assets/aistudio/image_62d66113.png (1200x896)

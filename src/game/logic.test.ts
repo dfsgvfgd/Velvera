@@ -16,6 +16,7 @@ import {
   MOBILE_CONTROLS_LAYOUT_VERSION,
   MOBILE_CONTROLS_STORAGE_KEY,
   normalizeMobileControls,
+  normalizeRenSkinId,
   persistMobileControls,
   persistSaveData,
   resetMobileControlsStorage,
@@ -117,8 +118,13 @@ import {
   PASSIVE_CHARACTER_ORDER,
   PASSIVE_TREE,
   purchaseWeaponSkin,
+  getRenBlinkAccentHex,
+  getRenBlinkDisplayName,
+  getRenSkinDef,
   removeRunInventoryItem,
   REN_PASSIVE_SKILLS,
+  REN_SKIN_ORDER,
+  REN_SKINS,
   REN_WEAPON_STYLES,
   replaceRunSubSkill,
   rollBossChestSkill,
@@ -162,17 +168,42 @@ import {
   MONSTER_SHEET_WIDTH,
 } from '../engine/monsterAssets';
 import {
+  createInitialAudioBackgroundState,
+  isAudioBackgrounded,
+  reduceAudioForeground,
+  reduceAudioSuspend,
+  shouldAllowAudioPlayback,
+} from '../engine/audioLifecycle';
+import {
+  canInterruptRenBlink,
+  computeRenBasicAtk8Timings,
+  computeRenBasicAtkTimings,
+  computeRenBlink8VisualX,
   computeRenBlinkVisualX,
   getRenBasicAtk24GridPos,
+  getRenBasicAtk8GridPos,
   getRenBlink24GridPos,
+  getRenBlink8GridPos,
+  REN_BASIC_ATK_KEYFRAMES_30FPS,
   REN_BASIC_ATK_SHEET_24_PATH,
+  REN_BASIC_ATK_SHEET_8_PATH,
   REN_BASIC_ATK_VFX_SHEET_24_PATH,
+  REN_BLINK_KEYFRAMES_30FPS,
   REN_BLINK_SHEET_24_PATH,
+  REN_BLINK_SHEET_8_PATH,
   REN_BLINK_VFX_SHEET_24_PATH,
   REN_SHEET24_FRAME_COUNT,
+  REN_SHEET8_FRAME_COUNT,
+  resolveRenBasicAtk8Frame,
+  resolveRenBasicAtkCompactFrame,
   resolveRenBasicAtkFrame,
+  resolveRenBasicAtkKeyframeIndex,
+  resolveRenBlink8Frame,
+  resolveRenBlinkCompactFrame,
   resolveRenBlinkFrame,
+  resolveRenBlinkKeyframeIndex,
   resolveRenSheet24FrameIndex,
+  resolveRenSheet8FrameIndex,
 } from '../engine/ren24Assets';
 import { acquirePooledSlot, VisualPool } from '../engine/particlePool';
 import { isNewerBuildAvailable } from '../hooks/useAppVersionCheck';
@@ -223,12 +254,15 @@ import {
   getVelveraRun24GridPos,
   getVelveraTargetMoveSpeed,
   HERO_RUN_STRIDE_PX,
+  resolveVelveraCompactRunFrame,
   resolveVelveraMoveFrame,
+  VELVERA_COMPACT_RUN_STRIDE_PX,
   VELVERA_DUAL_BLADES_ART_PATH,
   VELVERA_PORTRAIT_PATH,
   VELVERA_POSE_PATHS,
   VELVERA_RUN_24_PHASES,
   VELVERA_RUN_FRAME_COUNT,
+  VELVERA_RUN_KEYFRAMES_30FPS,
   VELVERA_RUN_SHEET_24_PATH,
   VELVERA_RUN_SPEED,
   VELVERA_RUN_STRIDE_PX,
@@ -255,15 +289,21 @@ import {
   LYRIA_PORTRAIT_PATH,
   LYRIA_POSE_PATHS,
   LYRIA_SKILL_ICON_PATHS,
+  REN_COMPACT_RUN_STRIDE_PX,
   REN_EMBERS_SLASH_PATH,
   REN_KATANA_ART_PATH,
   REN_PASSIVE_ICON_PATHS,
   REN_PORTRAIT_PATH,
   REN_POSE_PATHS,
   REN_RUN_FRAME_COUNT,
+  REN_RUN_KEYFRAMES_30FPS,
   REN_RUN_SHEET_24_PATH,
   REN_RUN_STRIDE_PX,
   REN_SKILL_ICON_PATHS,
+  REN_SKIN_BLINK_ICON_PATHS,
+  REN_SKIN_KATANA_PATHS,
+  REN_SKIN_POSE_PATHS,
+  resolveRenCompactRunFrame,
   resolveRenMoveFrame,
   SERAPHINA_MAGIC_WAVE_PATH,
   SERAPHINA_PORTRAIT_PATH,
@@ -3654,3 +3694,368 @@ test('64. New Game starter selection unlocks strictly 1 hero, persists across re
     }
   }
 });
+
+test('65. Background audio lifecycle suspends playback on hidden/blur/freeze/unload and never resumes while backgrounded, muted, or user-paused', () => {
+  let state = createInitialAudioBackgroundState(false);
+  assert.equal(isAudioBackgrounded(state, false), false);
+  assert.equal(
+    shouldAllowAudioPlayback(state, false, {
+      userUnlocked: true,
+      muted: false,
+      pausedByUser: false,
+      gainScale: 0.56,
+    }),
+    true
+  );
+
+  // Suspending via hidden + blur marks audio backgrounded and queues resumeBgmPending
+  state = reduceAudioSuspend(state, 'hidden', true);
+  state = reduceAudioSuspend(state, 'blur', false);
+  assert.equal(isAudioBackgrounded(state, true), true);
+  assert.equal(state.resumeBgmPending, true);
+  assert.equal(
+    shouldAllowAudioPlayback(state, true, {
+      userUnlocked: true,
+      muted: false,
+      pausedByUser: false,
+      gainScale: 0.56,
+    }),
+    false
+  );
+
+  // Focus alone while still hidden keeps audio suspended
+  const focusWhileHidden = reduceAudioForeground(state, 'focus', true);
+  assert.equal(focusWhileHidden.canResumeNow, false);
+  assert.equal(focusWhileHidden.shouldResumeBgm, false);
+  state = focusWhileHidden.nextState;
+
+  // Visible + foreground clears remaining background state and triggers single-shot resumeBgmPending
+  const visibleReturn = reduceAudioForeground(state, 'visible', false);
+  assert.equal(visibleReturn.canResumeNow, true);
+  assert.equal(visibleReturn.shouldResumeBgm, true);
+  assert.equal(visibleReturn.nextState.resumeBgmPending, false);
+
+  // Freeze blocks playback until resume/pageshow; unload clears pending resume permanently
+  const frozen = reduceAudioSuspend(visibleReturn.nextState, 'freeze', true);
+  assert.equal(isAudioBackgrounded(frozen, false), true);
+  assert.equal(
+    shouldAllowAudioPlayback(frozen, false, {
+      userUnlocked: true,
+      muted: false,
+      pausedByUser: false,
+      gainScale: 0.56,
+    }),
+    false
+  );
+  const unloading = reduceAudioSuspend(frozen, 'unload', true);
+  assert.equal(unloading.unloading, true);
+  assert.equal(unloading.resumeBgmPending, false);
+
+  // Even in foreground, muted / user-paused / zero-gain prevents playback
+  const active = createInitialAudioBackgroundState(false);
+  assert.equal(
+    shouldAllowAudioPlayback(active, false, {
+      userUnlocked: true,
+      muted: true,
+      pausedByUser: false,
+      gainScale: 0.5,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAllowAudioPlayback(active, false, {
+      userUnlocked: true,
+      muted: false,
+      pausedByUser: true,
+      gainScale: 0.5,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAllowAudioPlayback(active, false, {
+      userUnlocked: true,
+      muted: false,
+      pausedByUser: false,
+      gainScale: 0,
+    }),
+    false
+  );
+});
+
+test('66. Ren 24-frame Blink/Basic Attack sync, collision guards, SkillVfxPool lock, and custom mobile button persistence hold', () => {
+  // Blink interruption guard prevents basic attack/dash mid-flight overlap while allowing late-frame cancel
+  assert.equal(canInterruptRenBlink('instant_blink', 0.35), false);
+  assert.equal(canInterruptRenBlink('instant_blink', 0.08), false);
+  assert.equal(canInterruptRenBlink('instant_blink', 0.05), true);
+  assert.equal(canInterruptRenBlink('sweep', 0.3), true);
+  assert.equal(canInterruptRenBlink(null, 0.2), true);
+
+  // Basic attack timings complete before next swing and strike near fiery frames 8..9 (index 7..8)
+  for (const cd of [0.22, 0.26, 0.34, 0.4]) {
+    const t = computeRenBasicAtkTimings(cd);
+    assert.ok(t.maxTimer < cd, `maxTimer (${t.maxTimer}) must stay < cooldown (${cd})`);
+    const hitProgress = t.strikeDelay / t.maxTimer;
+    const frameIdx = resolveRenSheet24FrameIndex(hitProgress);
+    assert.ok(frameIdx >= 6 && frameIdx <= 9, `strike frame ${frameIdx} should align with slash impact`);
+  }
+
+  // SkillVfxPool syncedProgress locks VFX during hitstop & clearByKind isolates targeted kind
+  const vfx = new SkillVfxPool(4);
+  vfx.spawn({
+    kind: 'ren_basic_atk_sheet_vfx',
+    x: 200,
+    y: 400,
+    tx: 200,
+    ty: 400,
+    facing: 1,
+    radius: 88,
+    angle: 0,
+    maxLife: 0.25,
+    color: '#F59E0B',
+    coreColor: '#FEF9C3',
+    accentColor: '#EF4444',
+    orbitCount: 1,
+    followPlayer: true,
+    trackTargetToPlayer: false,
+    syncedProgress: 0,
+  });
+  vfx.spawn({
+    kind: 'eclipse_dome',
+    x: 300,
+    y: 350,
+    tx: 300,
+    ty: 350,
+    facing: 1,
+    radius: 90,
+    angle: 0,
+    maxLife: 0.5,
+    color: '#38BDF8',
+    coreColor: '#E0F2FE',
+    accentColor: '#818CF8',
+    orbitCount: 4,
+    followPlayer: false,
+    trackTargetToPlayer: false,
+  });
+
+  vfx.syncKindProgress('ren_basic_atk_sheet_vfx', 0.35, -1);
+  // Simulate several hitstop ticks without changing syncedProgress -> synced VFX stays alive & pinned
+  vfx.update(0.3, 210, 360, 400);
+  assert.equal(vfx.items[0].active, true);
+  assert.equal(vfx.items[0].syncedProgress, 0.35);
+  assert.equal(vfx.items[0].facing, -1);
+  assert.equal(vfx.items[1].active, true);
+
+  vfx.clearByKind('ren_basic_atk_sheet_vfx');
+  assert.equal(vfx.items[0].active, false);
+  assert.equal(vfx.items[1].active, true);
+
+  // Custom mobile control positions & sizes persist without auto-resetting
+  const customControls = normalizeMobileControls({
+    layoutVersion: MOBILE_CONTROLS_LAYOUT_VERSION,
+    opacity: 75,
+    buttons: {
+      ...DEFAULT_MOBILE_CONTROLS.buttons,
+      skill1: { offsetX: -14, offsetY: -8, scale: 1.15, opacity: 90 },
+      jump: { offsetX: 10, offsetY: -6, scale: 1.25, opacity: 95 },
+      interact: { offsetX: -22, offsetY: -18, scale: 1.05, opacity: 85 },
+    },
+  });
+  assert.equal(customControls.buttons.skill1.offsetX, -14);
+  assert.equal(customControls.buttons.skill1.scale, 1.15);
+  assert.equal(customControls.buttons.jump.offsetX, 10);
+  assert.equal(customControls.buttons.jump.scale, 1.25);
+  assert.equal(customControls.buttons.interact.offsetX, -22);
+
+  // Explicit reset restores defaults cleanly
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    },
+  };
+  try {
+    persistMobileControls(customControls);
+    assert.ok(store.has(MOBILE_CONTROLS_STORAGE_KEY));
+    const resetResult = resetMobileControlsStorage();
+    assert.deepEqual(resetResult, DEFAULT_MOBILE_CONTROLS);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('67. Ren 3 skins (Crimson Ronin, Astral, Wraith), Blink icons, persistence, and snappy 30 FPS keyframe tempo hold cleanly', () => {
+  // 4 skin entries (default + 3 skins) with distinct Blink names, weapon art, and Blink icon assets
+  assert.deepEqual(REN_SKIN_ORDER, ['default', 'crimson_ronin', 'astral', 'wraith']);
+  assert.equal(getRenBlinkDisplayName('default', 'id'), 'Blink');
+  assert.equal(getRenBlinkDisplayName('crimson_ronin', 'id'), 'Crimson Blink');
+  assert.equal(getRenBlinkDisplayName('astral', 'id'), 'Astral Blink');
+  assert.equal(getRenBlinkDisplayName('wraith', 'id'), 'Wraith Blink');
+
+  const blinkIcons = new Set(REN_SKIN_ORDER.map((id) => REN_SKIN_BLINK_ICON_PATHS[id]));
+  const katanaArts = new Set(REN_SKIN_ORDER.map((id) => REN_SKIN_KATANA_PATHS[id]));
+  const idlePoses = new Set(REN_SKIN_ORDER.map((id) => REN_SKIN_POSE_PATHS[id].idle));
+  const jumpPoses = new Set(REN_SKIN_ORDER.map((id) => REN_SKIN_POSE_PATHS[id].jump));
+  assert.equal(blinkIcons.size, 4);
+  assert.equal(katanaArts.size, 4);
+  assert.equal(idlePoses.size, 4);
+  assert.equal(jumpPoses.size, 4);
+
+  // Storage normalization & roundtrip persistence
+  assert.equal(normalizeRenSkinId('crimson_ronin'), 'crimson_ronin');
+  assert.equal(normalizeRenSkinId('astral'), 'astral');
+  assert.equal(normalizeRenSkinId('wraith'), 'wraith');
+  assert.equal(normalizeRenSkinId('unknown_skin'), 'default');
+  assert.equal(normalizeRenSkinId(undefined), 'default');
+
+  const store = new Map<string, string>();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    },
+  };
+  try {
+    const renSave = createInitialSaveData('ren');
+    assert.equal(renSave.renSkin, 'default');
+    renSave.renSkin = 'astral';
+    persistSaveData(renSave);
+    const reloaded = loadSaveData();
+    assert.equal(reloaded.selectedCharacter, 'ren');
+    assert.equal(reloaded.renSkin, 'astral');
+
+    // Skin palettes override VFX colors cleanly while keeping Ren mechanics intact
+    const crimsonPal = getWeaponSkillVfxPalette({ ...renSave, renSkin: 'crimson_ronin' });
+    const astralPal = getWeaponSkillVfxPalette({ ...renSave, renSkin: 'astral' });
+    const wraithPal = getWeaponSkillVfxPalette({ ...renSave, renSkin: 'wraith' });
+    assert.notEqual(crimsonPal.primary, astralPal.primary);
+    assert.notEqual(astralPal.primary, wraithPal.primary);
+    assert.equal(getRenSkinDef('wraith').weaponNameEn, 'Ceremonial Blade');
+    assert.equal(getRenBlinkAccentHex('crimson_ronin'), '#EF4444');
+    assert.equal(getRenBlinkAccentHex('astral'), '#38BDF8');
+    assert.equal(getRenBlinkAccentHex('wraith'), '#FACC15');
+
+    // Ren gameplay invariants untouched (1/1 HP, endless MP, 1 active skill 1.5s CD)
+    const stats = computePlayerStats({ ...renSave, renSkin: 'wraith' });
+    assert.equal(stats.maxHp, 1);
+    assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
+    assert.equal(Object.keys(REN_WEAPON_STYLES).length, 4);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+
+  // Snappy 30 FPS compact keyframes stay ordered, in 0..23 bounds, and loop seamlessly
+  assert.equal(VELVERA_RUN_KEYFRAMES_30FPS.length, 10);
+  assert.equal(REN_RUN_KEYFRAMES_30FPS.length, 10);
+  assert.equal(REN_BASIC_ATK_KEYFRAMES_30FPS.length, 8);
+  assert.equal(REN_BLINK_KEYFRAMES_30FPS.length, 9);
+
+  for (let i = 0; i < 10; i++) {
+    assert.equal(
+      resolveVelveraCompactRunFrame(i * VELVERA_COMPACT_RUN_STRIDE_PX),
+      `run${VELVERA_RUN_KEYFRAMES_30FPS[i]}`
+    );
+    assert.equal(
+      resolveRenCompactRunFrame(i * REN_COMPACT_RUN_STRIDE_PX),
+      `run${REN_RUN_KEYFRAMES_30FPS[i]}`
+    );
+  }
+  assert.equal(
+    resolveRenCompactRunFrame(10 * REN_COMPACT_RUN_STRIDE_PX),
+    `run${REN_RUN_KEYFRAMES_30FPS[0]}`
+  );
+
+  // Basic Attack & Blink compact frames advance strictly forward across 0..1 progress
+  let prevAtkIdx = -1;
+  for (let s = 0; s < REN_BASIC_ATK_KEYFRAMES_30FPS.length; s++) {
+    const p = (s + 0.5) / REN_BASIC_ATK_KEYFRAMES_30FPS.length;
+    const idx = resolveRenBasicAtkKeyframeIndex(p);
+    assert.ok(idx > prevAtkIdx && idx < REN_SHEET24_FRAME_COUNT);
+    assert.equal(resolveRenBasicAtkCompactFrame(p), `ren_atk_${idx}`);
+    prevAtkIdx = idx;
+  }
+
+  let prevBlinkIdx = -1;
+  for (let s = 0; s < REN_BLINK_KEYFRAMES_30FPS.length; s++) {
+    const p = (s + 0.5) / REN_BLINK_KEYFRAMES_30FPS.length;
+    const idx = resolveRenBlinkKeyframeIndex(p);
+    assert.ok(idx > prevBlinkIdx && idx < REN_SHEET24_FRAME_COUNT);
+    assert.equal(resolveRenBlinkCompactFrame(p), `blink_seq_${idx}`);
+    prevBlinkIdx = idx;
+  }
+});
+
+test('68. Ren 8-frame Basic Attack (image_2b8b142c.png) and 8-frame Blink (image_a2c3f53a.png) sequences, hitbox/dash sync, and 30 FPS tempo hold', () => {
+  assert.equal(REN_BASIC_ATK_SHEET_8_PATH, './assets/aistudio/image_2b8b142c.png');
+  assert.equal(REN_BLINK_SHEET_8_PATH, './assets/aistudio/image_a2c3f53a.png');
+  assert.equal(REN_SHEET8_FRAME_COUNT, 8);
+
+  // 4x2 grid resolution across frames 0..7 for both 8-frame sheets
+  for (let i = 0; i < REN_SHEET8_FRAME_COUNT; i++) {
+    const atkFrame = `ren_atk8_${i}`;
+    const blinkFrame = `ren_blink8_${i}`;
+    assert.deepEqual(getRenBasicAtk8GridPos(atkFrame), {
+      index: i,
+      row: Math.floor(i / 4),
+      col: i % 4,
+    });
+    assert.deepEqual(getRenBlink8GridPos(blinkFrame), {
+      index: i,
+      row: Math.floor(i / 4),
+      col: i % 4,
+    });
+    assert.equal(getSheetPoseKey(atkFrame), 'slash');
+    assert.equal(getSheetPoseKey(blinkFrame), 'special');
+
+    const midProgress = (i + 0.5) / REN_SHEET8_FRAME_COUNT;
+    assert.equal(resolveRenSheet8FrameIndex(midProgress), i);
+    assert.equal(resolveRenBasicAtk8Frame(midProgress), atkFrame);
+    assert.equal(resolveRenBlink8Frame(midProgress), blinkFrame);
+  }
+
+  // Clamp guards for NaN / out-of-range progress
+  assert.equal(resolveRenSheet8FrameIndex(Number.NaN), 0);
+  assert.equal(resolveRenSheet8FrameIndex(-1), 0);
+  assert.equal(resolveRenSheet8FrameIndex(2), 7);
+
+  // Basic Attack hitbox strikes strictly on fiery slash arc Frame 4 (index 3, p ~ 0.43)
+  for (const cd of [0.22, 0.26, 0.34, 0.42]) {
+    const timings = computeRenBasicAtk8Timings(cd);
+    assert.ok(timings.maxTimer < cd + 0.02);
+    assert.ok(timings.maxTimer >= 0.21 && timings.maxTimer <= 0.28);
+    const hitIdx = resolveRenSheet8FrameIndex(timings.strikeDelay / timings.maxTimer);
+    assert.ok(hitIdx === 3 || hitIdx === 4, `Expected active slash frame 4/5 (index 3..4), got ${hitIdx}`);
+  }
+
+  // 8-frame Blink holds origin on Frame 1 (prep), sweeps rapidly across Frames 2..4, and settles on Frames 5..8
+  assert.equal(computeRenBlink8VisualX(180, 445, 0.05), 180);
+  const dashMidX = computeRenBlink8VisualX(180, 445, 0.29);
+  assert.ok(dashMidX > 180 && dashMidX < 445);
+  assert.equal(computeRenBlink8VisualX(180, 445, 0.52), 445);
+  assert.equal(computeRenBlink8VisualX(180, 445, 1.0), 445);
+
+  // Ren skins, Blink cooldown (1.5s), 1/1 HP, and Endless MP remain completely intact
+  const renSave: SaveData = {
+    ...createInitialSaveData('ren'),
+    renSkin: 'crimson_ronin',
+  };
+  const stats = computePlayerStats(renSave);
+  assert.equal(stats.maxHp, 1);
+  assert.equal(stats.maxMp, 999);
+  assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
+  assert.equal(REN_SKIN_ORDER.length, 4);
+});
+
+

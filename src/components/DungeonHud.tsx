@@ -20,6 +20,8 @@ import {
   getLocalizedRunBuff,
   getLocalizedRunDebuff,
   getLocalizedStageTitle,
+  getRenBlinkAccentHex,
+  getRenBlinkDisplayName,
   MAX_RUN_INVENTORY,
 } from '../game/progression';
 import { formatKeyCodeLabel, normalizeMobileControls } from '../game/storage';
@@ -1035,7 +1037,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
           {/* Left Stone D-Pad: Left, Down, Right (Multi-Touch PointerEvents) */}
           <div
             data-testid="dungeon-touch-dpad"
-            className="pointer-events-auto flex items-center gap-2 [@media(max-height:520px)]:gap-1.5"
+            className="pointer-events-auto flex items-center gap-2.5 [@media(max-height:520px)]:gap-2"
           >
             <button
               type="button"
@@ -1141,7 +1143,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
           </div>
 
           {/* Right Action Cluster: Interact + Skills [1][2][3] + Dash + Jump */}
-          <div className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:gap-1">
+          <div className="pointer-events-auto flex flex-col items-end gap-2.5 [@media(max-height:520px)]:gap-2">
             {hud.nearInteractable && (
               <button
                 type="button"
@@ -1153,7 +1155,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                 }}
                 onContextMenu={(e) => e.preventDefault()}
                 style={getBtnStyle('interact')}
-                className="mobile-interact-btn px-3.5 [@media(max-height:520px)]:px-2.5 h-9 [@media(max-height:520px)]:h-7 rounded-[6px] bg-[#FACC15] border-2 border-[#FEF08A] text-[#09090E] font-bold text-[11px] [@media(max-height:520px)]:text-[10px] shadow-lg"
+                className="mobile-interact-btn mb-0.5 px-3.5 [@media(max-height:520px)]:px-2.5 h-9 [@media(max-height:520px)]:h-7 rounded-[6px] bg-[#FACC15] border-2 border-[#FEF08A] text-[#09090E] font-bold text-[11px] [@media(max-height:520px)]:text-[10px] shadow-lg"
               >
                 {language === 'en'
                   ? hud.nearInteractable === 'chest'
@@ -1179,7 +1181,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
 
             <div
               data-testid="dungeon-touch-skills"
-              className="flex items-start gap-2 [@media(max-height:520px)]:gap-1.5 flex-nowrap justify-end"
+              className="flex items-start gap-3 [@media(max-height:520px)]:gap-2.5 flex-nowrap justify-end"
             >
               {visibleSkills.map((skillId, idx) => {
                 const def = getLocalizedActiveSkill(skillId, language);
@@ -1188,10 +1190,21 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
                 const btnId = (`skill${idx + 1}`) as MobileControlButtonId;
+                const renSkin = hud.renSkin ?? 'default';
+                const displayName =
+                  skillId === 'ren_blink'
+                    ? getRenBlinkDisplayName(renSkin, language)
+                    : def.name;
                 const dynAccent =
                   hud.characterId === 'velvera'
                     ? getVelveraSkillAccentHex(skillId, hud.velveraBladeStyle, def.accentHex)
-                    : def.accentHex;
+                    : skillId === 'ren_blink'
+                      ? getRenBlinkAccentHex(renSkin)
+                      : def.accentHex;
+                const roleTag =
+                  skillId === 'ren_blink'
+                    ? displayName
+                    : compactSkillRoleLabel(def.roleLabel, language);
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
@@ -1200,20 +1213,21 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                     controlClass="mobile-skill-btn"
                     fireOnPointerDown
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
-                    ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
-                    title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
+                    ariaLabel={`Skill ${idx + 1}: ${displayName} (${def.roleLabel})`}
+                    title={`${displayName} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
                     accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
                     keyBadge={`${idx + 1}`}
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}`}
-                    roleLabel={compactSkillRoleLabel(def.roleLabel, language)}
+                    roleLabel={roleTag}
                     wrapperStyle={getBtnStyle(btnId)}
                   >
                     <SkillFantasyIcon
                       skillId={skillId}
                       bladeStyle={hud.velveraBladeStyle}
+                      renSkin={renSkin}
                       className="w-full h-full"
                     />
                   </StoneActionButton>
@@ -1223,7 +1237,7 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
 
             <div
               data-testid="dungeon-touch-action"
-              className="flex items-start gap-2 [@media(max-height:520px)]:gap-1.5"
+              className="flex items-start gap-3 [@media(max-height:520px)]:gap-2.5 mt-0.5"
             >
               <StoneActionButton
                 size="sm"
@@ -1313,28 +1327,40 @@ export const DungeonHud: React.FC<DungeonHudProps> = ({
                 const maxCd = hud.skillMaxCooldowns[idx] ?? def.cooldown;
                 const state =
                   cd > 0 ? 'cooldown' : !isEndlessMp && hud.mp < def.mpCost ? 'locked' : 'ready';
+                const renSkin = hud.renSkin ?? 'default';
+                const displayName =
+                  skillId === 'ren_blink'
+                    ? getRenBlinkDisplayName(renSkin, language)
+                    : def.name;
                 const dynAccent =
                   hud.characterId === 'velvera'
                     ? getVelveraSkillAccentHex(skillId, hud.velveraBladeStyle, def.accentHex)
-                    : def.accentHex;
+                    : skillId === 'ren_blink'
+                      ? getRenBlinkAccentHex(renSkin)
+                      : def.accentHex;
+                const roleTag =
+                  skillId === 'ren_blink'
+                    ? displayName
+                    : compactSkillRoleLabel(def.roleLabel, language);
                 return (
                   <StoneActionButton
                     key={`${skillId}-${idx}`}
                     fillIcon
                     onClick={() => onTouchSkill(idx as 0 | 1 | 2)}
-                    ariaLabel={`Skill ${idx + 1}: ${def.name} (${def.roleLabel})`}
-                    title={`${def.name} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
+                    ariaLabel={`Skill ${idx + 1}: ${displayName} (${def.roleLabel})`}
+                    title={`${displayName} · ${isEndlessMp ? '∞ MP' : `${def.mpCost} MP`}`}
                     accentHex={dynAccent}
                     state={state}
                     cooldownSec={cd}
                     maxCooldownSec={maxCd}
                     keyBadge={skillKeys[idx]}
                     subBadge={isEndlessMp ? '∞' : `${def.mpCost}MP`}
-                    roleLabel={compactSkillRoleLabel(def.roleLabel, language)}
+                    roleLabel={roleTag}
                   >
                     <SkillFantasyIcon
                       skillId={skillId}
                       bladeStyle={hud.velveraBladeStyle}
+                      renSkin={renSkin}
                       className="w-full h-full"
                     />
                   </StoneActionButton>

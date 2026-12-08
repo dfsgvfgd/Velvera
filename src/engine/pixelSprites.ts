@@ -14,6 +14,7 @@ import type {
   LyraWeaponId,
   LyriaWeaponId,
   MonsterType,
+  RenSkinId,
   RenWeaponId,
   ScytheWeaponId,
   VelveraSkinTheme,
@@ -24,6 +25,7 @@ import {
   getLoadedLyriaPoseImage,
   getLoadedRenPoseImage,
   getLoadedRenRun24Frame,
+  getLoadedRenSkinPoseImage,
   getLoadedSeraphinaPoseImage,
   getRenRun24GridPos,
   getSheetPoseKey,
@@ -33,13 +35,21 @@ import {
 } from './heroSheetAssets';
 import {
   getLoadedRenBasicAtk24Frame,
+  getLoadedRenBasicAtk8Frame,
   getLoadedRenBlink24Frame,
+  getLoadedRenBlink8Frame,
   getRenBasicAtk24GridPos,
+  getRenBasicAtk8GridPos,
   getRenBlink24GridPos,
+  getRenBlink8GridPos,
   REN_SHEET24_CELL_H,
   REN_SHEET24_CELL_W,
+  REN_SHEET8_CELL_H,
+  REN_SHEET8_CELL_W,
   type RenBasicAtk24FrameName,
+  type RenBasicAtk8FrameName,
   type RenBlink24FrameName,
+  type RenBlink8FrameName,
 } from './ren24Assets';
 import {
   getLoadedLunaPoseImage,
@@ -107,7 +117,9 @@ export type VelveraAnimFrame =
   | 'dash'
   | 'cast'
   | RenBlink24FrameName
-  | RenBasicAtk24FrameName;
+  | RenBasicAtk24FrameName
+  | RenBlink8FrameName
+  | RenBasicAtk8FrameName;
 
 export type EnemyAnimPose = 'idle' | 'walk' | 'windup' | 'attack' | 'recover';
 export type MonsterAnimFrame = 0 | 1 | 2 | 3;
@@ -2283,21 +2295,295 @@ export function getLyriaSprite(
   return fallbackCanvas;
 }
 
+function applyRenSkinPaletteToCanvas(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  skin: RenSkinId,
+  preserveHeadAndHair = true
+): void {
+  if (skin === 'default') return;
+  try {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const d = imgData.data;
+
+    let minX = w;
+    let maxX = -1;
+    let minY = h;
+    let maxY = -1;
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
+      for (let x = 0; x < w; x++) {
+        if (d[(rowOff + x) * 4 + 3] > 24) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return;
+
+    const bboxW = Math.max(1, maxX - minX + 1);
+    const bboxH = Math.max(1, maxY - minY + 1);
+    const centerX = (minX + maxX) * 0.5;
+    const headBandY = minY + Math.round(bboxH * 0.27);
+    const waistMinY = minY + Math.round(bboxH * 0.45);
+    const waistMaxY = minY + Math.round(bboxH * 0.59);
+    const legPantsY = minY + Math.round(bboxH * 0.68);
+
+    for (let y = minY; y <= maxY; y++) {
+      const relY = (y - minY) / bboxH;
+      const rowOff = y * w;
+      for (let x = minX; x <= maxX; x++) {
+        const p = (rowOff + x) * 4;
+        const a = d[p + 3];
+        if (a === 0) continue;
+
+        const r = d[p];
+        const g = d[p + 1];
+        const b = d[p + 2];
+        const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+        const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+        const sat = maxC - minC;
+        const lum = (r * 3 + g * 4 + b) >> 3;
+        const dxCenter = Math.abs(x - centerX);
+
+        // Preserve dark line-art outlines strictly across all skins
+        if (lum <= 24 && sat <= 16) continue;
+
+        if (preserveHeadAndHair && y <= headBandY) {
+          // Preserve warm peach skin tones & orange-gold hair fire sparks (restricted near head/hair)
+          const isSkin = r >= 140 && g >= 95 && b >= 75 && r - b >= 18 && r - g >= 12 && g - b <= 48;
+          const isHairFire =
+            relY < 0.28 && dxCenter <= bboxW * 0.26 && r >= 145 && r - b >= 32 && g >= 62;
+          // Preserve Ren's messy black hair around upper head silhouette
+          const isHair = relY < 0.24 && dxCenter <= bboxW * 0.26 && lum <= 96 && sat <= 20;
+          if (isSkin || isHairFire || isHair) continue;
+        }
+
+        // Preserve exposed hand/wrist skin tones below head
+        const isHandSkin =
+          r >= 150 && g >= 102 && b >= 82 && r - b >= 22 && r - g >= 14 && g - b <= 44;
+        if (isHandSkin) continue;
+
+        const isWarmGoldOrEmber = r >= 118 && r - b >= 28 && b <= r * 0.72;
+        const isNeutralGarment = sat <= 24;
+        const isLowerInnerTrouser = y >= legPantsY && dxCenter <= bboxW * 0.17 && lum >= 36 && lum <= 116;
+
+        if (skin === 'crimson_ronin') {
+          if (isWarmGoldOrEmber) {
+            if (r > g * 1.38 || lum < 175) {
+              // Red trim, obi tassel, shoulder border, crimson sword edge
+              d[p] = Math.min(255, Math.round(r * 1.12 + 28));
+              d[p + 1] = Math.max(22, Math.round(g * 0.34));
+              d[p + 2] = Math.max(24, Math.round(b * 0.42 + 10));
+            } else {
+              // White-hot amber highlights in slashes
+              d[p] = 255;
+              d[p + 1] = Math.min(210, Math.round(g * 0.72 + 24));
+              d[p + 2] = Math.min(165, Math.round(b * 0.45 + 22));
+            }
+          } else if (isNeutralGarment && !isLowerInnerTrouser) {
+            if (y >= waistMinY && y <= waistMaxY && dxCenter <= bboxW * 0.22 && lum >= 30) {
+              // Bright crimson obi waist sash
+              d[p] = Math.min(255, Math.round(lum * 1.65 + 48));
+              d[p + 1] = Math.max(18, Math.round(lum * 0.28));
+              d[p + 2] = Math.max(20, Math.round(lum * 0.32));
+            } else if (lum >= 145) {
+              // Katana steel highlight -> subtle crimson glint
+              d[p] = Math.min(255, Math.round(r * 1.06 + 18));
+              d[p + 1] = Math.max(85, Math.round(g * 0.62));
+              d[p + 2] = Math.max(92, Math.round(b * 0.65));
+            } else if (lum >= 26) {
+              // Deep samurai crimson-burgundy haori & shoulder armor
+              d[p] = Math.min(220, Math.round(lum * 1.44 + 26));
+              d[p + 1] = Math.max(18, Math.round(lum * 0.42));
+              d[p + 2] = Math.max(22, Math.round(lum * 0.48));
+            }
+          }
+        } else if (skin === 'astral') {
+          if (isWarmGoldOrEmber) {
+            // Convert warm gold buttons/lapel/fire slash -> silver-blue & celestial cyan
+            const boost = Math.min(1, lum / 220);
+            d[p] = Math.min(255, Math.round(80 + boost * 155));
+            d[p + 1] = Math.min(255, Math.round(165 + boost * 82));
+            d[p + 2] = Math.min(255, Math.round(225 + boost * 30));
+          } else if (isNeutralGarment && !isLowerInnerTrouser) {
+            if (lum >= 138) {
+              // Silver-blue ninjato blade & silver cuffs
+              d[p] = Math.min(242, Math.round(r * 0.88 + 18));
+              d[p + 1] = Math.min(248, Math.round(g * 0.96 + 24));
+              d[p + 2] = 255;
+            } else if (relY > 0.42 && dxCenter > bboxW * 0.16 && lum >= 68) {
+              // Coat hem & lapel silver trim
+              d[p] = Math.min(228, Math.round(lum * 1.35 + 30));
+              d[p + 1] = Math.min(238, Math.round(lum * 1.48 + 38));
+              d[p + 2] = Math.min(255, Math.round(lum * 1.7 + 48));
+            } else if (lum >= 25) {
+              // Midnight royal-blue trench coat
+              d[p] = Math.max(14, Math.round(lum * 0.46 + 4));
+              d[p + 1] = Math.max(24, Math.round(lum * 0.74 + 14));
+              d[p + 2] = Math.min(210, Math.round(lum * 1.54 + 44));
+            }
+          }
+        } else if (skin === 'wraith') {
+          if (isWarmGoldOrEmber) {
+            if (r > g * 1.58 && r > b + 36) {
+              // Deep crimson ceremonial accents
+              d[p] = Math.min(245, Math.round(r * 0.98 + 14));
+              d[p + 1] = Math.max(24, Math.round(g * 0.42));
+              d[p + 2] = Math.max(46, Math.round(b * 0.72 + 22));
+            } else {
+              // Rich ceremonial gold pauldrons/trim
+              d[p] = Math.min(255, Math.round(r * 1.05 + 14));
+              d[p + 1] = Math.min(245, Math.round(g * 1.06 + 10));
+              d[p + 2] = Math.min(180, Math.round(b * 0.75 + 10));
+            }
+          } else if (isNeutralGarment && !isLowerInnerTrouser) {
+            if (y >= waistMinY && y <= waistMaxY && dxCenter <= bboxW * 0.19 && lum <= 78) {
+              // Dark sash belt for contrast on bone-white cloak
+              d[p] = Math.max(28, Math.round(lum * 0.8));
+              d[p + 1] = Math.max(26, Math.round(lum * 0.75));
+              d[p + 2] = Math.max(30, Math.round(lum * 0.78));
+            } else if (lum >= 145) {
+              // Gleaming gilded ceremonial steel
+              d[p] = Math.min(255, Math.round(r * 1.04 + 14));
+              d[p + 1] = Math.min(250, Math.round(g * 1.02 + 10));
+              d[p + 2] = Math.min(230, Math.round(b * 0.92));
+            } else if (lum >= 26) {
+              // Bone-white / warm ivory mantle & shoulder cape
+              const t = Math.min(1, Math.max(0, (lum - 24) / 88));
+              d[p] = Math.min(244, Math.round(122 + t * 116));
+              d[p + 1] = Math.min(238, Math.round(115 + t * 112));
+              d[p + 2] = Math.min(220, Math.round(100 + t * 104));
+            }
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Ignore readback safety error
+  }
+}
+
 /**
  * Character 5: Ren — Ember Katana Duelist (1/1 HP, Endless MP, Weakness Sight, Blink)
  */
 export function getRenSprite(
   frame: VelveraAnimFrame,
   renWeaponId: RenWeaponId = 'ember_obsidian_katana',
-  hurtFlash = false
+  hurtFlash = false,
+  renSkin: RenSkinId = 'default'
 ): HTMLCanvasElement {
   const poseKey = getSheetPoseKey(frame);
+  const blink8Grid = getRenBlink8GridPos(frame);
+  const atk8Grid = getRenBasicAtk8GridPos(frame);
   const blinkGrid = getRenBlink24GridPos(frame);
   const atkGrid = getRenBasicAtk24GridPos(frame);
   const runGrid = getRenRun24GridPos(frame);
-  const key = `ren_sheet_v3:${poseKey}:${frame}:${renWeaponId}:${hurtFlash ? '1' : '0'}`;
+  const key = `ren_sheet_v5:${renSkin}:${poseKey}:${frame}:${renWeaponId}:${hurtFlash ? '1' : '0'}`;
   const cached = spriteCache.get(key);
   if (cached) return cached;
+
+  // Dedicated high-detail artist skin poses for Idle & Jump when skin is active
+  if (
+    renSkin !== 'default' &&
+    (poseKey === 'idle' || poseKey === 'jump') &&
+    !blink8Grid &&
+    !atk8Grid &&
+    !blinkGrid &&
+    !atkGrid &&
+    !runGrid
+  ) {
+    const skinPoseImg = getLoadedRenSkinPoseImage(renSkin, poseKey);
+    if (skinPoseImg && skinPoseImg.complete && skinPoseImg.naturalWidth > 0 && skinPoseImg.naturalHeight > 0) {
+      try {
+        const [canvas, ctx] = makeOffscreen(360, 300);
+        const { dx, bobY } = computeSheetPoseMotion(frame);
+        if (safeDrawImage(ctx, skinPoseImg, dx, bobY, 360, 300)) {
+          if (hurtFlash) applySoftHurtTint(ctx, 360, 300);
+          spriteCache.set(key, canvas);
+          return canvas;
+        }
+      } catch {
+        // Fallback below
+      }
+    }
+  }
+
+  // Dedicated 8-frame Blink sheet (image_a2c3f53a.png)
+  const blink8Cell = blink8Grid ? getLoadedRenBlink8Frame(blink8Grid.index) : null;
+  if (blink8Grid && blink8Cell && blink8Cell.width > 0 && blink8Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(REN_SHEET8_CELL_W, REN_SHEET8_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, blink8Cell, 0, 0, REN_SHEET8_CELL_W, REN_SHEET8_CELL_H)) {
+        const isCharFrame = blink8Grid.index !== 2 && blink8Grid.index !== 4;
+        if (renSkin !== 'default') {
+          applyRenSkinPaletteToCanvas(
+            ctx,
+            REN_SHEET8_CELL_W,
+            REN_SHEET8_CELL_H,
+            renSkin,
+            isCharFrame
+          );
+        } else if (renWeaponId !== 'ember_obsidian_katana' && isCharFrame) {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          drawSheetSparkGlints(
+            ctx,
+            blink8Grid.index >= 5 ? [[228, 250], [160, 212]] : [[238, 178], [168, 198]],
+            wStyle.crimsonArc,
+            wStyle.emberGold,
+            0.66
+          );
+        }
+        if (hurtFlash) applySoftHurtTint(ctx, REN_SHEET8_CELL_W, REN_SHEET8_CELL_H);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  // Dedicated 8-frame Basic Attack sheet (image_2b8b142c.png)
+  const atk8Cell = atk8Grid ? getLoadedRenBasicAtk8Frame(atk8Grid.index) : null;
+  if (atk8Grid && atk8Cell && atk8Cell.width > 0 && atk8Cell.height > 0) {
+    try {
+      const [canvas, ctx] = makeOffscreen(REN_SHEET8_CELL_W, REN_SHEET8_CELL_H);
+      ctx.imageSmoothingEnabled = false;
+      if (safeDrawImage(ctx, atk8Cell, 0, 0, REN_SHEET8_CELL_W, REN_SHEET8_CELL_H)) {
+        if (renSkin !== 'default') {
+          applyRenSkinPaletteToCanvas(
+            ctx,
+            REN_SHEET8_CELL_W,
+            REN_SHEET8_CELL_H,
+            renSkin,
+            true
+          );
+        } else if (renWeaponId !== 'ember_obsidian_katana') {
+          const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
+          drawSheetSparkGlints(
+            ctx,
+            atk8Grid.index >= 3 && atk8Grid.index <= 4
+              ? [[286, 176], [244, 148]]
+              : [[230, 184], [156, 206]],
+            wStyle.crimsonArc,
+            wStyle.emberGold,
+            0.7
+          );
+        }
+        if (hurtFlash) applySoftHurtTint(ctx, REN_SHEET8_CELL_W, REN_SHEET8_CELL_H);
+        spriteCache.set(key, canvas);
+        return canvas;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
 
   const blink24Cell = blinkGrid ? getLoadedRenBlink24Frame(blinkGrid.index) : null;
   if (blinkGrid && blink24Cell && blink24Cell.width > 0 && blink24Cell.height > 0) {
@@ -2305,8 +2591,19 @@ export function getRenSprite(
       const [canvas, ctx] = makeOffscreen(REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
       ctx.imageSmoothingEnabled = false;
       if (safeDrawImage(ctx, blink24Cell, 0, 0, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H)) {
+        if (renSkin !== 'default') {
+          const isCharFrame = blinkGrid.index <= 7 || blinkGrid.index >= 18;
+          applyRenSkinPaletteToCanvas(
+            ctx,
+            REN_SHEET24_CELL_W,
+            REN_SHEET24_CELL_H,
+            renSkin,
+            isCharFrame
+          );
+        }
         // Keep vanish/silhouette frames (8..18) pure without adding extra glint dots
         if (
+          renSkin === 'default' &&
           renWeaponId !== 'ember_obsidian_katana' &&
           (blinkGrid.index <= 6 || blinkGrid.index >= 18)
         ) {
@@ -2334,7 +2631,18 @@ export function getRenSprite(
       const [canvas, ctx] = makeOffscreen(REN_SHEET24_CELL_W, REN_SHEET24_CELL_H);
       ctx.imageSmoothingEnabled = false;
       if (safeDrawImage(ctx, atk24Cell, 0, 0, REN_SHEET24_CELL_W, REN_SHEET24_CELL_H)) {
+        if (renSkin !== 'default') {
+          const isCharFrame = atkGrid.index <= 8 || atkGrid.index >= 14;
+          applyRenSkinPaletteToCanvas(
+            ctx,
+            REN_SHEET24_CELL_W,
+            REN_SHEET24_CELL_H,
+            renSkin,
+            isCharFrame
+          );
+        }
         if (
+          renSkin === 'default' &&
           renWeaponId !== 'ember_obsidian_katana' &&
           (atkGrid.index <= 8 || atkGrid.index >= 14)
         ) {
@@ -2364,7 +2672,9 @@ export function getRenSprite(
       const [canvas, ctx] = makeOffscreen(REN_RUN_CELL_W, REN_RUN_CELL_H);
       ctx.imageSmoothingEnabled = false;
       if (safeDrawImage(ctx, run24Cell, 0, 0, REN_RUN_CELL_W, REN_RUN_CELL_H)) {
-        if (renWeaponId !== 'ember_obsidian_katana') {
+        if (renSkin !== 'default') {
+          applyRenSkinPaletteToCanvas(ctx, REN_RUN_CELL_W, REN_RUN_CELL_H, renSkin, true);
+        } else if (renWeaponId !== 'ember_obsidian_katana') {
           const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
           drawSheetSparkGlints(
             ctx,
@@ -2394,7 +2704,9 @@ export function getRenSprite(
           : safeDrawImage(ctx, poseImg, dx, bobY, 360, 300);
 
       if (drawn) {
-        if (renWeaponId !== 'ember_obsidian_katana') {
+        if (renSkin !== 'default') {
+          applyRenSkinPaletteToCanvas(ctx, 360, 300, renSkin, true);
+        } else if (renWeaponId !== 'ember_obsidian_katana') {
           const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
           const pts: Array<[number, number]> =
             poseKey === 'slash' || poseKey === 'special'
@@ -2414,7 +2726,15 @@ export function getRenSprite(
 
   preloadAllHeroSheetImages();
   const [fallbackCanvas, fallbackCtx] = makeOffscreen(360, 300);
-  fillOval(fallbackCtx, 180, 188, 38, 72, '#18181B');
+  const fallbackCoat =
+    renSkin === 'crimson_ronin'
+      ? '#7F1D1D'
+      : renSkin === 'astral'
+        ? '#172554'
+        : renSkin === 'wraith'
+          ? '#E7E5E4'
+          : '#18181B';
+  fillOval(fallbackCtx, 180, 188, 38, 72, fallbackCoat);
   fillOval(fallbackCtx, 180, 112, 22, 22, '#F5DFD7');
   fillOval(fallbackCtx, 180, 96, 24, 14, '#111827');
   if (hurtFlash) applySoftHurtTint(fallbackCtx, 360, 300);

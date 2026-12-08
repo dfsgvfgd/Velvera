@@ -1,4 +1,12 @@
 import type { AudioSettings } from '../game/types';
+import {
+  createInitialAudioBackgroundState,
+  isAudioBackgrounded,
+  reduceAudioForeground,
+  reduceAudioSuspend,
+  shouldAllowAudioPlayback,
+  type AudioBackgroundState,
+} from './audioLifecycle';
 
 export type BgmTrackId =
   | 'title'
@@ -263,6 +271,10 @@ class GameAudioEngine {
   private isShuffleEnabled = false;
   private jukeboxMode = false;
   private bgmListeners = new Set<(snap: BgmPlayerSnapshot) => void>();
+  private pendingSfxTimers = new Set<number>();
+  private bgState: AudioBackgroundState = createInitialAudioBackgroundState(
+    typeof document !== 'undefined' ? Boolean(document.hidden) : false
+  );
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -270,17 +282,153 @@ class GameAudioEngine {
     }
   }
 
+  private isDocHiddenNow(): boolean {
+    return typeof document !== 'undefined' && (Boolean(document.hidden) || document.visibilityState === 'hidden');
+  }
+
+  isBackgrounded(): boolean {
+    return isAudioBackgrounded(this.bgState, this.isDocHiddenNow());
+  }
+
+  private clearFadeTimer(): void {
+    if (this.fadeTimer !== null && typeof window !== 'undefined') {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+  }
+
+  private clearPendingSfxTimers(): void {
+    if (typeof window === 'undefined') {
+      this.pendingSfxTimers.clear();
+      return;
+    }
+    for (const tid of this.pendingSfxTimers) {
+      window.clearTimeout(tid);
+    }
+    this.pendingSfxTimers.clear();
+  }
+
+  private suspendForBackground(
+    reason: 'hidden' | 'blur' | 'freeze' | 'unload'
+  ): void {
+    const currentlyPlayingBgm =
+      Boolean(this.activePlaylistId) &&
+      !this.isPausedByUser &&
+      !this.muted &&
+      this.getBgmGainScale() > 0.001 &&
+      (Boolean(this.activeMp3Audio && !this.activeMp3Audio.paused) || this.bgState.resumeBgmPending);
+
+    this.bgState = reduceAudioSuspend(this.bgState, reason, currentlyPlayingBgm);
+    this.clearProgressTimer();
+    this.clearFadeTimer();
+    this.clearPendingSfxTimers();
+
+    if (this.fadingOutMp3Audio) {
+      this.stopAndClearMp3(this.fadingOutMp3Audio);
+      this.fadingOutMp3Audio = null;
+    }
+
+    if (this.activeMp3Audio) {
+      if (reason === 'unload') {
+        this.stopAndClearMp3(this.activeMp3Audio);
+        this.activeMp3Audio = null;
+      } else {
+        try {
+          this.activeMp3Audio.pause();
+        } catch {
+          // Ignore media pause error
+        }
+      }
+    }
+
+    if (this.ctx) {
+      if (this.sfxMasterGain) {
+        try {
+          this.sfxMasterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+          this.sfxMasterGain.gain.setValueAtTime(0, this.ctx.currentTime);
+        } catch {
+          // Ignore gain node error
+        }
+      }
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    }
+
+    this.emitBgmState();
+  }
+
+  private resumeFromBackground(
+    reason: 'visible' | 'focus' | 'resume' | 'pageshow' | 'interaction'
+  ): void {
+    const docHidden = this.isDocHiddenNow();
+    const { nextState, canResumeNow, shouldResumeBgm } = reduceAudioForeground(
+      this.bgState,
+      reason,
+      docHidden
+    );
+    this.bgState = nextState;
+
+    if (!canResumeNow) {
+      return;
+    }
+
+    if (this.userUnlocked && this.ctx && this.ctx.state === 'suspended' && !this.muted) {
+      this.ctx
+        .resume()
+        .then(() => {
+          if (!this.isBackgrounded()) {
+            this.syncMasterGains();
+          }
+        })
+        .catch(() => {});
+    }
+
+    this.syncMasterGains();
+
+    const canPlayBgm = shouldAllowAudioPlayback(this.bgState, this.isDocHiddenNow(), {
+      userUnlocked: this.userUnlocked,
+      muted: this.muted,
+      pausedByUser: this.isPausedByUser,
+      gainScale: this.getBgmGainScale(),
+    });
+
+    if (shouldResumeBgm && canPlayBgm) {
+      const entry = this.getCurrentPlaylistEntry();
+      if (entry && entry.mp3Url) {
+        if (this.activeMp3Audio) {
+          this.mp3FadeScale = 1;
+          this.activeMp3Audio.volume = Math.max(0, Math.min(1, this.getBgmGainScale()));
+          if (this.activeMp3Audio.paused) {
+            this.activeMp3Audio.play().catch(() => {});
+          }
+          this.ensureProgressTimer();
+        } else {
+          this.playPlaylistTrackInternal(entry.id);
+        }
+      }
+    }
+
+    this.emitBgmState();
+  }
+
   private attachUnlockListeners(): void {
     if (this.listenersAttached || typeof window === 'undefined') return;
     this.listenersAttached = true;
 
     const tryUnlockAndResume = () => {
+      if (this.isDocHiddenNow() || this.bgState.unloading) return;
       this.userUnlocked = true;
+      this.resumeFromBackground('interaction');
+
+      if (this.isBackgrounded()) return;
+
       const ctx = this.ensureContext();
       if (ctx && ctx.state === 'suspended' && !this.muted) {
         ctx
           .resume()
           .then(() => {
+            if (this.isBackgrounded()) return;
             this.syncMasterGains();
             if (!this.isPausedByUser && this.getBgmGainScale() > 0.001) {
               this.ensureActivePlaybackRunning();
@@ -291,34 +439,74 @@ class GameAudioEngine {
         ctx &&
         ctx.state === 'running' &&
         !this.isPausedByUser &&
+        !this.muted &&
         this.getBgmGainScale() > 0.001
       ) {
         this.ensureActivePlaybackRunning();
       }
       if (
+        !this.isBackgrounded() &&
         this.activeMp3Audio &&
         this.activeMp3Audio.paused &&
         !this.isPausedByUser &&
+        !this.muted &&
         this.getBgmGainScale() > 0.001
       ) {
         this.activeMp3Audio.play().catch(() => {});
+        this.ensureProgressTimer();
       }
     };
 
-    const onFocusOrVisible = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      if (this.userUnlocked && this.ctx && this.ctx.state === 'suspended' && !this.muted) {
-        this.ctx.resume().catch(() => {});
+    const onVisibilityChange = () => {
+      if (this.isDocHiddenNow()) {
+        this.suspendForBackground('hidden');
+      } else {
+        this.resumeFromBackground('visible');
       }
+    };
+
+    const onWindowBlur = () => {
+      this.suspendForBackground('blur');
+    };
+
+    const onWindowFocus = () => {
+      if (this.isDocHiddenNow()) return;
+      this.resumeFromBackground('focus');
+    };
+
+    const onPageHide = () => {
+      this.suspendForBackground('unload');
+    };
+
+    const onPageShow = () => {
+      if (this.isDocHiddenNow()) return;
+      this.resumeFromBackground('pageshow');
+    };
+
+    const onFreeze = () => {
+      this.suspendForBackground('freeze');
+    };
+
+    const onResume = () => {
+      if (this.isDocHiddenNow()) return;
+      this.resumeFromBackground('resume');
     };
 
     window.addEventListener('pointerdown', tryUnlockAndResume, true);
     window.addEventListener('touchstart', tryUnlockAndResume, true);
     window.addEventListener('click', tryUnlockAndResume, true);
     window.addEventListener('keydown', tryUnlockAndResume, true);
-    window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('beforeunload', onPageHide);
+    window.addEventListener('unload', onPageHide);
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onFocusOrVisible);
+      document.addEventListener('visibilitychange', onVisibilityChange);
+      document.addEventListener('freeze', onFreeze);
+      document.addEventListener('resume', onResume);
+      document.addEventListener('pause', onFreeze);
     }
   }
 
@@ -328,6 +516,7 @@ class GameAudioEngine {
   }
 
   private ensureActivePlaybackRunning(): void {
+    if (this.isBackgrounded()) return;
     const entry = this.getCurrentPlaylistEntry();
     if (entry && entry.mp3Url && !this.activeMp3Audio) {
       this.playPlaylistTrackInternal(entry.id);
@@ -335,7 +524,7 @@ class GameAudioEngine {
   }
 
   private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined' || !this.userUnlocked) return null;
+    if (typeof window === 'undefined' || !this.userUnlocked || this.isBackgrounded()) return null;
     if (!this.ctx) {
       const AudioCtx =
         window.AudioContext ||
@@ -369,7 +558,7 @@ class GameAudioEngine {
       this.sfxMasterGain = sfxMaster;
     }
 
-    if (!this.muted && this.ctx.state === 'suspended') {
+    if (!this.muted && !this.isBackgrounded() && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -389,9 +578,14 @@ class GameAudioEngine {
 
   private syncMasterGains(): void {
     const ctx = this.ctx;
-    const bgmScale = this.isPausedByUser ? 0 : this.getBgmGainScale();
+    const backgrounded = this.isBackgrounded();
+    const bgmScale = backgrounded || this.isPausedByUser ? 0 : this.getBgmGainScale();
     if (ctx && this.sfxMasterGain) {
-      this.sfxMasterGain.gain.setTargetAtTime(this.getSfxGainScale(), ctx.currentTime, 0.02);
+      this.sfxMasterGain.gain.setTargetAtTime(
+        backgrounded ? 0 : this.getSfxGainScale(),
+        ctx.currentTime,
+        0.02
+      );
     }
     if (this.activeMp3Audio) {
       this.activeMp3Audio.volume = Math.max(0, Math.min(1, bgmScale * this.mp3FadeScale));
@@ -420,9 +614,13 @@ class GameAudioEngine {
 
   private runCrossfadeAnimation(): void {
     if (typeof window === 'undefined') return;
-    if (this.fadeTimer !== null) {
-      window.clearInterval(this.fadeTimer);
-      this.fadeTimer = null;
+    this.clearFadeTimer();
+    if (this.isBackgrounded()) {
+      if (this.fadingOutMp3Audio) {
+        this.stopAndClearMp3(this.fadingOutMp3Audio);
+        this.fadingOutMp3Audio = null;
+      }
+      return;
     }
     this.mp3FadeScale = 0.02;
     const steps = 14;
@@ -430,6 +628,14 @@ class GameAudioEngine {
     const startVol = this.fadingOutMp3Audio?.volume ?? 0;
 
     this.fadeTimer = window.setInterval(() => {
+      if (this.isBackgrounded()) {
+        this.clearFadeTimer();
+        if (this.fadingOutMp3Audio) {
+          this.stopAndClearMp3(this.fadingOutMp3Audio);
+          this.fadingOutMp3Audio = null;
+        }
+        return;
+      }
       tick++;
       const t = Math.min(1, tick / steps);
       this.mp3FadeScale = t;
@@ -441,10 +647,7 @@ class GameAudioEngine {
         this.fadingOutMp3Audio.volume = Math.max(0, Math.min(1, startVol * (1 - t)));
       }
       if (t >= 1) {
-        if (this.fadeTimer !== null) {
-          window.clearInterval(this.fadeTimer);
-          this.fadeTimer = null;
-        }
+        this.clearFadeTimer();
         if (this.fadingOutMp3Audio) {
           this.stopAndClearMp3(this.fadingOutMp3Audio);
           this.fadingOutMp3Audio = null;
@@ -454,10 +657,11 @@ class GameAudioEngine {
   }
 
   private ensureProgressTimer(): void {
-    if (typeof window === 'undefined' || this.progressTimer !== null) return;
+    if (typeof window === 'undefined' || this.progressTimer !== null || this.isBackgrounded()) return;
     this.progressTimer = window.setInterval(() => {
       const entry = this.getCurrentPlaylistEntry();
       if (
+        this.isBackgrounded() ||
         !entry ||
         !this.activeMp3Audio ||
         this.isPausedByUser ||
@@ -501,6 +705,7 @@ class GameAudioEngine {
         : entry?.durationSec ?? 0;
     const mp3Cur = hasMp3 && this.activeMp3Audio ? this.activeMp3Audio.currentTime || 0 : 0;
     const playing =
+      !this.isBackgrounded() &&
       hasMp3 &&
       !this.isPausedByUser &&
       !this.muted &&
@@ -552,6 +757,15 @@ class GameAudioEngine {
 
     try {
       if (this.muted || this.masterVol <= 0.001 || this.bgmVol <= 0.001) {
+        this.bgState = { ...this.bgState, resumeBgmPending: false };
+        this.clearProgressTimer();
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.pause();
+        }
+      } else if (this.isBackgrounded()) {
+        if (!this.isPausedByUser && this.activePlaylistId && !this.bgState.unloading) {
+          this.bgState = { ...this.bgState, resumeBgmPending: true };
+        }
         this.clearProgressTimer();
         if (this.activeMp3Audio) {
           this.activeMp3Audio.pause();
@@ -575,6 +789,15 @@ class GameAudioEngine {
     this.syncMasterGains();
     try {
       if (muted) {
+        this.bgState = { ...this.bgState, resumeBgmPending: false };
+        this.clearProgressTimer();
+        if (this.activeMp3Audio) {
+          this.activeMp3Audio.pause();
+        }
+      } else if (this.isBackgrounded()) {
+        if (!this.isPausedByUser && this.activePlaylistId && !this.bgState.unloading && this.getBgmGainScale() > 0.001) {
+          this.bgState = { ...this.bgState, resumeBgmPending: true };
+        }
         this.clearProgressTimer();
         if (this.activeMp3Audio) {
           this.activeMp3Audio.pause();
@@ -584,7 +807,7 @@ class GameAudioEngine {
         if (ctx && ctx.state === 'suspended') {
           ctx.resume().catch(() => {});
         }
-        if (!this.isPausedByUser) {
+        if (!this.isPausedByUser && this.getBgmGainScale() > 0.001) {
           this.ensureActivePlaybackRunning();
           const entry = this.getCurrentPlaylistEntry();
           if (entry && this.activeMp3Audio && this.activeMp3Audio.paused) {
@@ -640,7 +863,9 @@ class GameAudioEngine {
     if (!entry || !entry.mp3Url) {
       return;
     }
-    this.userUnlocked = true;
+    if (!this.isBackgrounded()) {
+      this.userUnlocked = true;
+    }
     this.isPausedByUser = false;
     this.jukeboxMode = fromJukebox;
     this.playPlaylistTrackInternal(trackId);
@@ -733,6 +958,7 @@ class GameAudioEngine {
   }
 
   toggleBgmPlayPause(): boolean {
+    if (this.isBackgrounded()) return false;
     this.userUnlocked = true;
     const entry = this.getCurrentPlaylistEntry();
     if (!entry || !entry.mp3Url) {
@@ -749,6 +975,7 @@ class GameAudioEngine {
     this.isPausedByUser = nextPaused;
     try {
       if (nextPaused) {
+        this.bgState = { ...this.bgState, resumeBgmPending: false };
         this.clearProgressTimer();
         if (this.activeMp3Audio) {
           this.activeMp3Audio.pause();
@@ -772,7 +999,9 @@ class GameAudioEngine {
 
   playNextTrack(): void {
     if (this.playlist.length === 0) return;
-    this.userUnlocked = true;
+    if (!this.isBackgrounded()) {
+      this.userUnlocked = true;
+    }
     this.isPausedByUser = false;
     this.jukeboxMode = true;
     const nextId = getNextBgmTrackId(
@@ -788,7 +1017,9 @@ class GameAudioEngine {
 
   playPrevTrack(): void {
     if (this.playlist.length === 0) return;
-    this.userUnlocked = true;
+    if (!this.isBackgrounded()) {
+      this.userUnlocked = true;
+    }
     this.isPausedByUser = false;
     this.jukeboxMode = true;
     const prevId = getPrevBgmTrackId(this.activePlaylistId, this.playlist);
@@ -830,6 +1061,7 @@ class GameAudioEngine {
     }
     if (!mappedId) {
       this.activePlaylistId = null;
+      this.bgState = { ...this.bgState, resumeBgmPending: false };
       this.clearProgressTimer();
       this.crossfadeOutCurrentMp3();
       this.runCrossfadeAnimation();
@@ -837,6 +1069,14 @@ class GameAudioEngine {
       return;
     }
     if (this.activePlaylistId === mappedId && this.activeMp3Audio) {
+      if (this.isBackgrounded()) {
+        this.clearProgressTimer();
+        try {
+          this.activeMp3Audio.pause();
+        } catch {
+          // Ignore
+        }
+      }
       return;
     }
     this.playPlaylistTrackInternal(mappedId);
@@ -851,9 +1091,29 @@ class GameAudioEngine {
     }
 
     if (!entry || !entry.mp3Url || this.isPausedByUser || this.getBgmGainScale() <= 0.001) {
+      this.bgState = { ...this.bgState, resumeBgmPending: false };
       this.clearProgressTimer();
       this.crossfadeOutCurrentMp3();
       this.runCrossfadeAnimation();
+      this.emitBgmState();
+      return;
+    }
+
+    if (this.isBackgrounded()) {
+      this.bgState = {
+        ...this.bgState,
+        resumeBgmPending: !this.bgState.unloading,
+      };
+      this.clearProgressTimer();
+      this.clearFadeTimer();
+      if (this.fadingOutMp3Audio) {
+        this.stopAndClearMp3(this.fadingOutMp3Audio);
+        this.fadingOutMp3Audio = null;
+      }
+      if (this.activeMp3Audio) {
+        this.stopAndClearMp3(this.activeMp3Audio);
+        this.activeMp3Audio = null;
+      }
       this.emitBgmState();
       return;
     }
@@ -866,7 +1126,7 @@ class GameAudioEngine {
       audio.loop = !this.jukeboxMode;
       audio.volume = 0.01;
       audio.addEventListener('ended', () => {
-        if (this.activeMp3Audio !== audio) return;
+        if (this.activeMp3Audio !== audio || this.isBackgrounded()) return;
         if (this.jukeboxMode) {
           this.playNextTrack();
         } else {
@@ -898,6 +1158,7 @@ class GameAudioEngine {
     this.currentTrack = null;
     this.activePlaylistId = null;
     this.jukeboxMode = false;
+    this.bgState = { ...this.bgState, resumeBgmPending: false };
     this.clearProgressTimer();
     this.crossfadeOutCurrentMp3();
     this.runCrossfadeAnimation();
@@ -914,6 +1175,7 @@ class GameAudioEngine {
     jitter = 0.08,
     pan = 0
   ): void {
+    if (this.isBackgrounded()) return;
     const scale = this.getSfxGainScale();
     if (scale <= 0.001) return;
     if (!Number.isFinite(freqStart) || !Number.isFinite(freqEnd) || !Number.isFinite(duration) || duration <= 0) {
@@ -921,7 +1183,7 @@ class GameAudioEngine {
     }
     try {
       const ctx = this.ensureContext();
-      if (!ctx || !this.sfxMasterGain) return;
+      if (!ctx || !this.sfxMasterGain || ctx.state !== 'running') return;
 
       const now = ctx.currentTime;
       const pitchMod = 1 + (Math.random() * 2 - 1) * jitter;
@@ -988,10 +1250,24 @@ class GameAudioEngine {
   }
 
   playChestOrGacha(isHighRarity = false): void {
+    if (this.isBackgrounded()) return;
     this.playTone(440, 660, 0.16, 'triangle', 0.12, 0.01, -0.08);
-    setTimeout(() => this.playTone(660, 880, 0.2, 'sine', 0.12, 0.01, 0.08), 90);
+    if (typeof window === 'undefined') return;
+    const t1 = window.setTimeout(() => {
+      this.pendingSfxTimers.delete(t1);
+      if (!this.isBackgrounded()) {
+        this.playTone(660, 880, 0.2, 'sine', 0.12, 0.01, 0.08);
+      }
+    }, 90);
+    this.pendingSfxTimers.add(t1);
     if (isHighRarity) {
-      setTimeout(() => this.playTone(880, 1320, 0.32, 'sine', 0.14, 0.01, 0), 190);
+      const t2 = window.setTimeout(() => {
+        this.pendingSfxTimers.delete(t2);
+        if (!this.isBackgrounded()) {
+          this.playTone(880, 1320, 0.32, 'sine', 0.14, 0.01, 0);
+        }
+      }, 190);
+      this.pendingSfxTimers.add(t2);
     }
   }
 

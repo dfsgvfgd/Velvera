@@ -1916,6 +1916,13 @@ export default function App() {
             },
           }));
         }}
+        onChangeRenSkin={(renSkin) => {
+          gameAudio.playClick();
+          updateSave((prev) => ({
+            ...prev,
+            renSkin,
+          }));
+        }}
         onChangeWeaponAura={(aura: BladeAuraId) => {
           gameAudio.playClick();
           updateSave((prev) => ({
