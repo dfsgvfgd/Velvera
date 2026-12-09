@@ -124,7 +124,42 @@ export type VelveraAnimFrame =
 export type EnemyAnimPose = 'idle' | 'walk' | 'windup' | 'attack' | 'recover';
 export type MonsterAnimFrame = 0 | 1 | 2 | 3;
 
-const spriteCache = new Map<string, HTMLCanvasElement>();
+const rawSpriteCache = new Map<string, HTMLCanvasElement>();
+const MAX_SPRITE_CACHE = 340;
+const spriteCache = {
+  get(key: string): HTMLCanvasElement | undefined {
+    const entry = rawSpriteCache.get(key);
+    if (!entry) return undefined;
+    if (
+      !Number.isFinite(entry.width) ||
+      !Number.isFinite(entry.height) ||
+      entry.width <= 0 ||
+      entry.height <= 0
+    ) {
+      rawSpriteCache.delete(key);
+      return undefined;
+    }
+    return entry;
+  },
+  set(key: string, canvas: HTMLCanvasElement): void {
+    if (
+      !canvas ||
+      !Number.isFinite(canvas.width) ||
+      !Number.isFinite(canvas.height) ||
+      canvas.width <= 0 ||
+      canvas.height <= 0
+    ) {
+      return;
+    }
+    if (rawSpriteCache.size >= MAX_SPRITE_CACHE && !rawSpriteCache.has(key)) {
+      const oldestKey = rawSpriteCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        rawSpriteCache.delete(oldestKey);
+      }
+    }
+    rawSpriteCache.set(key, canvas);
+  },
+};
 
 function makeOffscreen(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -2726,17 +2761,36 @@ export function getRenSprite(
 
   preloadAllHeroSheetImages();
   const [fallbackCanvas, fallbackCtx] = makeOffscreen(360, 300);
+  const wStyle = REN_WEAPON_STYLES[renWeaponId] ?? REN_WEAPON_STYLES.ember_obsidian_katana;
   const fallbackCoat =
     renSkin === 'crimson_ronin'
       ? '#7F1D1D'
       : renSkin === 'astral'
-        ? '#172554'
+        ? '#1E3A8A'
         : renSkin === 'wraith'
           ? '#E7E5E4'
           : '#18181B';
-  fillOval(fallbackCtx, 180, 188, 38, 72, fallbackCoat);
-  fillOval(fallbackCtx, 180, 112, 22, 22, '#F5DFD7');
-  fillOval(fallbackCtx, 180, 96, 24, 14, '#111827');
+  const fallbackTrim =
+    renSkin === 'crimson_ronin'
+      ? '#EF4444'
+      : renSkin === 'astral'
+        ? '#38BDF8'
+        : renSkin === 'wraith'
+          ? '#FACC15'
+          : '#F59E0B';
+  // Coat, legs & mantle
+  fillOval(fallbackCtx, 180, 198, 40, 74, fallbackCoat);
+  fillOval(fallbackCtx, 166, 258, 12, 26, '#27272A');
+  fillOval(fallbackCtx, 196, 258, 12, 26, '#27272A');
+  px(fallbackCtx, 150, 174, 60, 8, fallbackTrim);
+  // Katana silhouette + blade sheen
+  linePx(fallbackCtx, 146, 194, 248, 146, 5, '#09090B');
+  linePx(fallbackCtx, 150, 192, 244, 148, 2, wStyle.crimsonArc);
+  // Head, messy black hair & signature orange-gold hair spark (never Velvera horns!)
+  fillOval(fallbackCtx, 180, 114, 21, 21, '#F5DFD7');
+  fillOval(fallbackCtx, 180, 96, 25, 15, '#111827');
+  fillOval(fallbackCtx, 162, 86, 6, 8, '#F97316');
+  fillOval(fallbackCtx, 162, 84, 3, 5, '#FEF08A');
   if (hurtFlash) applySoftHurtTint(fallbackCtx, 360, 300);
   return fallbackCanvas;
 }

@@ -1,3 +1,4 @@
+import { clampFrameIndex, getDrawSourceSize } from '../game/canvasSafety';
 import type { RenSkinId } from '../game/types';
 import type { VelveraRunFrameName } from './velveraAssets';
 
@@ -366,20 +367,14 @@ function extractRen24Cell(
   const [y0, y1] = rowBounds;
   const cw = x1 - x0 + 1;
   const ch = y1 - y0 + 1;
-  if (
-    !sheetImg.complete ||
-    !Number.isFinite(sheetImg.naturalWidth) ||
-    !Number.isFinite(sheetImg.naturalHeight) ||
-    sheetImg.naturalWidth < x1 + 1 ||
-    sheetImg.naturalHeight < y1 + 1 ||
-    cw <= 0 ||
-    ch <= 0
-  ) {
+  const srcSize = getDrawSourceSize(sheetImg);
+  if (!srcSize || srcSize.w < x1 + 1 || srcSize.h < y1 + 1 || cw <= 0 || ch <= 0) {
     return null;
   }
 
+  let work: HTMLCanvasElement | null = null;
   try {
-    const work = document.createElement('canvas');
+    work = document.createElement('canvas');
     work.width = cw;
     work.height = ch;
     const wctx = work.getContext('2d', { willReadFrequently: true });
@@ -579,9 +574,14 @@ function extractRen24Cell(
     const dstH = Math.max(1, Math.round(cropH * REN24_SCALE));
 
     octx.drawImage(work, fMinX, fMinY, cropW, cropH, dstX, dstY, dstW, dstH);
-    return out;
+    return out.width > 0 && out.height > 0 ? out : null;
   } catch {
     return null;
+  } finally {
+    if (work) {
+      work.width = 0;
+      work.height = 0;
+    }
   }
 }
 
@@ -601,20 +601,14 @@ function extractRen8Cell(
   const [y0, y1] = rowBounds;
   const cw = x1 - x0 + 1;
   const ch = y1 - y0 + 1;
-  if (
-    !sheetImg.complete ||
-    !Number.isFinite(sheetImg.naturalWidth) ||
-    !Number.isFinite(sheetImg.naturalHeight) ||
-    sheetImg.naturalWidth < x1 + 1 ||
-    sheetImg.naturalHeight < y1 + 1 ||
-    cw <= 0 ||
-    ch <= 0
-  ) {
+  const srcSize = getDrawSourceSize(sheetImg);
+  if (!srcSize || srcSize.w < x1 + 1 || srcSize.h < y1 + 1 || cw <= 0 || ch <= 0) {
     return null;
   }
 
+  let work: HTMLCanvasElement | null = null;
   try {
-    const work = document.createElement('canvas');
+    work = document.createElement('canvas');
     work.width = cw;
     work.height = ch;
     const wctx = work.getContext('2d', { willReadFrequently: true });
@@ -792,9 +786,14 @@ function extractRen8Cell(
     const dstH = Math.max(1, Math.round(cropH * REN8_SCALE));
 
     octx.drawImage(work, fMinX, fMinY, cropW, cropH, dstX, dstY, dstW, dstH);
-    return out;
+    return out.width > 0 && out.height > 0 ? out : null;
   } catch {
     return null;
+  } finally {
+    if (work) {
+      work.width = 0;
+      work.height = 0;
+    }
   }
 }
 
@@ -805,6 +804,7 @@ interface SheetStore {
   cfg: SheetExtractConfig;
   frameCount: number;
   is8Frame?: boolean;
+  eager: boolean;
   img: HTMLImageElement | null;
   cache: Map<number, HTMLCanvasElement>;
   prewarmStarted: boolean;
@@ -815,6 +815,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     path: REN_BLINK_SHEET_24_PATH,
     cfg: SHEET_CONFIGS.blinkChar,
     frameCount: REN_SHEET24_FRAME_COUNT,
+    eager: false,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -823,6 +824,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     path: REN_BASIC_ATK_SHEET_24_PATH,
     cfg: SHEET_CONFIGS.basicChar,
     frameCount: REN_SHEET24_FRAME_COUNT,
+    eager: false,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -831,6 +833,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     path: REN_BLINK_VFX_SHEET_24_PATH,
     cfg: SHEET_CONFIGS.blinkVfx,
     frameCount: REN_SHEET24_FRAME_COUNT,
+    eager: false,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -839,6 +842,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     path: REN_BASIC_ATK_VFX_SHEET_24_PATH,
     cfg: SHEET_CONFIGS.basicVfx,
     frameCount: REN_SHEET24_FRAME_COUNT,
+    eager: false,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -848,6 +852,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     cfg: SHEET_CONFIGS.basic8Char,
     frameCount: REN_SHEET8_FRAME_COUNT,
     is8Frame: true,
+    eager: true,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -857,6 +862,7 @@ const stores: Record<SheetSlotKey, SheetStore> = {
     cfg: SHEET_CONFIGS.blink8Char,
     frameCount: REN_SHEET8_FRAME_COUNT,
     is8Frame: true,
+    eager: true,
     img: null,
     cache: new Map(),
     prewarmStarted: false,
@@ -876,6 +882,21 @@ function notifyReady(): void {
   }
 }
 
+function ensureStoreImageLoading(key: SheetSlotKey): void {
+  if (typeof Image === 'undefined') return;
+  const s = stores[key];
+  if (s.img) return;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    scheduleStorePrewarm(key);
+    notifyReady();
+  };
+  img.onerror = () => notifyReady();
+  img.src = s.path;
+  s.img = img;
+}
+
 function scheduleStorePrewarm(key: SheetSlotKey): void {
   const s = stores[key];
   if (s.prewarmStarted || typeof document === 'undefined') return;
@@ -885,7 +906,7 @@ function scheduleStorePrewarm(key: SheetSlotKey): void {
 
   const step = () => {
     if (!s.img) return;
-    const end = Math.min(s.frameCount, nextIdx + 4);
+    const end = Math.min(s.frameCount, nextIdx + 2);
     for (let i = nextIdx; i < end; i++) {
       if (!s.cache.has(i)) {
         try {
@@ -922,16 +943,9 @@ export function preloadRen24Sheets(): void {
   preloadStarted = true;
 
   (Object.keys(stores) as SheetSlotKey[]).forEach((key) => {
-    const s = stores[key];
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      scheduleStorePrewarm(key);
-      notifyReady();
-    };
-    img.onerror = () => notifyReady();
-    img.src = s.path;
-    s.img = img;
+    if (stores[key].eager) {
+      ensureStoreImageLoading(key);
+    }
   });
 }
 
@@ -939,6 +953,7 @@ export function areRen24SheetsLoaded(): boolean {
   if (typeof Image === 'undefined') return false;
   if (!preloadStarted) preloadRen24Sheets();
   for (const key of Object.keys(stores) as SheetSlotKey[]) {
+    if (!stores[key].eager) continue;
     const img = stores[key].img;
     if (!img || !img.complete || img.naturalWidth <= 0) return false;
   }
@@ -962,14 +977,15 @@ function getLoadedStoreFrame(key: SheetSlotKey, index: number): HTMLCanvasElemen
   if (typeof Image === 'undefined') return null;
   if (!preloadStarted) preloadRen24Sheets();
   const s = stores[key];
-  const safeIdx = Math.max(0, Math.min(s.frameCount - 1, Math.floor(index) || 0));
+  if (!s.img) ensureStoreImageLoading(key);
+  const safeIdx = clampFrameIndex(index, s.frameCount);
   const cached = s.cache.get(safeIdx);
-  if (cached) return cached;
-  if (s.img && s.img.complete && s.img.naturalWidth > 0) {
+  if (cached && cached.width > 0 && cached.height > 0) return cached;
+  if (s.img && getDrawSourceSize(s.img)) {
     const c = s.is8Frame
       ? extractRen8Cell(s.img, safeIdx, s.cfg)
       : extractRen24Cell(s.img, safeIdx, s.cfg);
-    if (c) {
+    if (c && c.width > 0 && c.height > 0) {
       s.cache.set(safeIdx, c);
       scheduleStorePrewarm(key);
       return c;
@@ -1003,6 +1019,7 @@ export function getLoadedRenBlink8Frame(index: number): HTMLCanvasElement | null
 }
 
 const skinnedVfxCache = new Map<string, HTMLCanvasElement>();
+const MAX_SKINNED_VFX_CACHE = 96;
 
 /**
  * Cached per-skin palette transform for Ren's 24-frame Blink & Basic Attack VFX sheets.
@@ -1018,11 +1035,11 @@ export function getSkinnedRenVfxCanvas(
   }
   const fullKey = `${skin}:${cacheKey}`;
   const cached = skinnedVfxCache.get(fullKey);
-  if (cached) return cached;
+  if (cached && cached.width > 0 && cached.height > 0) return cached;
 
   const w = sourceCanvas.width;
   const h = sourceCanvas.height;
-  if (w <= 0 || h <= 0) return sourceCanvas;
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return sourceCanvas;
 
   try {
     const out = document.createElement('canvas');
@@ -1100,6 +1117,12 @@ export function getSkinnedRenVfxCanvas(
     }
 
     octx.putImageData(imgData, 0, 0);
+    if (skinnedVfxCache.size >= MAX_SKINNED_VFX_CACHE) {
+      const oldestKey = skinnedVfxCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        skinnedVfxCache.delete(oldestKey);
+      }
+    }
     skinnedVfxCache.set(fullKey, out);
     return out;
   } catch {

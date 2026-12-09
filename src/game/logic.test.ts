@@ -319,12 +319,17 @@ import {
 } from './cameraView';
 import {
   clampCanvasBackingSize,
+  clampFrameIndex,
   computeLobbyTransitionAlpha,
   computeSafeSrcRect,
   createFramePacingState,
   createIdleLobbyTransition,
+  LOBBY_TRANSITION_WALL_TIMEOUT_MS,
   LOBBY_TRANSITION_WATCHDOG_SEC,
   MAX_FRAME_DT_SEC,
+  safeDrawImage,
+  safeDrawImageSliced,
+  safeFinite,
   stepFramePacing,
   stepLobbyTransition,
   TARGET_RENDER_FPS,
@@ -4057,5 +4062,65 @@ test('68. Ren 8-frame Basic Attack (image_2b8b142c.png) and 8-frame Blink (image
   assert.equal(ACTIVE_SKILLS.ren_blink.cooldown, 1.5);
   assert.equal(REN_SKIN_ORDER.length, 4);
 });
+
+test('69. Anti-black-screen wall-clock fade watchdog, frame clamping, finite sanitization, and drawImage guards', () => {
+  // clampFrameIndex strictly bounds any out-of-range / NaN / Infinity index to valid frame slots
+  assert.equal(clampFrameIndex(Number.NaN, 8), 0);
+  assert.equal(clampFrameIndex(-12, 8), 0);
+  assert.equal(clampFrameIndex(99, 8), 7);
+  assert.equal(clampFrameIndex(Infinity, 24), 0);
+  assert.equal(clampFrameIndex(3.8, 8), 3);
+  assert.equal(clampFrameIndex(2, 0), 0);
+
+  // safeFinite recovers non-finite player/camera state safely
+  assert.equal(safeFinite(Number.NaN, 240), 240);
+  assert.equal(safeFinite(Infinity, 0), 0);
+  assert.equal(safeFinite(128.5, 0), 128.5);
+
+  // Wall-clock lobby transition watchdog guarantees black fade overlay never stays stuck at alpha 1.0
+  const stuckHold = {
+    active: true,
+    phase: 'hold' as const,
+    timer: 0.6,
+    startedAtMs: 10_000,
+    targetRoom: 'exterior' as const,
+    spawnSide: 'right' as const,
+    swapped: false,
+  };
+  assert.equal(computeLobbyTransitionAlpha('hold', 0.6, true, 10_000, 10_500), 1);
+  assert.equal(
+    computeLobbyTransitionAlpha('hold', 0.6, true, 10_000, 10_000 + LOBBY_TRANSITION_WALL_TIMEOUT_MS),
+    0
+  );
+  const recovered = stepLobbyTransition(stuckHold, 0, 10_000 + LOBBY_TRANSITION_WALL_TIMEOUT_MS);
+  assert.equal(recovered.finished, true);
+  assert.equal(recovered.shouldSwapRoom, true);
+  assert.equal(recovered.next.active, false);
+  assert.equal(recovered.next.phase, 'none');
+
+  // safeDrawImage / safeDrawImageSliced gracefully return false without throwing on unloaded, 0x0, or NaN draws
+  let drawnCount = 0;
+  const fakeCtx = {
+    drawImage: () => {
+      drawnCount++;
+    },
+  } as unknown as CanvasRenderingContext2D;
+  const unloadedImg = { complete: false, naturalWidth: 0, naturalHeight: 0 } as unknown as HTMLImageElement;
+  const zeroCanvas = { width: 0, height: 0 } as unknown as HTMLCanvasElement;
+  const validCanvas = { width: 64, height: 64 } as unknown as HTMLCanvasElement;
+
+  assert.equal(safeDrawImage(fakeCtx, null, 0, 0, 64, 64), false);
+  assert.equal(safeDrawImage(fakeCtx, unloadedImg, 0, 0, 64, 64), false);
+  assert.equal(safeDrawImage(fakeCtx, zeroCanvas, 0, 0, 64, 64), false);
+  assert.equal(safeDrawImage(fakeCtx, validCanvas, Number.NaN, 0, 64, 64), false);
+  assert.equal(safeDrawImageSliced(fakeCtx, unloadedImg, 0, 0, 32, 32, 0, 0, 32, 32), false);
+  assert.equal(safeDrawImageSliced(fakeCtx, zeroCanvas, 0, 0, 32, 32, 0, 0, 32, 32), false);
+  assert.equal(drawnCount, 0);
+
+  assert.equal(safeDrawImage(fakeCtx, validCanvas, 10, 20, 64, 64), true);
+  assert.equal(safeDrawImageSliced(fakeCtx, validCanvas, 0, 0, 32, 32, 10, 20, 32, 32), true);
+  assert.equal(drawnCount, 2);
+});
+
 
 

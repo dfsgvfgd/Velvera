@@ -20,6 +20,7 @@ export interface LobbyPropConfig {
 
 export interface LobbyRoomEntryOptions {
   spawnSide?: 'default' | 'left' | 'right' | 'monolith';
+  preserveTransition?: boolean;
 }
 
 export function isExteriorLobbyRoom(room: LobbyRoomId): boolean {

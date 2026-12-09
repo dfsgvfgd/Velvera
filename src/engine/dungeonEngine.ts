@@ -125,9 +125,11 @@ import {
   computeLobbyTransitionAlpha,
   createFramePacingState,
   createIdleLobbyTransition,
+  getDrawSourceSize,
   safeCreateOffscreenCanvas,
   safeDrawImage,
   safeDrawImageSliced,
+  safeFinite,
   stepFramePacing,
   stepLobbyTransition,
   TARGET_RENDER_FPS,
@@ -143,6 +145,7 @@ import {
   REN_RUN_STRIDE_PX,
   resolveRenCompactRunFrame,
   resolveRenMoveFrame,
+  subscribeHeroSheetAssetsReady,
 } from './heroSheetAssets';
 import {
   canInterruptRenBlink,
@@ -156,8 +159,9 @@ import {
   resolveRenBlink8Frame,
   resolveRenBlinkCompactFrame,
   resolveRenBlinkFrame,
+  subscribeRen24Ready,
 } from './ren24Assets';
-import { preloadLunaImages } from './lunaAssets';
+import { preloadLunaImages, subscribeLunaAssetsReady } from './lunaAssets';
 import { subscribeMonsterAssetsReady } from './monsterAssets';
 import {
   getVelveraTargetMoveSpeed,
@@ -165,6 +169,7 @@ import {
   preloadVelveraImages,
   resolveVelveraCompactRunFrame,
   resolveVelveraMoveFrame,
+  subscribeVelveraAssetsReady,
   VELVERA_COMPACT_RUN_STRIDE_PX,
   VELVERA_RUN_FRAME_COUNT,
   VELVERA_RUN_KEYFRAMES_30FPS,
@@ -636,6 +641,10 @@ export class DungeonEngine {
   private cachedMinimapFloorSegments: StageLayout['floorSegments'] = [];
   private unsubscribeStatueReady: (() => void) | null = null;
   private unsubscribeMonsterReady: (() => void) | null = null;
+  private unsubscribeRen24Ready: (() => void) | null = null;
+  private unsubscribeHeroSheetsReady: (() => void) | null = null;
+  private unsubscribeVelveraReady: (() => void) | null = null;
+  private unsubscribeLunaReady: (() => void) | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -788,12 +797,15 @@ export class DungeonEngine {
       this.lobbyBakedImageCanvas = null;
     };
     lobbyImg.src = './assets/aistudio/image_ab0f9618.png';
-    this.unsubscribeStatueReady = subscribeGachaStatueReady(() => {
+    const invalidatePausedFrame = () => {
       this.pausedFrameRendered = false;
-    });
-    this.unsubscribeMonsterReady = subscribeMonsterAssetsReady(() => {
-      this.pausedFrameRendered = false;
-    });
+    };
+    this.unsubscribeStatueReady = subscribeGachaStatueReady(invalidatePausedFrame);
+    this.unsubscribeMonsterReady = subscribeMonsterAssetsReady(invalidatePausedFrame);
+    this.unsubscribeRen24Ready = subscribeRen24Ready(invalidatePausedFrame);
+    this.unsubscribeHeroSheetsReady = subscribeHeroSheetAssetsReady(invalidatePausedFrame);
+    this.unsubscribeVelveraReady = subscribeVelveraAssetsReady(invalidatePausedFrame);
+    this.unsubscribeLunaReady = subscribeLunaAssetsReady(invalidatePausedFrame);
     this.setupListeners();
     this.handleResize();
     this.startLoop();
@@ -1307,6 +1319,16 @@ export class DungeonEngine {
     this.modalPaused = paused;
     if (paused) {
       this.clearHeldInputs();
+      if (this.lobbyTransition.active) {
+        const pendingRoom = this.lobbyTransition.targetRoom;
+        const pendingSide = this.lobbyTransition.spawnSide;
+        const needSwap = !this.lobbyTransition.swapped && Boolean(pendingRoom);
+        this.lobbyTransition = createIdleLobbyTransition();
+        if (needSwap && pendingRoom) {
+          this.enterLobby(pendingRoom, { spawnSide: pendingSide });
+        }
+        this.pausedFrameRendered = false;
+      }
     } else if (this.mode === 'playing' || this.mode === 'lobby') {
       this.lastTime = performance.now();
       this.framePacing = createFramePacingState();
@@ -1336,7 +1358,7 @@ export class DungeonEngine {
     this.hp = this.stats.maxHp;
     this.mp = this.stats.maxMp;
     this.lobbyRoom = room;
-    if (!this.lobbyTransition.active) {
+    if (!options.preserveTransition || !this.lobbyTransition.active) {
       this.lobbyTransition = createIdleLobbyTransition();
     }
     this.mode = 'lobby';
@@ -1981,6 +2003,14 @@ export class DungeonEngine {
     this.unsubscribeStatueReady = null;
     this.unsubscribeMonsterReady?.();
     this.unsubscribeMonsterReady = null;
+    this.unsubscribeRen24Ready?.();
+    this.unsubscribeRen24Ready = null;
+    this.unsubscribeHeroSheetsReady?.();
+    this.unsubscribeHeroSheetsReady = null;
+    this.unsubscribeVelveraReady?.();
+    this.unsubscribeVelveraReady = null;
+    this.unsubscribeLunaReady?.();
+    this.unsubscribeLunaReady = null;
   }
 
   clearHeldInputs(): void {
@@ -1996,6 +2026,16 @@ export class DungeonEngine {
 
   private onPageHideOrFreeze = (): void => {
     this.clearHeldInputs();
+    if (this.lobbyTransition.active) {
+      const pendingRoom = this.lobbyTransition.targetRoom;
+      const pendingSide = this.lobbyTransition.spawnSide;
+      const needSwap = !this.lobbyTransition.swapped && Boolean(pendingRoom);
+      this.lobbyTransition = createIdleLobbyTransition();
+      if (needSwap && pendingRoom) {
+        this.enterLobby(pendingRoom, { spawnSide: pendingSide });
+      }
+      this.pausedFrameRendered = false;
+    }
     this.loopActive = false;
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
@@ -2330,6 +2370,7 @@ export class DungeonEngine {
           active: true,
           phase: 'fade_out',
           timer: 0,
+          startedAtMs: Date.now(),
           targetRoom: target === 'kingdom_portal' ? 'kingdom_city' : 'exterior4',
           spawnSide: target === 'kingdom_portal' ? 'left' : 'monolith',
           swapped: false,
@@ -2414,7 +2455,9 @@ export class DungeonEngine {
     return computeLobbyTransitionAlpha(
       this.lobbyTransition.phase,
       this.lobbyTransition.timer,
-      this.lobbyTransition.active
+      this.lobbyTransition.active,
+      this.lobbyTransition.startedAtMs,
+      Date.now()
     );
   }
 
@@ -2456,17 +2499,31 @@ export class DungeonEngine {
         this.pausedFrameRendered = false;
         this.ambientTime += dt;
 
-        if (this.mode === 'playing') {
-          this.updateWeather(dt);
-          this.updatePlaying(dt);
-          this.render();
-        } else {
-          if (this.dummyLastHitAt >= 0) {
-            this.dummyIdleSec += Math.min(rawDt, 0.5);
+        try {
+          if (this.mode === 'playing') {
+            this.updateWeather(dt);
+            this.updatePlaying(dt);
+          } else {
+            if (this.dummyLastHitAt >= 0) {
+              this.dummyIdleSec += Math.min(rawDt, 0.5);
+            }
+            this.updateWeather(dt);
+            this.updateLobby(dt);
           }
-          this.updateWeather(dt);
-          this.updateLobby(dt);
+        } catch (updateErr) {
+          if (now - this.loopErrorLoggedAt > 2000) {
+            this.loopErrorLoggedAt = now;
+            console.error('[DungeonEngine.update] Frame update error recovered:', updateErr);
+          }
+        }
+
+        try {
           this.render();
+        } catch (renderErr) {
+          if (now - this.loopErrorLoggedAt > 2000) {
+            this.loopErrorLoggedAt = now;
+            console.error('[DungeonEngine.render] Frame render error recovered:', renderErr);
+          }
         }
       } catch (err) {
         if (now - this.loopErrorLoggedAt > 2000) {
@@ -2667,12 +2724,13 @@ export class DungeonEngine {
     if (this.lobbyTransition.active) {
       const pendingTargetRoom = this.lobbyTransition.targetRoom;
       const pendingSpawnSide = this.lobbyTransition.spawnSide;
-      const step = stepLobbyTransition(this.lobbyTransition, dt);
+      const step = stepLobbyTransition(this.lobbyTransition, dt, Date.now());
       this.lobbyTransition = step.next;
       if (step.shouldSwapRoom && pendingTargetRoom) {
         try {
           this.enterLobby(pendingTargetRoom, {
             spawnSide: pendingSpawnSide,
+            preserveTransition: !step.finished,
           });
         } catch (err) {
           console.error('[DungeonEngine] Failed room transition swap:', err);
@@ -2716,6 +2774,7 @@ export class DungeonEngine {
           active: true,
           phase: 'fade_out',
           timer: 0,
+          startedAtMs: Date.now(),
           targetRoom: boundary.targetRoom,
           spawnSide: boundary.spawnSide,
           swapped: false,
@@ -3620,6 +3679,12 @@ export class DungeonEngine {
       this.airJumpsRemaining = this.stats.hasDoubleJump ? 1 : 0;
     }
     this.grounded = landed;
+    this.px = safeFinite(this.px, 240);
+    this.py = safeFinite(this.py, floorY - this.ph);
+    this.pvx = safeFinite(this.pvx, 0);
+    this.pvy = safeFinite(this.pvy, 0);
+    this.squashX = safeFinite(this.squashX, 1);
+    this.squashY = safeFinite(this.squashY, 1);
   }
 
   private handlePlayerActions(): void {
@@ -5823,19 +5888,20 @@ export class DungeonEngine {
       this.dashTimer = 0;
       this.pvx = 0;
       this.pvy = 0;
-      this.renBlinkFacing = this.facing;
+      this.renBlinkFacing = this.facing === -1 ? -1 : 1;
       this.invulnTimer = Math.max(this.invulnTimer, 0.32);
       this.skillVfx.clearByKind('ren_basic_atk_sheet_vfx');
       this.skillVfx.clearByKind('ren_blink_sheet_vfx');
-      const startX = cx;
+      const startX = safeFinite(cx, 240);
       const blinkDist = 265 * this.renBlinkFacing;
-      const activeW = this.getActiveWorldW();
-      this.px = Math.max(24, Math.min(activeW - this.pw - 24, this.px + blinkDist));
-      const endX = this.px + this.pw * 0.5;
+      const activeW = safeFinite(this.getActiveWorldW(), 2400);
+      const nextPx = safeFinite(this.px, 240) + blinkDist;
+      this.px = Math.max(24, Math.min(Math.max(48, activeW - this.pw - 24), nextPx));
+      const endX = safeFinite(this.px + this.pw * 0.5, startX);
       this.renBlinkStartX = startX;
       this.renBlinkEndX = endX;
 
-      const blinkY = cy;
+      const blinkY = safeFinite(cy, LOBBY_GROUND_Y - this.ph * 0.5);
       this.pool.spawnBurst(startX, blinkY + 12, 5, [wVfx.primary, wVfx.accent, wVfx.core], 50, 140, 2.5, true);
       this.renBlinkHitIds.clear();
       const hitEnemyIds = this.renBlinkHitIds;
@@ -8386,6 +8452,9 @@ export class DungeonEngine {
   }
 
   private render(): void {
+    if (this.canvas.width <= 0 || this.canvas.height <= 0) {
+      this.handleResize();
+    }
     const ctx = this.ctx;
     const dprX = Number.isFinite(this.activeDprX) && this.activeDprX > 0 ? this.activeDprX : 1;
     const dprY = Number.isFinite(this.activeDprY) && this.activeDprY > 0 ? this.activeDprY : 1;
@@ -8410,19 +8479,31 @@ export class DungeonEngine {
 
       ctx.translate(Math.round(safeOffsetX) + shakeX, Math.round(safeOffsetY) + shakeY);
       ctx.scale(safeScale, safeScale);
-      const activeCamX = this.mode === 'title' ? 0 : Math.round(Number.isFinite(this.camX) ? this.camX : 0);
-      const activeCamY = this.mode === 'title' ? 0 : Math.round(Number.isFinite(this.camY) ? this.camY : 0);
+      const activeCamX = this.mode === 'title' ? 0 : Math.round(safeFinite(this.camX, 0));
+      const activeCamY = this.mode === 'title' ? 0 : Math.round(safeFinite(this.camY, 0));
       const viewLeft = activeCamX - 110;
       const viewRight = activeCamX + this.visibleWorldW + 110;
       ctx.translate(-activeCamX, -activeCamY);
 
       if (this.mode === 'lobby') {
-        this.renderLobbyBackdrop(ctx, activeCamX);
+        try {
+          this.renderLobbyBackdrop(ctx, activeCamX);
+        } catch {
+          ctx.fillStyle = '#1B192B';
+          ctx.fillRect(activeCamX, activeCamY, this.visibleWorldW, this.visibleWorldH);
+          ctx.fillStyle = '#B09567';
+          ctx.fillRect(0, LOBBY_GROUND_Y, this.getActiveWorldW(), 4);
+        }
         this.renderLobbyWorld(ctx);
         return;
       }
 
-      this.renderGothicCathedralBackdrop(ctx, activeCamX, activeCamY);
+      try {
+        this.renderGothicCathedralBackdrop(ctx, activeCamX, activeCamY);
+      } catch {
+        ctx.fillStyle = '#151926';
+        ctx.fillRect(activeCamX, activeCamY, this.visibleWorldW, this.visibleWorldH);
+      }
 
       if (this.mode === 'title') {
         return;
@@ -9567,8 +9648,11 @@ export class DungeonEngine {
     if (hurtBlink || vanishAlpha < 0.99) {
       ctx.globalAlpha = (hurtBlink ? 0.65 : 1) * vanishAlpha;
     }
-    const baseFootX = blinkRenderFootX ?? Math.round(this.px + this.pw * 0.5);
-    const baseFootY = Math.round(this.py + this.ph);
+    const baseFootX = safeFinite(
+      blinkRenderFootX ?? Math.round(safeFinite(this.px, 240) + this.pw * 0.5),
+      260
+    );
+    const baseFootY = safeFinite(Math.round(safeFinite(this.py, LOBBY_GROUND_Y - this.ph) + this.ph), LOBBY_GROUND_Y);
     if (this.grounded && !hideShadowDuringBlink) {
       ctx.save();
       ctx.fillStyle = 'rgba(4, 4, 10, 0.58)';
@@ -9577,10 +9661,14 @@ export class DungeonEngine {
       ctx.fill();
       ctx.restore();
     }
-    ctx.translate(baseFootX, Math.round(baseFootY + this.renderFloatY));
-    ctx.scale(renderFacing * this.squashX, this.squashY);
-    if (Math.abs(this.renderBodyTilt) > 0.002) {
-      ctx.rotate(this.renderBodyTilt);
+    const safeFloatY = safeFinite(this.renderFloatY, 0);
+    const safeSquashX = safeFinite(this.squashX, 1) || 1;
+    const safeSquashY = safeFinite(this.squashY, 1) || 1;
+    const safeBodyTilt = safeFinite(this.renderBodyTilt, 0);
+    ctx.translate(baseFootX, Math.round(baseFootY + safeFloatY));
+    ctx.scale(renderFacing * safeSquashX, safeSquashY);
+    if (Math.abs(safeBodyTilt) > 0.002) {
+      ctx.rotate(safeBodyTilt);
     }
     if (this.auraOverdriveTimer > 0) {
       // Persistent martial flame aura & orbiting chi sparks tinted by active gauntlet skin
@@ -9604,6 +9692,7 @@ export class DungeonEngine {
       }
       ctx.restore();
     }
+    const spriteReady = Boolean(getDrawSourceSize(pSpr));
     if (isLuna) {
       if (this.darkCloakTimer > 0) {
         ctx.save();
@@ -9620,14 +9709,20 @@ export class DungeonEngine {
         ctx.stroke();
         ctx.restore();
       }
-      safeDrawImage(ctx, pSpr, -72, -116, 144, 120);
+      if (!spriteReady || !safeDrawImage(ctx, pSpr, -72, -116, 144, 120)) {
+        this.drawHeroFallbackSilhouette(ctx, 'luna', 'default');
+      }
       if (this.lunaCastFx) {
         this.renderLunaCastOverlay(ctx);
       }
     } else if (isWitch || isLyra || isLyria || isRen) {
-      safeDrawImage(ctx, pSpr, -72, -116, 144, 120);
+      if (!spriteReady || !safeDrawImage(ctx, pSpr, -72, -116, 144, 120)) {
+        this.drawHeroFallbackSilhouette(ctx, this.save.selectedCharacter, this.save.renSkin ?? 'default');
+      }
     } else {
-      safeDrawImage(ctx, pSpr, -68, -110, 136, 113);
+      if (!spriteReady || !safeDrawImage(ctx, pSpr, -68, -110, 136, 113)) {
+        this.drawHeroFallbackSilhouette(ctx, 'velvera', 'default');
+      }
     }
     if (this.abyssalShieldTimer > 0 || this.runicShieldHp > 0) {
       // Shaped multi-layered rune shield halo (Velvera Abyssal Shield, Seraphina Arcane Shield, Lyria Divine/Runic Shielding, Lyra Iron Will)
@@ -9659,6 +9754,69 @@ export class DungeonEngine {
       ctx.restore();
     }
     ctx.restore();
+  }
+
+  private drawHeroFallbackSilhouette(
+    ctx: CanvasRenderingContext2D,
+    charId: CharacterId,
+    renSkin: 'default' | 'crimson_ronin' | 'astral' | 'wraith'
+  ): void {
+    const bodyCol =
+      charId === 'ren'
+        ? renSkin === 'crimson_ronin'
+          ? '#7F1D1D'
+          : renSkin === 'astral'
+            ? '#1E3A8A'
+            : renSkin === 'wraith'
+              ? '#E7E5E4'
+              : '#18181B'
+        : charId === 'luna'
+          ? '#1E1B4B'
+          : charId === 'witch'
+            ? '#4C1D95'
+            : charId === 'lyria'
+              ? '#1E3A8A'
+              : charId === 'lyra'
+                ? '#7C2D12'
+                : '#2E1065';
+    const trimCol =
+      charId === 'ren'
+        ? renSkin === 'crimson_ronin'
+          ? '#EF4444'
+          : renSkin === 'astral'
+            ? '#38BDF8'
+            : renSkin === 'wraith'
+              ? '#FACC15'
+              : '#F59E0B'
+        : charId === 'lyra'
+          ? '#F97316'
+          : charId === 'lyria'
+            ? '#38BDF8'
+            : '#C084FC';
+    ctx.fillStyle = bodyCol;
+    ctx.beginPath();
+    ctx.ellipse(0, -34, 17, 29, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#F5DFD7';
+    ctx.beginPath();
+    ctx.arc(0, -70, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = charId === 'velvera' ? '#E2E8F0' : '#0F172A';
+    ctx.beginPath();
+    ctx.ellipse(0, -76, 12, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (charId === 'ren') {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(-8, -81, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = trimCol;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, -42);
+    ctx.lineTo(24, -56);
+    ctx.stroke();
   }
 
   private renderLunaCastOverlay(ctx: CanvasRenderingContext2D): void {

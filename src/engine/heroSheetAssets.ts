@@ -1,3 +1,4 @@
+import { clampFrameIndex, getDrawSourceSize } from '../game/canvasSafety';
 import type { ActiveSkillId, RenSkinId } from '../game/types';
 import type { VelveraRunFrameName } from './velveraAssets';
 import { preloadRen24Sheets } from './ren24Assets';
@@ -217,20 +218,14 @@ function extractRenRun24Cell(sheetImg: HTMLImageElement, index: number): HTMLCan
   const [y0, y1] = rowBounds;
   const cw = x1 - x0 + 1;
   const ch = y1 - y0 + 1;
-  if (
-    !sheetImg.complete ||
-    !Number.isFinite(sheetImg.naturalWidth) ||
-    !Number.isFinite(sheetImg.naturalHeight) ||
-    sheetImg.naturalWidth < x1 + 1 ||
-    sheetImg.naturalHeight < y1 + 1 ||
-    cw <= 0 ||
-    ch <= 0
-  ) {
+  const srcSize = getDrawSourceSize(sheetImg);
+  if (!srcSize || srcSize.w < x1 + 1 || srcSize.h < y1 + 1 || cw <= 0 || ch <= 0) {
     return null;
   }
 
+  let work: HTMLCanvasElement | null = null;
   try {
-    const work = document.createElement('canvas');
+    work = document.createElement('canvas');
     work.width = cw;
     work.height = ch;
     const wctx = work.getContext('2d', { willReadFrequently: true });
@@ -512,9 +507,14 @@ function extractRenRun24Cell(sheetImg: HTMLImageElement, index: number): HTMLCan
     const dstY = Math.round(REN_RUN24_FOOT_ANCHOR_Y - flightLift - dstH);
 
     octx.drawImage(work, fMinX, fMinY, cropW, cropH, dstX, dstY, dstW, dstH);
-    return out;
+    return out.width > 0 && out.height > 0 ? out : null;
   } catch {
     return null;
+  } finally {
+    if (work) {
+      work.width = 0;
+      work.height = 0;
+    }
   }
 }
 
@@ -720,12 +720,12 @@ export function getLoadedRenSkinPoseImage(
 export function getLoadedRenRun24Frame(index: number): HTMLCanvasElement | null {
   if (typeof Image === 'undefined') return null;
   if (!startedFlags.ren) preloadRenImages();
-  const safeIdx = Math.max(0, Math.min(REN_RUN_FRAME_COUNT - 1, Math.floor(index) || 0));
+  const safeIdx = clampFrameIndex(index, REN_RUN_FRAME_COUNT);
   const cached = renRun24FrameCache.get(safeIdx);
-  if (cached) return cached;
-  if (renRunSheet24Image && renRunSheet24Image.complete && renRunSheet24Image.naturalWidth > 0) {
+  if (cached && cached.width > 0 && cached.height > 0) return cached;
+  if (renRunSheet24Image && getDrawSourceSize(renRunSheet24Image)) {
     const c = extractRenRun24Cell(renRunSheet24Image, safeIdx);
-    if (c) {
+    if (c && c.width > 0 && c.height > 0) {
       renRun24FrameCache.set(safeIdx, c);
       scheduleRenRun24Prewarm();
       return c;

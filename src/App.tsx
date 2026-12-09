@@ -285,6 +285,20 @@ export default function App() {
     }, 260);
   }, []);
 
+  useEffect(() => {
+    if (screen === 'title' || screen === 'lobby' || screen === 'gameover') {
+      clearStoryFade();
+    }
+  }, [screen, clearStoryFade]);
+
+  useEffect(() => {
+    if (!storyFadeOverlay) return;
+    const watchdog = window.setTimeout(() => {
+      clearStoryFade();
+    }, 520);
+    return () => window.clearTimeout(watchdog);
+  }, [storyFadeOverlay, clearStoryFade]);
+
   const updateSave = useCallback((updater: (prev: SaveData) => SaveData) => {
     setSave((prev) => {
       const next = updater(prev);

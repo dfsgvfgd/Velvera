@@ -21,6 +21,7 @@ export interface LobbyTransitionState {
   active: boolean;
   phase: 'none' | 'fade_out' | 'hold' | 'fade_in';
   timer: number;
+  startedAtMs?: number;
   targetRoom: LobbyRoomId | null;
   spawnSide: 'left' | 'right' | 'monolith';
   swapped: boolean;
@@ -34,9 +35,21 @@ export interface StepLobbyTransitionResult {
 
 export const LOBBY_TRANSITION_MAX_SEC = 1.3;
 export const LOBBY_TRANSITION_WATCHDOG_SEC = 2.2;
+export const LOBBY_TRANSITION_WALL_TIMEOUT_MS = 2200;
 export const TARGET_RENDER_FPS = 30;
 export const TARGET_FRAME_INTERVAL_MS = 1000 / TARGET_RENDER_FPS;
 export const MAX_FRAME_DT_SEC = 0.067;
+
+export function safeFinite(value: number, fallback = 0): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+export function clampFrameIndex(index: number, length: number): number {
+  if (!Number.isFinite(length) || length <= 0) return 0;
+  const maxIdx = Math.max(0, Math.floor(length) - 1);
+  if (!Number.isFinite(index)) return 0;
+  return Math.max(0, Math.min(maxIdx, Math.floor(index)));
+}
 
 export interface FramePacingState {
   lastStepAtMs: number;
@@ -119,6 +132,7 @@ export function createIdleLobbyTransition(): LobbyTransitionState {
     active: false,
     phase: 'none',
     timer: 0,
+    startedAtMs: undefined,
     targetRoom: null,
     spawnSide: 'left',
     swapped: false,
@@ -213,9 +227,21 @@ export function computeSafeSrcRect(
 export function computeLobbyTransitionAlpha(
   phase: LobbyTransitionState['phase'],
   timer: number,
-  active: boolean
+  active: boolean,
+  startedAtMs?: number,
+  nowMs?: number
 ): number {
   if (!active || phase === 'none' || !Number.isFinite(timer)) return 0;
+  if (
+    typeof startedAtMs === 'number' &&
+    Number.isFinite(startedAtMs) &&
+    startedAtMs > 0 &&
+    typeof nowMs === 'number' &&
+    Number.isFinite(nowMs) &&
+    nowMs - startedAtMs >= LOBBY_TRANSITION_WALL_TIMEOUT_MS
+  ) {
+    return 0;
+  }
   const t = Math.max(0, timer);
   if (t >= LOBBY_TRANSITION_WATCHDOG_SEC) return 0;
   if (phase === 'fade_out') {
@@ -232,7 +258,8 @@ export function computeLobbyTransitionAlpha(
 
 export function stepLobbyTransition(
   state: LobbyTransitionState,
-  dt: number
+  dt: number,
+  nowMs?: number
 ): StepLobbyTransitionResult {
   if (!state.active) {
     return {
@@ -242,9 +269,31 @@ export function stepLobbyTransition(
     };
   }
 
+  const wallExpired =
+    typeof state.startedAtMs === 'number' &&
+    Number.isFinite(state.startedAtMs) &&
+    state.startedAtMs > 0 &&
+    typeof nowMs === 'number' &&
+    Number.isFinite(nowMs) &&
+    nowMs - state.startedAtMs >= LOBBY_TRANSITION_WALL_TIMEOUT_MS;
+
+  if (wallExpired) {
+    return {
+      next: createIdleLobbyTransition(),
+      shouldSwapRoom: !state.swapped && Boolean(state.targetRoom),
+      finished: true,
+    };
+  }
+
   const safeTimer = Number.isFinite(state.timer) && state.timer >= 0 ? state.timer : 0;
   const safeDt = Number.isFinite(dt) && dt >= 0 ? Math.min(dt, 0.1) : 0.016;
   const nextTimer = safeTimer + safeDt;
+  const startedAtMs =
+    typeof state.startedAtMs === 'number' && Number.isFinite(state.startedAtMs)
+      ? state.startedAtMs
+      : typeof nowMs === 'number' && Number.isFinite(nowMs)
+        ? nowMs
+        : undefined;
 
   if (nextTimer >= LOBBY_TRANSITION_MAX_SEC || nextTimer >= LOBBY_TRANSITION_WATCHDOG_SEC) {
     return {
@@ -258,6 +307,7 @@ export function stepLobbyTransition(
     return {
       next: {
         ...state,
+        startedAtMs,
         phase: 'fade_out',
         timer: nextTimer,
       },
@@ -271,6 +321,7 @@ export function stepLobbyTransition(
     return {
       next: {
         ...state,
+        startedAtMs,
         phase: 'hold',
         timer: nextTimer,
         swapped: state.swapped || shouldSwapRoom,
@@ -284,6 +335,7 @@ export function stepLobbyTransition(
   return {
     next: {
       ...state,
+      startedAtMs,
       phase: 'fade_in',
       timer: nextTimer,
       swapped: state.swapped || shouldSwapRoom,
